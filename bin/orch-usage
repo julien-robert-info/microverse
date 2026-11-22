@@ -18,7 +18,7 @@
 
 const { existsSync, readdirSync, readFileSync, statSync } = require("node:fs");
 const { join } = require("node:path");
-const { sanitize, fail, failAsJson, parseArgs, lastContext, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, agentFinished, mainRoot, projectSlug, projectsRoot } = require("../scripts/orch-lib.js");
+const { sanitize, fail, failAsJson, parseArgs, lastContext, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, agentFinished, lastActivity, mainRoot, projectSlug, projectsRoot } = require("../scripts/orch-lib.js");
 
 // Same parsing as scripts/context-guard.js.
 const windowOption = process.env.CLAUDE_PLUGIN_OPTION_COMPACT_WINDOW;
@@ -106,7 +106,7 @@ if (opts.agents) {
       total.advisor.cost += advisor.cost ?? 0;
       let finished = false;
       try {
-        finished = agentFinished(r.agent, statSync(r.agent.file).mtimeMs);
+        finished = agentFinished(r.agent, lastActivity(r.agent.file, statSync(r.agent.file).mtimeMs));
       } catch {
         // transcript vanished since it was read
       }

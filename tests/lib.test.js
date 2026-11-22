@@ -236,3 +236,25 @@ test("setOption: empty, blank and unexpanded plugin options are unset", () => {
   assert.equal(setOption("/some/file.json"), true);
   assert.equal(setOption("95"), true);
 });
+
+test("lastActivity reads the last timestamp of the tail, across CRLF, a partial line and a long last line", () => {
+  const { lastActivity } = require("../scripts/orch-lib.js");
+  const dir = mkdtempSync(join(tmpdir(), "microverse-activity-"));
+  const at = (iso) => JSON.stringify({ timestamp: iso, message: "x" });
+  const write = (name, text) => {
+    const f = join(dir, name);
+    writeFileSync(f, text);
+    return f;
+  };
+  const t1 = Date.parse("2026-10-10T10:00:00.000Z");
+  const t2 = Date.parse("2026-10-11T10:00:00.000Z");
+  assert.equal(lastActivity(write("crlf.jsonl", `${at("2026-10-10T10:00:00.000Z")}\r\n${at("2026-10-11T10:00:00.000Z")}\r\n`), 5), t2);
+  assert.equal(lastActivity(write("partial.jsonl", `${at("2026-10-10T10:00:00.000Z")}\n{"timestamp":"2026-10-12T10:00:00.000Z","mes`), 5), t1);
+  // The last line is longer than the tail and cannot parse: its own timestamp, still in the tail, is used.
+  const long = `{"message":"${"y".repeat(100e3)}","timestamp":"2026-10-11T10:00:00.000Z","tail":"${"z".repeat(10e3)}"}`;
+  assert.equal(lastActivity(write("long.jsonl", `${at("2026-10-10T10:00:00.000Z")}\n${long}\n`), 5), t2);
+  // No timestamp, a missing file, and an old file time with `since`: the file time.
+  assert.equal(lastActivity(write("none.jsonl", '{"a":1}\n'), 7), 7);
+  assert.equal(lastActivity(join(dir, "missing.jsonl"), 9), 9);
+  assert.equal(lastActivity(write("old.jsonl", `${at("2026-10-10T10:00:00.000Z")}\n`), 3, 100), 3);
+});

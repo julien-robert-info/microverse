@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { makeAccount, script } = require("./helpers.js");
 
@@ -84,39 +84,91 @@ function runningLine(setup) {
 }
 
 const req = (t) => [{ ts: t, dollars: 1 }];
+// The transcript of an agent of proj-a, as makeAccount().agent writes it.
+const agentFile = (acc, id) =>
+  join(acc.home, ".claude", "projects", join(acc.home, "proj-a").replace(/[^A-Za-z0-9]/g, "-").toLowerCase(), "main", "subagents", `agent-${id}.jsonl`);
 const MIN = 60e3;
 
-test("an agent that has just finished is not running", () => {
-  const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 20e3, { finished: true }));
+test("T3 an agent that has just finished is not running", () => {
+  const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 20e3), 20e3, { finished: true }));
   assert.equal(line, "Running: 0 agents (0 in other projects)");
 });
 
 test("two agents finished a moment ago in two projects are not running", () => {
   const line = runningLine((acc, t) => {
-    acc.agent("proj-a", "a1", "microverse:morty", req(t), 20e3, { finished: true });
-    acc.agent("proj-b", "b1", "microverse:council", req(t), 40e3, { finished: true });
+    acc.agent("proj-a", "a1", "microverse:morty", req(t - 20e3), 20e3, { finished: true });
+    acc.agent("proj-b", "b1", "microverse:council", req(t - 40e3), 40e3, { finished: true });
   });
   assert.equal(line, "Running: 0 agents (0 in other projects)");
 });
 
 test("a silent agent without the finished mark counts for ten minutes only", () => {
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 8 * MIN)), "Running: 1 agent (0 in other projects)");
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 11 * MIN)), "Running: 0 agents (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 8 * MIN), 8 * MIN)), "Running: 1 agent (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 11 * MIN), 11 * MIN)), "Running: 0 agents (0 in other projects)");
 });
 
 test("an interrupted agent keeps the old behaviour: running for ten minutes after its last write", () => {
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 3 * MIN)), "Running: 1 agent (0 in other projects)");
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 12 * MIN)), "Running: 0 agents (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 3 * MIN), 3 * MIN)), "Running: 1 agent (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 12 * MIN), 12 * MIN)), "Running: 0 agents (0 in other projects)");
 });
 
-test("an agent resumed after it finished is running again", () => {
+test("T1 a transcript whose file time is recent but whose last timestamp is ten days old is not running", () => {
+  // A process rewrote the file times (transcript and meta file alike); the agent did not act.
+  const line = runningLine((acc, t) => {
+    acc.agent("proj-a", "a1", "microverse:morty", req(t - 10 * 24 * HOUR), 30e3);
+    acc.agent("proj-b", "b1", "microverse:rick", req(t - 10 * 24 * HOUR), 30e3, { finished: false });
+  });
+  assert.equal(line, "Running: 0 agents (0 in other projects)");
+});
+
+test("T1 a finished agent whose meta file was touched later is not running either", () => {
+  const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 10 * 24 * HOUR), 30e3, { finished: true, metaAgeMs: 0 }));
+  assert.equal(line, "Running: 0 agents (0 in other projects)");
+});
+
+test("T2 a last timestamp one minute ago is running", () => {
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - MIN), 30e3)), "Running: 1 agent (0 in other projects)");
+});
+
+test("T5 a partial last line is skipped: the previous line's timestamp is used", () => {
+  const stale = (acc, id, tsAgo) => {
+    const file = agentFile(acc, id);
+    appendFileSync(file, `{"timestamp":"${new Date(Date.now() - tsAgo).toISOString()}","requestId":"r9","message":{"id":"m9","mod`);
+    const old = new Date(Date.now() - 30e3);
+    utimesSync(file, old, old);
+  };
+  // The partial line carries a recent timestamp: it must not count.
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t - 20 * MIN), 30e3); stale(acc, "a1", 0); }), "Running: 0 agents (0 in other projects)");
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t - MIN), 30e3); stale(acc, "a1", 20 * MIN); }), "Running: 1 agent (0 in other projects)");
+});
+
+test("T6 a transcript without any timestamp falls back to its file time", () => {
+  const bare = (acc, id, ageMs) => {
+    const file = agentFile(acc, id);
+    writeFileSync(file, '{"type":"user","message":"hello"}\r\n');
+    const t = new Date(Date.now() - ageMs);
+    utimesSync(file, t, t);
+  };
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t), 0); bare(acc, "a1", 3 * MIN); }), "Running: 1 agent (0 in other projects)");
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t), 0); bare(acc, "a1", 30 * MIN); }), "Running: 0 agents (0 in other projects)");
+});
+
+test("T7 a recent meeseeks is not counted, a recent morty beside it is", () => {
+  const line = runningLine((acc, t) => {
+    acc.agent("proj-a", "a1", "microverse:meeseeks", req(t - MIN), 30e3);
+    acc.agent("proj-a", "a2", "microverse:morty", req(t - MIN), 30e3);
+  });
+  assert.equal(line, "Running: 1 agent (0 in other projects)");
+});
+
+test("T4 an agent resumed after it finished is running again", () => {
   const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 20e3, { finished: true, metaAgeMs: 5 * MIN }));
   assert.equal(line, "Running: 1 agent (0 in other projects)");
 });
 
 test("a transcript written within the slack after the finished mark is still finished", () => {
-  // The transcript is 1.5 s newer than the meta file, inside FINISH_SLACK.
-  const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 20e3, { finished: true, metaAgeMs: 21.5e3 }));
+  // The last activity is 1.5 s newer than the meta file, inside FINISH_SLACK.
+  const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 20e3), 20e3, { finished: true, metaAgeMs: 21.5e3 }));
   assert.equal(line, "Running: 0 agents (0 in other projects)");
 });
 
@@ -199,7 +251,8 @@ test("a role with fewer than five runs is not used, and a running agent is not a
   const fx = accountWith(SIX, days(6));
   addRuns(fx.acc, "morty", [4, 6, 6, 8, 10]);
   addRuns(fx.acc, "council", [1, 2, 2, 3]);
-  fx.acc.agent("proj-b", "council-live", "microverse:council", [{ ts: days(2), dollars: 2 }]);
+  // T8: file time and last timestamp agree (now), so it is still excluded.
+  fx.acc.agent("proj-b", "council-live", "microverse:council", [{ ts: Date.now(), dollars: 2 }]);
   const r = run(fx, ["--calibrate"]);
   assert.match(r.out, /council: no median \(4 runs/);
   assert.match(r.out, /Agent cost: 15 points of 5h \(default\)/);
