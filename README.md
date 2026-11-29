@@ -52,9 +52,7 @@ newer ([details](#requirements)).
 5. Ask for a mission, for example "start a mission to add pagination to the
    list view".
 
-## Installation
-
-### Requirements
+## Requirements
 
 - Claude Code 2.1.306 or newer (`/microverse:doctor` flags an older one).
 - Node.js 22 or newer (the scripts in `bin/` have no dependencies).
@@ -69,6 +67,8 @@ newer ([details](#requirements)).
   (`pip install --user edge-tts` or `pipx install edge-tts`), a third-party
   client of Microsoft's online speech service: the spoken text leaves the
   computer.
+
+## Installation
 
 ### Install the plugin
 
