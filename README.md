@@ -31,49 +31,64 @@ pushed or deployed without your word.
 - Optional audio report (mp3) and optional JSON traces of launches, checks and
   merges.
 
+## Quick start
+
+Prerequisites: Claude Code 2.1.306 or newer, Node.js 22 or newer, Git 2.38 or
+newer ([details](#requirements)).
+
+1. Install the plugin; the repository is its own catalog, no clone needed:
+
+   ```bash
+   claude plugin marketplace add julien-robert-info/microverse
+   claude plugin install microverse@microverse
+   ```
+
+2. In a conversation opened at your project's root, run `/microverse:init`. It
+   writes the project profile and the agents' rules.
+3. Approve the profile in a terminal with the line `orch-trust` prints (see
+   [Trust model](#trust-model)). Nothing it contains runs before.
+4. Run `/microverse:doctor`: one line per check, with the action for any
+   problem.
+5. Ask for a mission, for example "start a mission to add pagination to the
+   list view".
+
 ## Installation
 
 ### Requirements
 
-- Claude Code 2.1.306 or newer.
+- Claude Code 2.1.306 or newer (`/microverse:doctor` flags an older one).
 - Node.js 22 or newer (the scripts in `bin/` have no dependencies).
-- Git 2.38 or newer.
+- Git 2.38 or newer (`agent-check` needs it for its merge check).
 - Optional, quota counters: the VS Code extension "Claude Code Usage", or the
   microverse status line in a terminal session (`/microverse:init` offers to set
-  it up). Without a counter source, or with `quota_mode` set to `off` (API key,
-  Bedrock, Vertex, gateway), there is no pacing.
-- Optional, audio report: [edge-tts](https://github.com/rany2/edge-tts)
+  it up); `orch-quota` merges the readings of both. Without a counter source, or
+  with `quota_mode` set to `off` (API key, Bedrock, Vertex, gateway), there is
+  no pacing. When readings exist but none is current, the orchestrator asks you
+  for the counters.
+- Optional, audio report: Python 3 and [edge-tts](https://github.com/rany2/edge-tts)
   (`pip install --user edge-tts` or `pipx install edge-tts`), a third-party
   client of Microsoft's online speech service: the spoken text leaves the
   computer.
 
 ### Install the plugin
 
-The repository is its own plugin catalog; no manual clone is needed.
-
-```bash
-claude plugin marketplace add julien-robert-info/microverse
-claude plugin install microverse@microverse
-```
-
-From a clone, add `<path to the clone>` instead of `julien-robert-info/microverse`;
-a change then takes effect in the next conversation or after `/reload-plugins`.
-In the VS Code extension without the CLI, use `/plugin` in the chat panel
-(Marketplaces, then Discover). Release notes are on the
+The commands are in the [Quick start](#quick-start). From a clone, add
+`<path to the clone>` instead of `julien-robert-info/microverse`; a change then
+takes effect in the next conversation or after `/reload-plugins`. In the VS Code
+extension without the CLI, use `/plugin` in the chat panel (Marketplaces, then
+Discover). Release notes are on the
 [GitHub Releases page](https://github.com/julien-robert-info/microverse/releases)
 and in [CHANGELOG.md](CHANGELOG.md).
 
 ### Prepare a project
 
-In a conversation opened at the project root, run `/microverse:init`. It
-examines the stack and writes `.claude/orchestration/profile.json` and
-`rules.md`, checks `.gitignore`, and writes a `.worktreeinclude` that copies
-`rules.md` into the agents' worktrees. It also offers, with your consent, to set
-`autoCompactWindow`, `"model": "sonnet"` and `"advisorModel": "opus"` in
-`.claude/settings.local.json` (the conversation runs on Sonnet and consults Opus
-at decision points) and to install the status line.
-
-Then approve the profile once; see [Trust model](#trust-model).
+`/microverse:init` examines the stack and writes
+`.claude/orchestration/profile.json` and `rules.md`, checks `.gitignore`, and
+writes a `.worktreeinclude` that copies `rules.md` into the agents' worktrees. It
+also offers, with your consent, to set `autoCompactWindow`, `"model": "sonnet"`
+and `"advisorModel": "opus"` in `.claude/settings.local.json` (the conversation
+runs on Sonnet and consults Opus at decision points) and to install the status
+line. Approve the profile once; see [Trust model](#trust-model).
 
 Optional writing rules (README, comments, commit messages) can be imported in
 `~/.claude/CLAUDE.md`. With the plugin installed from GitHub the catalog is in
@@ -129,14 +144,15 @@ is written.
 prints one line per control, `ok`, `warn` or `fix`, with the action for the
 last two: `node`, `claude-code` (against the versions in `testedWith` of
 `package.json`), `git`, `profile` (present, valid, approved), `servers`,
-`hooks` (`disableAllHooks`) and `counters`. `fix` means the plugin will not
+`hooks` (`disableAllHooks`), `counters` and, with the audio report on, `audio`.
+`fix` means the plugin will not
 work as intended until corrected. With `--json` the exit code is 1 when a
 control is `fix`.
 
 ### Board
 
 `/board` opens the Board pane of Claude Desktop; on Desktop the pane also opens
-at the start of a session. The Cockpit tab shows the launch pace, the context,
+at the start of a session, on a terminal only `/board` opens it. The Cockpit tab shows the launch pace, the context,
 the series cost and the running agents; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
 agent runs. Missions, questions (answered by filling your input box, never
@@ -179,12 +195,12 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-quota` | reads the quota counters and advises the launch pace; `--calibrate`, `--mode auto\|off`, `--no-write`, `--json` |
 | `orch-reading` | under Claude Desktop, records counters from `get_usage` as a reading; `--none` records that the plan has no quota windows |
 | `orch-usage` | tokens and cost per model, per agent run (`--agents`) or per session (`--context`) |
-| `orch-report` | series report in Markdown |
+| `orch-report` | series report in Markdown; `--json` |
 | `orch-status` | plain-text overview behind `/microverse:status` |
 | `orch-doctor` | environment checks behind `/microverse:doctor` |
 | `orch-speak` | text to mp3 with edge-tts; `MICROVERSE_EDGE_TTS` names the command when it is not on PATH |
-| `orch-trust` | shows and approves the project profile |
-| `agent-check <branch>` | commits, merge with the base, clean worktree, profile checks (once approved), suspicious patterns in the diff |
+| `orch-trust` | shows and approves the project profile; `--status` exits 0 when approved or without profile, `--commands setup\|checks` prints the approved commands, `--project <dir>` |
+| `agent-check <branch>` | commits, merge with the base, clean worktree, profile checks (once approved), suspicious patterns in the diff; one run per worktree at a time; `--json` |
 | `agent-cleanup [--keep-branch] <branch>` | removes an agent's worktree (only under `.claude/worktrees`) and merged branch |
 
 `agent-check` and `agent-cleanup` refuse (exit 2) a branch name that git
