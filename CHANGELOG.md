@@ -20,6 +20,23 @@
 - State file contract: `skills/orchestration/state-file.md` lists the fixed English tokens the Board and `orch-status` read in `CLAUDE.local.md` (headings, table header, branch prefixes, `Answered`) with a skeleton; `/microverse:init` creates the state file from it when missing and checks the two shapes the Board cannot read when it exists, without rewriting it.
 - Removed: the maintainers' bench tool (`tools/bench/`) and its tests; it is maintained in a separate repository.
 
+### Changed
+
+- Audio report: the core keeps the `Audio report: on` state line and, in `skills/orchestration/SKILL.md` section 6, hands the speech to the separate `microverse-speak` plugin (skill `microverse-speak:speak`). Without the plugin the orchestrator writes one trace line and speaks nothing.
+- `orch-doctor`: the `audio-plugin` record replaces `audio`; with the audio report on, it is `ok` when `enabledPlugins` enables a `microverse-speak@…` plugin (local project settings, then project, then user settings; the first file naming it decides) and `warn` otherwise.
+
+### Removed
+
+- `orch-speak`, the `Stop` hook `audio-guard`, `skills/orchestration/audio.md`, the options `speak_voice`, `speak_rate`, `speak_pitch` and `speak_volume`, and the `audio` record of `orch-doctor`: they move to the `microverse-speak` plugin.
+
+### Migration
+
+1. Add the plugin's catalog (`claude plugin marketplace add julien-robert-info/microverse-speak`), install `microverse-speak@microverse-speak`, then run `/reload-plugins` or start a new conversation.
+2. Enter `speak_voice`, `speak_rate`, `speak_pitch` and `speak_volume` again in the audio plugin's configuration: the values of the core are no longer read.
+3. The `Audio report: on` line does not change.
+4. While the plugin is not active there is no mp3, one trace line and the `audio-plugin` warning of the doctor.
+5. edge-tts stays to be installed separately; `orch-speak --check` of the plugin verifies it.
+
 ## [0.6.0] - 2026-11-07
 
 ### Fixed
