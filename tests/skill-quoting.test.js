@@ -17,7 +17,4 @@ test("every skill that quotes a substituted value tells how to write an apostrop
     assert.match(text, /'\$\{user_config\.quota_file\}'/, name);
     assert.ok(text.includes("`'\\''`"), `${name}: no apostrophe rule`);
   }
-  const orchestration = skill("orchestration");
-  assert.match(orchestration, /--voice '\$\{user_config\.speak_voice\}'/);
-  assert.match(orchestration, /same quoting rule/);
 });

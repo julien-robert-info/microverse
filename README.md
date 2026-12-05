@@ -28,7 +28,7 @@ pushed or deployed without your word.
   missions, questions and agents.
 - A series that survives compaction, an announced stop and a new conversation:
   state lives in `CLAUDE.local.md`.
-- Optional audio report (mp3) and optional JSON traces of launches, checks and
+- Optional audio report (mp3, through the `microverse-speak` plugin) and optional JSON traces of launches, checks and
   merges.
 
 ## Quick start
@@ -63,10 +63,6 @@ newer ([details](#requirements)).
   with `quota_mode` set to `off` (API key, Bedrock, Vertex, gateway), there is
   no pacing. When readings exist but none is current, the orchestrator asks you
   for the counters.
-- Optional, audio report: Python 3 and [edge-tts](https://github.com/rany2/edge-tts)
-  (`pip install --user edge-tts` or `pipx install edge-tts`), a third-party
-  client of Microsoft's online speech service: the spoken text leaves the
-  computer.
 
 ## Installation
 
@@ -144,7 +140,8 @@ is written.
 prints one line per control, `ok`, `warn` or `fix`, with the action for the
 last two: `node`, `claude-code` (against the versions in `testedWith` of
 `package.json`), `git`, `profile` (present, valid, approved), `servers`,
-`hooks` (`disableAllHooks`), `counters` and, with the audio report on, `audio`.
+`hooks` (`disableAllHooks`), `counters` and, with the audio report on,
+`audio-plugin` (the `microverse-speak` plugin is enabled).
 `fix` means the plugin will not
 work as intended until corrected. With `--json` the exit code is 1 when a
 control is `fix`.
@@ -162,15 +159,13 @@ records the quota counters for `orch-quota` where no status line runs.
 
 ### Audio report
 
-Tell the orchestrator to turn the audio report on or off. While it is on, each
-message for you (series report, questions, ready to shut down) also arrives as
-an mp3 sent with `SendUserFile`. The setting is the line `Audio report: on` of
-the state file; the `Stop` hook `audio-guard` makes the orchestrator send the
-mp3 of a `▶` message it forgot. Files go to `microverse-speak/` in the system
-temporary folder and are deleted after 7 days. `speak_voice` sets the voice
-(`edge-tts --list-voices`); by default it is one of the language of the message,
-else of the system language, else en-US-AndrewNeural. `orch-speak --check`
-prints the voice it would use, without a sound.
+Tell the orchestrator to turn the audio report on or off. The setting is the
+line `Audio report: on` of the state file. While it is on, the orchestrator
+loads the skill of the separate
+[`microverse-speak`](https://github.com/julien-robert-info/microverse-speak)
+plugin, which sends each message for you (`▶`) also as an mp3. Without that
+plugin the orchestrator writes one trace line and `/microverse:doctor` warns
+(`audio-plugin`); install it from its README.
 
 ### Scripts
 
@@ -198,7 +193,6 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-report` | series report in Markdown; `--json` |
 | `orch-status` | plain-text overview behind `/microverse:status` |
 | `orch-doctor` | environment checks behind `/microverse:doctor` |
-| `orch-speak` | text to mp3 with edge-tts; `MICROVERSE_EDGE_TTS` names the command when it is not on PATH |
 | `orch-trust` | shows and approves the project profile; `--status` exits 0 when approved or without profile, `--commands setup\|checks` prints the approved commands, `--project <dir>` |
 | `agent-check <branch>` | commits, merge with the base, clean worktree, profile checks (once approved), suspicious patterns in the diff; one run per worktree at a time; `--json` |
 | `agent-cleanup [--keep-branch] <branch>` | removes an agent's worktree (only under `.claude/worktrees`) and merged branch |
@@ -226,7 +220,6 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | `UserPromptExpansion` `status-command`, `doctor-command` | answer `/microverse:status` and `/microverse:doctor` with no model request |
 | `UserPromptSubmit` `context-guard` | warns when the context nears or passes the auto-compaction window, when `autoCompactWindow` looks wrong, or when `CLAUDE.local.md` exceeds 60 lines or 6 KB |
 | `SessionStart` `after-compact` (`compact\|startup\|resume\|clear`) | in a project with a profile, loads the orchestration skill and lists the agent worktrees; silent without a profile |
-| `Stop` `audio-guard` | with the audio report on, makes the orchestrator send a missing mp3 |
 | `SubagentStop` `stop-agent-servers` | stops the servers a finished agent left running (`servers` patterns) |
 | `board` mod (`hooks/board/`) | the Board pane |
 | `user/CLAUDE.md` | writing rules to import into `~/.claude/CLAUDE.md` |
@@ -255,10 +248,6 @@ Plugin settings (`/config`):
 | `quota_mode` | auto | `auto`: pace agents when a counter source exists; `off`: no pacing. Any other value is read as `auto` |
 | `quota_file` | none | readings file, if the extension is not at its default location |
 | `trace_dir` | none | folder where hooks and `agent-check` record launches, stops, checks and merges as JSON; empty: nothing is recorded |
-| `speak_voice` | by language | edge-tts voice of the audio report |
-| `speak_rate` | +10% | speaking rate, such as +20% or -5% |
-| `speak_pitch` | +0Hz | pitch, such as -5Hz |
-| `speak_volume` | +0% | volume, such as +20% |
 
 Per project, `/microverse:init` writes `.claude/orchestration/`:
 

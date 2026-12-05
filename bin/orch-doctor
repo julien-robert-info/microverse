@@ -247,9 +247,10 @@ function checkCounters() {
 }
 
 // The audio report is on when the project's CLAUDE.local.md has a line
-// `Audio report: on…` (the test of scripts/audio-guard.js). Nothing is said
-// about voices while it is off. orch-speak --check plays nothing.
-function checkAudio() {
+// `Audio report: on…` and no `edge-tts missing` mark (same test as the
+// microverse-speak plugin and the board). The plugin does the speaking: say so
+// when it is not enabled. Nothing is said while the report is off.
+function checkAudioPlugin() {
   let text;
   try {
     text = readFileSync(join(project, "CLAUDE.local.md"), "utf8");
@@ -257,12 +258,22 @@ function checkAudio() {
     return;
   }
   if (!text.split(/\r?\n/).some((line) => /^\s*(?:-\s+)?audio report: on/i.test(line) && !/edge-tts missing/i.test(line))) return;
-  const r = spawnSync(process.execPath, [join(__dirname, "orch-speak"), "--check"], { encoding: "utf8", timeout: 20000 });
-  if (!r.error && r.status === 0) {
-    const voice = /voice (\S+)/.exec(r.stdout)?.[1];
-    return add("audio", "ok", voice ? `audio engine found, voice ${voice}` : "audio engine found");
+  // The first file that names the plugin, under any catalog, decides: local settings, then project, then user.
+  let enabled = false;
+  for (const f of settingsFiles().reverse()) {
+    let plugins;
+    try {
+      plugins = JSON.parse(readFileSync(f, "utf8"))?.enabledPlugins;
+    } catch {
+      continue;
+    }
+    const keys = plugins && typeof plugins === "object" ? Object.keys(plugins).filter((k) => k.startsWith("microverse-speak@")) : [];
+    if (!keys.length) continue;
+    enabled = keys.some((k) => plugins[k] === true);
+    break;
   }
-  add("audio", "warn", "the audio report is on but no edge-tts engine was found", "Install edge-tts: pip install --user edge-tts (or pipx install edge-tts)");
+  if (enabled) return add("audio-plugin", "ok", "the microverse-speak plugin is enabled");
+  add("audio-plugin", "warn", "the audio report is on but the microverse-speak plugin is not enabled", "Install and enable the microverse-speak plugin (see its README), or remove the Audio report line");
 }
 
 const QUOTA_SETTINGS = ["week_target", "weekday_reserve", "five_hour_limit"];
@@ -305,7 +316,7 @@ checkGit();
 checkProfile();
 checkHooks();
 checkCounters();
-checkAudio();
+checkAudioPlugin();
 if (mode !== "off" && mode !== null) checkSettings();
 
 const summary = { ok: 0, warn: 0, fix: 0 };

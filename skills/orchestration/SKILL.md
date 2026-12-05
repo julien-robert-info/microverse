@@ -224,17 +224,13 @@ Two kinds of message, nothing else:
 words, but the state file line is written exactly `Audio report: on`, in
 English whatever their language, with any voice or rate after it (`Audio report: on, voice fr-FR-DeniseNeural, rate +20%`),
 and removed to turn it off; a line saying it is on in other words is rewritten
-in this form. The `audio-guard` hook reads it. While it is on, each message for the user, once
-written, also goes as an mp3: a spoken text per
-`${CLAUDE_PLUGIN_ROOT}/skills/orchestration/audio.md`, then
-
-```
-orch-speak --voice '${user_config.speak_voice}' --lang <code of the language of the reply> --rate '${user_config.speak_rate}' --pitch '${user_config.speak_pitch}' --volume '${user_config.speak_volume}' <<'EOF'
-<spoken text>
-EOF
-```
-
-(same quoting rule for an apostrophe in a value), and `SendUserFile` with the path it prints. Off: no spoken text, no call.
+in this form. The `microverse-speak` plugin reads this line. While it is on and
+the skill `microverse-speak:speak` is in the session's skill list, load it with
+the Skill tool (once per conversation, and again after a compaction: the load
+substitutes the plugin's options) and follow it for each message that opens
+with `▶`. If it is not in the list, write the trace line
+`audio report is on but the microverse-speak plugin is not installed` once per
+conversation, with no spoken text and no call, and leave the state line as it is. Off: nothing.
 
 Each question is answered without having read the conversation:
 
