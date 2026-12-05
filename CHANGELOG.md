@@ -8,6 +8,8 @@
 - `council` agent: each defect heading is `D<rank> [rule|code|test|doc]`.
 - `orch-quota --live-session <id> --live-count <n>` (relayed by `orch-status`): the agents of that session are counted as `n`, as its registry says, instead of by their transcripts.
 
+- Documentation: `docs/quota-contract.md` writes down the contracts of the quota component as they stand (reading, records, inputs, calibration, verdict), pinned by `tests/quota-contract.test.js`. No behaviour change.
+
 ### Fixed
 
 - `orch-quota` no longer counts as running an agent whose transcript file time was rewritten by another process: an agent runs if the last timestamp recorded inside its transcript is recent (file time only as prefilter and fallback). The same reading decides `finished` in `orch-usage --agents` and the calibration's exclusion of running agents.

@@ -1,0 +1,386 @@
+# Quota contracts
+
+What the quota component reads, writes and answers, as it stands. This file
+describes; it changes nothing. `tests/quota-contract.test.js` pins the shapes
+below, so a change of output fails there first.
+
+The component is `bin/orch-quota`, `bin/orch-reading`, `scripts/statusline.js`,
+`scripts/quota-guard.js` and the quota functions of `scripts/orch-lib.js`.
+
+## Version rule
+
+Every JSON the component owns carries `v` (an integer, today always `1`).
+
+- A field added keeps the version. Readers ignore fields they do not know.
+- A field renamed or removed, or whose unit or meaning changes, raises the
+  version. The change goes through a transition version in which readers accept
+  both the old and the new form.
+- Readers of `v: 1` today: kumite, `types/board.d.ts`, the Board, `orch-status`,
+  `orch-report`, `orch-doctor`. A file with another `v` is skipped by its
+  reader (readings, history lines, marker), never read as v1.
+
+Units used throughout: a percentage is a number from 0 to 100 (`used`), a
+fraction is 0 to 1 (only inside the extension file). Times in the files and in
+the JSON are milliseconds since the epoch (`at`, `resetsAt`, `observedAt`,
+`start`, `end`). The one exception is the status line input, where `resets_at`
+is in seconds; the status line converts it on reading.
+
+"Absent" below means the key is not in the object. "`null`" means the key is
+there with the value `null`. Nowhere does an absence stand for 0.
+
+## 1. Reading: `orch-quota --json`
+
+- Producer: `bin/orch-quota --json`. One line on stdout, one JSON object.
+- Known readers: `bin/orch-status` and `bin/orch-report` (spawn it with
+  `--no-write`), the Board (through `orch-status` and its own sensors,
+  `types/board.d.ts` `QuotaJson`), kumite (`orch-quota --json --no-write`, reads
+  `counters.five` and `counters.week` for `used` and `observedAt`), the
+  orchestration skill (follows `advice`).
+- Version: `v: 1`.
+- Exit code: 0, except the error form (1).
+
+The key order is not part of the contract. Three forms, told apart by `error`
+first, then `mode`.
+
+### 1.1 Metered (counters exist)
+
+```json
+{
+  "v": 1,
+  "mode": "metered",
+  "project": "/work/demo",
+  "counters": {
+    "five": { "used": 17, "resetsAt": 1900007200000, "observedAt": 1900000000000, "source": "extension" },
+    "week": { "used": 42, "resetsAt": 1900172800000, "observedAt": 1900000000000, "source": "statusline" }
+  },
+  "limits": { "target": 98, "reserve": 30, "fiveHour": 90 },
+  "period": { "name": "weekdays", "start": 1899700000000, "end": 1900172800000, "target": 98 },
+  "pace": { "expected": 40, "actual": 42, "delta": 2, "left": 56 },
+  "running": { "total": 2, "others": 1 },
+  "agentCost": { "points": 15, "runs": null },
+  "advice": { "level": "launch", "more": 2, "text": "normal: up to 2 agents at once (morty on distinct zones, one per shared resource)" },
+  "warnings": [],
+  "history": [{ "at": 1899990000000, "used": 41 }]
+}
+```
+
+With `--calibrate` one more key, `calibration` (see 4), is added.
+
+| Field | Type, unit | Absent or `null` | Written by |
+|---|---|---|---|
+| `v` | integer | never absent | `emit` in `bin/orch-quota` |
+| `mode` | `"metered"` | never absent | `orch-quota` |
+| `project` | string, main worktree path of the working directory, else the working directory | never absent | `orch-quota` (`mainRoot`) |
+| `counters.five` | counter object, or `null` | `null`: no five-hour window is current (its reset is past or no reading); the pacing then treats the 5 h used as 0, but the key says "no reading" | `orch-quota` |
+| `counters.week` | counter object | never `null` in metered mode: without a current weekly reading the form is the error form | `orch-quota` |
+| `counters.*.used` | integer, % 0-100 (rounded) | never absent in a counter | `orch-quota` |
+| `counters.*.resetsAt` | number, ms epoch | never absent | the reading with the latest `observedAt` of the current window |
+| `counters.*.observedAt` | number, ms epoch | never absent | same |
+| `counters.*.source` | `"extension"` or `"statusline"` (the status line readings, `orch-reading` and the history all say `"statusline"`) | never absent | same |
+| `limits.target` | number, % (weekly target, default 98) | never absent | option `--target` |
+| `limits.reserve` | number, points (weekday reserve, default 30) | never absent | option `--reserve` |
+| `limits.fiveHour` | number, % (default 90) | never absent | option `--five-hour` |
+| `period.name` | `"weekend"`, `"weekdays"` or `"whole window"` | never absent | `quotaState` |
+| `period.start`, `period.end` | number, ms epoch | never absent | `quotaState` |
+| `period.target` | number, % (the target at the end of this period: `target - reserve` on the weekend, `target` otherwise) | never absent | `quotaState` |
+| `pace.expected` | integer, % the pacing line gives now | never absent | `quotaState`, rounded |
+| `pace.actual` | integer, % (the weekly counter) | never absent | `quotaState` |
+| `pace.delta` | integer, points, `actual - expected` (positive: ahead of the line) | never absent | `quotaState`, rounded |
+| `pace.left` | number, points left in the period, never negative | never absent | `orch-quota` |
+| `running.total` | integer, agents | never absent | see below |
+| `running.others` | integer, agents of other projects, or `null` | `null`: the count was given with `--running`, the other projects are unknown | `countRunning` |
+| `agentCost.points` | number, points of the 5 h counter one agent may use | never absent | given (`--agent-cost`), else learned (4), else 15 |
+| `agentCost.runs` | integer, or `null` | `null`: given or default, not learned | `learnedAgentCost` |
+| `advice` | verdict object (5) | never absent | `paceDecision` |
+| `warnings` | array of strings, possibly empty | never absent | `orch-quota` |
+| `history` | array of `{at, used}` | empty array when no point; never absent | `orch-quota` |
+| `calibration` | calibration object (4) or `null` | absent without `--calibrate`; `null` with it when none could be computed | `orch-quota --calibrate` |
+
+`running.total` is the number of agents active within the last 10 minutes and
+not finished, meeseeks left out. It is counted over the whole account (all
+projects); `--running` replaces it, and `--live-session` with `--live-count`
+replaces the agents of that one session by the count given (both or neither).
+
+`history` holds the points where the weekly counter rose, in the current weekly
+window only (a reset an hour or more apart is another window), all sources
+merged, oldest first, at most the last 500. `at` is ms epoch, `used` is an
+integer %.
+
+### 1.2 Off (no quota to pace)
+
+```json
+{
+  "v": 1,
+  "mode": "off",
+  "reason": "quota_mode=off",
+  "advice": { "level": "off", "more": 0, "text": "no quota: no pacing" },
+  "warnings": ["Warning: quota_mode \"x\" unknown, read as auto."]
+}
+```
+
+Exit code 0, and no `error` key: off is a normal answer, not a failure.
+Absent: `counters`, `limits`, `period`, `pace`, `running`, `agentCost`,
+`history`. `warnings` is absent when there is none (unlike metered, where it is
+an empty array). `reason` is one of `quota_mode=off`, `no quota windows, from
+get_usage`, `no quota windows, said by the user`, `no counter source`. The text
+form of the reason is for display; callers decide from `mode` and
+`advice.level` (`"off"`).
+
+Off is reached by option (`--mode off`, or `quota_mode`), by the marker
+`orch-reading --none` (until a reading newer than it appears), or when no source
+exists at all and the extension file was not explicitly named or is readable.
+
+### 1.3 Error
+
+```json
+{ "v": 1, "error": "No current weekly reading: ask the user for the counters, or run orch-reading --none if the plan has no limits." }
+```
+
+Exit code 1. Raised when no source has any reading, or when no weekly window is
+current. `error` is a sanitised single-line string, for display. No other key.
+
+Known gap with `types/board.d.ts` (reported, not corrected): `QuotaMetered`
+has no `v`, no `project`; `running.others` is typed `number` (it can be
+`null`); `period` and `pace` are typed nullable (never `null` in the output);
+`QuotaOff.v` is optional (always present); `QuotaMetered.calibration` is not
+declared; the error form is `ErrorJson = { error: string }` without `v`.
+
+## 2. Readings and records
+
+### 2.1 Reading file: `~/.claude/microverse/statusline/<session>.json`
+
+- Producers: `scripts/statusline.js` (status line command, session = the
+  `session_id` of the input), `bin/orch-reading` (session `desktop`; the Board
+  also feeds a payload to `statusline.js`).
+- Readers: `orch-quota`, `quota-guard`, `orch-doctor` (through
+  `readReadings`).
+- Version: `v: 1`. One file per session, replaced whole (temp file and rename).
+  A file that is truncated, of another `v`, or without a numeric `at` is
+  skipped. Readings older than 8 days are deleted by `orch-quota` (not with
+  `--no-write`).
+
+```json
+{ "v": 1, "at": 1900000000000, "five": { "used": 17.4, "resetsAt": 1900007200000 }, "week": { "used": 42, "resetsAt": 1900172800000 } }
+```
+
+| Field | Type, unit | Absent | Written by |
+|---|---|---|---|
+| `v` | integer | never | writer |
+| `at` | number, ms epoch, time of the write | never | writer |
+| `five` | `{used, resetsAt}` | the payload had no usable five-hour window | writer |
+| `week` | `{used, resetsAt}` | the payload had no usable seven-day window | writer |
+| `*.used` | number, % 0-100, as given, not rounded or clamped | never inside a window | writer |
+| `*.resetsAt` | number, ms epoch (the input seconds times 1000) | never inside a window | writer |
+
+A window that is missing or malformed in the input is left out: it is never
+written as 0. At least one window exists, else no file is written. A window
+with a non-numeric `used` or `resetsAt` read back from a file is dropped by
+the reader.
+
+### 2.2 History line: `~/.claude/microverse/statusline-history/YYYY-MM-DD.jsonl`
+
+- Producers: `statusline.js` and `orch-reading` (`historyLines`, `appendHistory`).
+  The file name is the UTC day of `at`.
+- Readers: `orch-quota`, `quota-guard`, `orch-doctor` (`readHistory`, 15 days by
+  default, any age for the mode check). Only `orch-quota` deletes files older
+  than 15 days (today's never).
+- Version: `v: 1`. One JSON object per line; torn, foreign-version and
+  non-numeric lines are skipped.
+
+```json
+{ "v": 1, "at": 1900000000000, "type": "five-hour", "used": 18, "resetsAt": 1900007200000 }
+```
+
+| Field | Type, unit | Absent |
+|---|---|---|
+| `v` | integer | never |
+| `at` | number, ms epoch | never |
+| `type` | `"five-hour"` or `"seven-day"` | never |
+| `used` | integer, % 0-100 (rounded, clamped) | never |
+| `resetsAt` | number, ms epoch | never |
+
+A line is written only when the counter rose: first value of a session for that
+counter, a new window (reset moved by an hour or more), or a strictly higher
+rounded value than the session's previous reading. Repeats and falls append
+nothing.
+
+### 2.3 Marker: `~/.claude/microverse/quota-mode.json`
+
+- Producer: `orch-reading --none [--source get_usage|user]`.
+- Readers: `orch-quota`, `quota-guard`, `orch-doctor` (`readQuotaMarker`).
+- Version: `v: 1`.
+
+```json
+{ "v": 1, "mode": "off", "at": 1900000000000, "source": "get_usage" }
+```
+
+`mode` is always `"off"`; `at` is ms epoch; `source` is `get_usage` or `user`.
+A file that does not match this exactly is read as no marker (an unknown
+`source` reads as `get_usage`). The marker turns the component off only while it
+is newer than every reading of any source: a newer reading cancels it. Readings
+are never deleted by it.
+
+## 3. Inputs
+
+### 3.1 Status line payload (stdin of `scripts/statusline.js`)
+
+The vocabulary of reference is the one of the Claude Code status line.
+
+Read:
+
+| Key | Use |
+|---|---|
+| `session_id` | string matching `[A-Za-z0-9_-]{1,100}`: names the reading file and gates the history. Without it (or unsafe) no file and no history are written; the line is still printed |
+| `rate_limits.five_hour.used_percentage` | number, % 0-100 |
+| `rate_limits.five_hour.resets_at` | number, **seconds** epoch |
+| `rate_limits.seven_day.used_percentage`, `.resets_at` | same, for the week |
+| `model.display_name`, `context_window.used_percentage` | printed on the line only, never stored |
+
+A window is kept only when both its `used_percentage` and its `resets_at` are
+finite numbers; otherwise it is left out (the other window may still be kept).
+Without `rate_limits`, or without any usable window, nothing is stored.
+
+Ignored: every other key, `rate_limits.spend_limit` among them (no spend
+reading exists today; the stored reading keeps `five` and `week` only), and
+any other window name.
+
+Output: one line on stdout (the status text); exit code always 0, whatever the
+input.
+
+### 3.2 VS Code extension file
+
+- Producer: the extension "Claude Code Usage"; read-only for us. Default
+  location per platform (`defaultQuotaFile`), overridden by `--file`, the option
+  `quota_file`, or `CLAUDE_PLUGIN_OPTION_QUOTA_FILE`.
+- Version: none (not ours). Shape read:
+
+```json
+{ "observations": [{ "periodType": "five-hour", "usedFraction": 0.17, "resetAt": 1900007200000, "observedAt": 1900000000000, "provider": "claude" }] }
+```
+
+| Field | Type, unit | Absent |
+|---|---|---|
+| `observations` | array | read as empty |
+| `periodType` | `"five-hour"` or `"seven-day"` | other values are ignored |
+| `usedFraction` | number, **fraction 0-1** (the component multiplies by 100) | |
+| `resetAt` | number, ms epoch | an observation without it belongs to no window |
+| `observedAt` | number, ms epoch | |
+| `provider` | string | absent means `"claude"`; other providers are ignored |
+
+A missing or unreadable file is allowed when status line readings exist.
+
+### 3.3 `orch-reading` options
+
+`orch-reading --five-hour <pct> --five-hour-resets <ISO> --week <pct> --week-resets <ISO>`
+or `orch-reading --none [--source get_usage|user]`.
+
+- `<pct>`: a number 0-100. `<ISO>`: ISO-8601 with a zone, in the future (it is
+  stored as ms epoch).
+- A percentage and its reset go together; at least one window is needed.
+- Writes the reading of session `desktop` (2.1) and its history lines (2.2);
+  `--none` writes the marker (2.3) and takes no counter flag.
+- Exit codes: 0 written, 2 invalid input (nothing written), 1 write failed.
+
+### 3.4 `orch-quota` options
+
+`--target`, `--reserve`, `--five-hour`, `--running`, `--agent-cost`,
+`--file`, `--mode auto|off`, `--live-session` with `--live-count`,
+`--calibrate`, `--no-write`, `--json`. An empty or non-numeric value is unset
+(never 0). `--no-write` skips the installed status line refresh, the pruning
+of old readings and history, and the saving of the calibration.
+
+## 4. Calibration: `calibration.json`
+
+- Location: `$CLAUDE_PLUGIN_DATA/calibration.json`, else
+  `~/.claude/microverse/calibration.json`. (`quota-guard` runs with the first
+  set and the Bash tool without it: it clears the variable to read the second,
+  as `orch-quota` does.)
+- Producer: `orch-quota` only, when the stored one is older than 6 hours or
+  with `--calibrate`; never with `--no-write` (it is then computed in memory).
+- Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`ratio5`,
+  `ratio7`).
+- Version: none stored today (`v` is absent from the file); the shape below is
+  v1 by the version rule.
+
+```json
+{
+  "at": 1900000000000,
+  "source": "extension",
+  "ratio5": 3.2,
+  "n5": 6,
+  "ratio7": null,
+  "n7": 0,
+  "since": null,
+  "change": null,
+  "roles": {
+    "rick": { "n": 0, "median": null },
+    "morty": { "n": 6, "median": 1.8 },
+    "council": { "n": 0, "median": null }
+  }
+}
+```
+
+| Field | Type, unit | `null` or absent | Written by |
+|---|---|---|---|
+| `at` | number, ms epoch of the computation | never absent (a file without a numeric `at` is not read) | `computeCalibration` |
+| `source` | `"extension"` or `"statusline"`, the single source of the intervals | never absent | `orch-quota` |
+| `ratio5`, `ratio7` | number, points of the counter per API-equivalent dollar (low quartile of the interval ratios) | `null`: fewer than 5 usable intervals | `computeCalibration` |
+| `n5`, `n7` | integer, intervals behind the ratio | 0 when none | same |
+| `since` | number, ms epoch of a detected plan change, the window then starts there | `null`: no change in the last 14 days | same |
+| `change` | string, the notice of a plan change, for display | `null` | same |
+| `roles.<role>` | `{n, median}` for `rick`, `morty`, `council` | all three keys always present | same |
+| `roles.*.n` | integer, finished runs priced | | |
+| `roles.*.median` | number, API-equivalent dollars of one run | `null`: fewer than 5 runs | |
+
+The agent cost learned from it is `max(1, round(ratio5 * max(rick, morty +
+council)))` points, only when `ratio5` and all three medians exist; otherwise
+the default of 15 applies. With `--calibrate`, the `calibration` key of the
+JSON reading (1.1) holds this object, or `null`.
+
+## 5. Verdict
+
+### 5.1 `advice`
+
+`{level, more, text}`, produced by `paceDecision`, or by `orch-quota` for the
+off form.
+
+- `level`: string, the branch taken; callers decide from it, never from `text`.
+  `text` is for display and may change.
+- `more`: integer, how many agents may still be launched now. Above 0 only at
+  `launch`; 0 at every other level.
+
+The levels, in the order they are tested (the first that applies wins):
+
+| `level` | Meaning | `more` |
+|---|---|---|
+| `stop` | weekly counter at or above the target: no resuming either | 0 |
+| `week-limit` | within 3 points of the target: no new agent | 0 |
+| `no-resume` | 5 h counter 5 points or more above its limit: no resuming | 0 |
+| `five-hour` | 5 h counter at its limit: no new agent | 0 |
+| `smooth` | ahead of the pacing line by more than 5 points, or at the period target: no new agent | 0 |
+| `no-room` | the room left under the 5 h limit does not fit one more agent beside the running ones | 0 |
+| `launch` | go; `more` agents may start (at most 2, 3 when more than 10 points behind the line) | 0 or more |
+| `off` | not from `paceDecision`: the off form (1.2) | 0 |
+
+### 5.2 Hook answer: `scripts/quota-guard.js`
+
+PreToolUse hook, matcher `Agent|Task`. It only looks at `microverse:morty` and
+`microverse:rick` launches, in a project that has an orchestration profile,
+and always exits 0. Its answer is on stdout, as JSON under `hookSpecificOutput`
+(`hookEventName: "PreToolUse"`), one of:
+
+- `permissionDecision: "ask"` with `permissionDecisionReason` (a string): the
+  level is `stop`, `week-limit`, `no-resume`, `five-hour` or `no-room`. The user
+  confirms or refuses the launch.
+- `additionalContext` (a string): the level is `smooth`, and/or the five-hour
+  reading is older than 15 minutes. The launch goes on, the model is told.
+- nothing (empty stdout): the level is `launch` with a fresh reading, or no
+  decision can be made (quota off, mode `ask`, no source, no current weekly
+  reading, another tool or agent type, no profile, unreadable input).
+
+The hook never denies and never blocks.
+
+## 6. Running agents
+
+`running` counts agents active within the last 10 minutes, not finished,
+meeseeks left out. How the activity is detected is not part of the contract.
