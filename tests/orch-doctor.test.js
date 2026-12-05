@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { ROOT, approveProfile, makeRepo, script } = require("./helpers.js");
@@ -338,33 +338,95 @@ function meteredRepo() {
   return { dir, home };
 }
 const audioLine = (dir, line) => writeFileSync(join(dir, "CLAUDE.local.md"), `# State\n\n${line}\n`);
-const fakeEngine = () => {
-  const file = join(tmp("engine"), "fake-edge-tts.js");
-  writeFileSync(file, 'console.log("edge-tts 7.0.0");\n');
-  return file;
-};
+const SPEAK_ON = "Audio report: on";
+const enabledPlugins = (map) => ({ enabledPlugins: map });
+const userSettings = (home, map) => writeSettings(join(home, ".claude", "settings.json"), enabledPlugins(map));
+const projectSettings = (dir, map) => writeSettings(join(dir, ".claude", "settings.json"), enabledPlugins(map));
+const localSettings = (dir, map) => writeSettings(join(dir, ".claude", "settings.local.json"), enabledPlugins(map));
+const audioRecords = (r) => r.out.records.filter((x) => x.name === "audio" || x.name === "audio-plugin");
 
-test("E36f2 T1: audio off or no line: no audio record", () => {
+test("E45c1 T1a: no line, off, or edge-tts missing mark: no audio record", () => {
   const { dir, home } = approvedRepo();
-  assert.equal(keep(doctor(dir, [], { home })).rec("audio"), undefined);
-  audioLine(dir, "Audio report: off");
-  assert.equal(keep(doctor(dir, [], { home, env: { MICROVERSE_EDGE_TTS: fakeEngine() } })).rec("audio"), undefined);
+  assert.deepEqual(audioRecords(keep(doctor(dir, [], { home }))), []);
+  for (const line of ["Audio report: off", "Audio report: on (edge-tts missing)"]) {
+    audioLine(dir, line);
+    assert.deepEqual(audioRecords(keep(doctor(dir, [], { home }))), [], line);
+  }
 });
 
-test("E36f2 T2: audio on with an engine: ok, names the voice", () => {
+test("E45c1 T1b: active and the plugin enabled in the user settings: ok", () => {
   const { dir, home } = approvedRepo();
-  audioLine(dir, "Audio report: on, voice en-GB-SoniaNeural");
-  const r = keep(doctor(dir, [], { home, env: { MICROVERSE_EDGE_TTS: fakeEngine() } }));
-  assert.equal(r.rec("audio").state, "ok");
-  assert.match(r.rec("audio").detail, /voice \S+/);
+  audioLine(dir, SPEAK_ON);
+  userSettings(home, { "microverse-speak@microverse-speak": true });
+  const r = audioRecords(keep(doctor(dir, [], { home })));
+  assert.deepEqual(r.map((x) => `${x.name}:${x.state}`), ["audio-plugin:ok"]);
 });
 
-test("E36f2 T3: audio on without an engine: warn that names pip", () => {
+test("E45c1 T1c: the plugin key under another catalog counts", () => {
   const { dir, home } = approvedRepo();
-  audioLine(dir, "Audio report: on");
-  const r = keep(doctor(dir, [], { home, env: { MICROVERSE_EDGE_TTS: join(tmp("noengine"), "missing.js") } }));
-  assert.equal(r.rec("audio").state, "warn");
-  assert.match(r.rec("audio").action, /pip/);
+  audioLine(dir, SPEAK_ON);
+  userSettings(home, { "microverse-speak@other": true });
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "ok");
+});
+
+test("E45c1 T1d: active and no plugin key: warn that names the plugin", () => {
+  const { dir, home } = approvedRepo();
+  audioLine(dir, SPEAK_ON);
+  const r = keep(doctor(dir, [], { home }));
+  assert.equal(r.rec("audio-plugin").state, "warn");
+  assert.match(r.rec("audio-plugin").detail, /microverse-speak/);
+  assert.equal(r.rec("audio"), undefined);
+});
+
+test("E45c1 T1e: true in the user settings, false in the local project settings: warn", () => {
+  const { dir, home } = approvedRepo();
+  audioLine(dir, SPEAK_ON);
+  userSettings(home, { "microverse-speak@microverse-speak": true });
+  localSettings(dir, { "microverse-speak@microverse-speak": false });
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "warn");
+});
+
+test("E45c1 T1e2: false in the user settings, true in the project settings: ok", () => {
+  const { dir, home } = approvedRepo();
+  audioLine(dir, SPEAK_ON);
+  userSettings(home, { "microverse-speak@microverse-speak": false });
+  projectSettings(dir, { "microverse-speak@microverse-speak": true });
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "ok");
+});
+
+test("E45c1 T1f: only microverse@microverse enabled: warn", () => {
+  const { dir, home } = approvedRepo();
+  audioLine(dir, SPEAK_ON);
+  userSettings(home, { "microverse@microverse": true });
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "warn");
+});
+
+test("E45c1 T1g: an unreadable settings file is ignored, the next one decides", () => {
+  const { dir, home } = approvedRepo();
+  audioLine(dir, SPEAK_ON);
+  userSettings(home, { "microverse-speak@microverse-speak": true });
+  writeSettings(join(dir, ".claude", "settings.local.json"), "{ not json");
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "ok");
+});
+
+test("E45c1 T1h: the eight status line fixtures", () => {
+  const { dir, home } = approvedRepo();
+  const cases = [
+    ["Audio report: on", true],
+    ["- Audio report: on, voice en-GB-SoniaNeural, rate +20%", true],
+    ["audio report: ON", true],
+    ["   Audio report: on", true],
+    ["Audio report: off", false],
+    ["Audio report: on (edge-tts missing)", false],
+    ["Note: audio report: on", false],
+    ["Pending: Q1", false],
+  ];
+  for (const [line, on] of cases) {
+    audioLine(dir, line);
+    assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin") !== undefined, on, line);
+  }
+  rmSync(join(dir, "CLAUDE.local.md"));
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin"), undefined, "no file");
 });
 
 test("E36f2 T4: metered mode and no quota key: one warn naming the three", () => {
