@@ -386,6 +386,14 @@ test("E45c1 T1e: true in the user settings, false in the local project settings:
   assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "warn");
 });
 
+test("E45c1 T1e3: true in the project settings, false in the local project settings: warn", () => {
+  const { dir, home } = approvedRepo();
+  audioLine(dir, SPEAK_ON);
+  projectSettings(dir, { "microverse-speak@microverse-speak": true });
+  localSettings(dir, { "microverse-speak@microverse-speak": false });
+  assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin").state, "warn");
+});
+
 test("E45c1 T1e2: false in the user settings, true in the project settings: ok", () => {
   const { dir, home } = approvedRepo();
   audioLine(dir, SPEAK_ON);

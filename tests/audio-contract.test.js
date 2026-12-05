@@ -47,11 +47,13 @@ test("the audio files are gone", () => {
 // guard that the board keeps the contract's test.
 test("the board's audio test gives the contract's answers", () => {
   const src = readFileSync(join(ROOT, "hooks", "board", "sensors.tsx"), "utf8");
-  const on = /(\/\^\\s\*\(\?:-\\s\+\)\?audio report: on\/i)/.exec(src);
-  assert.ok(on, "regex not found in sensors.tsx");
-  const re = new RegExp(on[1].slice(1, -2), "i");
-  const isOn = (line) => re.test(line) && !/edge-tts missing/i.test(line);
+  // Evaluate the board's own function: its regex and its exclusion both count.
+  const decl = /const isAudioOn = \(lines: string\[\]\) =>[\s\S]*?\n {2}\)\n/.exec(src);
+  assert.ok(decl, "isAudioOn not found in sensors.tsx");
+  const fn = new Function(`${decl[0].replace(": string[]", "")}; return isAudioOn;`)();
+  const isOn = (line) => fn(line === null ? ["# State", "Pending: Q1"] : ["# State", line]);
   const cases = [
+    [null, false],
     ["Audio report: on", true],
     ["- Audio report: on, voice en-GB-SoniaNeural, rate +20%", true],
     ["audio report: ON", true],
