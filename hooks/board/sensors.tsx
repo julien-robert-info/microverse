@@ -135,7 +135,7 @@ export const readQuestions = (lines: string[]): string[] => {
   return [...new Set(pending)].filter(id => !answered.has(id))
 }
 
-// Same test as scripts/audio-guard.js.
+// Same test as bin/orch-doctor and the microverse-speak plugin.
 const isAudioOn = (lines: string[]) =>
   lines.some(
     line =>
