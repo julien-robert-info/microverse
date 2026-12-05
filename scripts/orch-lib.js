@@ -332,19 +332,60 @@ function walkTranscripts(root = projectsRoot()) {
 
 const RUNNING_WINDOW = 10 * 60e3;
 
+// The tail read to find an agent's last recorded activity.
+const TAIL_BYTES = 64 * 1024;
+
+// When the agent last acted, from the last `timestamp` recorded inside its
+// transcript. File times are not evidence of that: another process can rewrite
+// them on old transcripts without the agent writing anything. The mtime is
+// only a cheap prefilter (when it is older than `since`, nothing is read and
+// it is returned as is) and the fallback of a transcript with no readable
+// timestamp (older formats, unreadable file).
+function lastActivity(file, mtime, since = null) {
+  if (since !== null && mtime < since) return mtime;
+  let tail;
+  try {
+    tail = readTail(file, TAIL_BYTES);
+  } catch {
+    return mtime;
+  }
+  // The last line may be partial, and so may the first of a tail cut mid-file:
+  // a line that does not parse is skipped. CRLF leaves a "\r" that JSON.parse
+  // accepts as whitespace.
+  const lines = tail.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"timestamp"')) continue;
+    let ts;
+    try {
+      ts = Date.parse(JSON.parse(lines[i]).timestamp);
+    } catch {
+      continue;
+    }
+    if (!Number.isNaN(ts)) return ts;
+  }
+  // A last line longer than the tail never parses, but its own timestamp is
+  // often still in the part read (an escaped one inside a text has a backslash
+  // before its quotes and does not match).
+  const m = [...tail.matchAll(/"timestamp":\s*"([^"]+)"/g)].at(-1);
+  const ts = m ? Date.parse(m[1]) : NaN;
+  return Number.isNaN(ts) ? mtime : ts;
+}
+
 // The `finished` mark is written within a second of the transcript's last
-// line; a transcript newer than that by more than this slack was written to
-// again, so the agent was resumed.
+// line; a transcript whose last activity is newer than that by more than this
+// slack was written to again, so the agent was resumed.
 const FINISH_SLACK = 2000;
 
 // An agent that handed back and was not resumed since: marked `finished`, its
-// transcript (`mtime`) not newer than that mark.
-const agentFinished = (info, mtime) => info.finished && info.metaMtime !== null && mtime <= info.metaMtime + FINISH_SLACK;
+// last activity (`lastActivity`, not the file time: the meta file can be
+// touched from outside too) not newer than that mark.
+const agentFinished = (info, activity) => info.finished && info.metaMtime !== null && activity <= info.metaMtime + FINISH_SLACK;
 
-// Agents working now on the account: subagent transcripts written in the last
-// ten minutes and not marked finished, `meeseeks` left out (they cost little
-// and do not take a slot). An agent without the mark (interrupted, or from a
-// Claude Code that does not write it) counts for the whole window.
+// Agents working now on the account: subagent transcripts whose last recorded
+// activity is within the last ten minutes and not marked finished, `meeseeks`
+// left out (they cost little and do not take a slot). An agent without the
+// mark (interrupted, or from a Claude Code that does not write it) counts for
+// the whole window.
 // `others` are those of projects other than `currentSlug`.
 // `live` = { session, count }: the registry of that session is the truth for
 // its agents, so its transcripts are dropped (compared as is, not lowercased)
@@ -358,7 +399,9 @@ function countRunning(files, { now = Date.now(), currentSlug = null, live = null
     if (f.mtime < now - RUNNING_WINDOW) continue;
     const info = agentInfo(f.path);
     if (info.type.endsWith("meeseeks")) continue;
-    if (agentFinished(info, f.mtime)) continue;
+    const activity = lastActivity(f.path, f.mtime);
+    if (activity < now - RUNNING_WINDOW) continue;
+    if (agentFinished(info, activity)) continue;
     total++;
     if (f.project.toLowerCase() !== currentSlug) others++;
   }
@@ -444,7 +487,7 @@ function computeCalibration({ files, observations, now = Date.now(), previous = 
     if (f.mtime < cutoff) continue;
     try {
       readRequests(f.path, f.kind, null, requests, f.kind === "agent" ? agentInfo(f.path) : null);
-      mtimes.set(f.path, f.mtime);
+      mtimes.set(f.path, lastActivity(f.path, f.mtime, now - RUNNING_WINDOW));
     } catch {
       // unreadable or removed: its requests are missing, the interval costs are lower bounds
     }
@@ -991,6 +1034,6 @@ module.exports = {
   listWorktrees, agentWorktrees,
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
-  FIVE_HOUR_COST, agentFinished, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
+  FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

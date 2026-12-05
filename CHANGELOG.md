@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- `orch-quota` no longer counts as running an agent whose transcript file time was rewritten by another process: an agent runs if the last timestamp recorded inside its transcript is recent (file time only as prefilter and fallback). The same reading decides `finished` in `orch-usage --agents` and the calibration's exclusion of running agents.
 - Agents of the board's session stop counting as running as soon as they finish.
 - Usage shows the same live 5-hour reading as the Cockpit; Running and Room say when their reading is stale.
 

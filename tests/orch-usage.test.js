@@ -167,11 +167,14 @@ test("orch-usage --agents --json lists each run with its id, tokens, end, adviso
 test("orch-usage --agents --json: finished is true only for an agent that handed back and was not resumed", () => {
   const { env, project } = fixture();
   const sub = subagentsOf(env, project);
-  const line = (id) => request(id, "claude-sonnet-5-5", { input_tokens: 1000, output_tokens: 0 });
   const t0 = Date.now() - 3600e3;
+  // The last activity is read from the transcript, so each line is stamped at the time its file is set to.
+  const stamp = (secs) => new Date(t0 + secs * 1000).toISOString();
+  const lines = { a1: 0, a4: 0, a5: 60, a6: 0 };
+  const line = (id) => JSON.stringify({ timestamp: stamp(lines[id.slice(2)]), requestId: `r-${id}`, message: { id, model: "claude-sonnet-5-5", usage: { input_tokens: 1000, output_tokens: 0 } } }) + "\n";
   const touch = (file, secs) => utimesSync(join(sub, file), new Date(t0 + secs * 1000), new Date(t0 + secs * 1000));
   // a1 is done; a4 is working; a5 handed back, then was written to again a minute later.
-  for (const [id, finished] of [["a4", false], ["a5", true], ["a1", true]]) {
+  for (const [id, finished] of [["a4", false], ["a5", true], ["a1", true], ["a6", true]]) {
     writeFileSync(join(sub, `agent-${id}.jsonl`), line(`m-${id}`));
     writeFileSync(join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: "microverse:morty", description: id, ...(finished ? { finished: true } : {}) }));
   }
@@ -181,8 +184,10 @@ test("orch-usage --agents --json: finished is true only for an agent that handed
   touch("agent-a4.meta.json", 0);
   touch("agent-a5.meta.json", 0);
   touch("agent-a5.jsonl", 60);
+  // a6: only its file time is recent, nothing was recorded since the mark.
+  touch("agent-a6.meta.json", 1);
   const { out } = json(["--project", project, "--since", "2026-10-01", "--agents"], env);
-  assert.deepEqual(Object.fromEntries(out.runs.map((r) => [r.agentId, r.finished])), { a1: true, a4: false, a5: false });
+  assert.deepEqual(Object.fromEntries(out.runs.map((r) => [r.agentId, r.finished])), { a1: true, a4: false, a5: false, a6: true });
 });
 
 test("orch-usage --context --json gives the size, the threshold, the percentage and the verdict", () => {
