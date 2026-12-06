@@ -19,7 +19,7 @@ no pacing. When readings exist but none is current (it says
 same rules by hand; if their plan has no limits, run
 `orch-reading --none --source user` instead. The status line also appends each rising reading
 to a 15-day history (`statusline-history/`), which gives the usage at the start
-of the weekday period when the readings of that moment are gone.
+of the reserve period when the readings of that moment are gone.
 
 Under Claude Desktop neither the extension nor the status line runs, so the
 readings are hours old. There the `mcp__ccd_session_mgmt__get_usage` tool exists
@@ -43,15 +43,16 @@ the user` (the `orch-reading --none` record), and `no counter source`.
 
 ## The periods
 
-The weekly window starts at `resetAt` − 7 days (at the end of a week). It splits
-into two periods:
+The weekly window starts at `resetAt` − 7 days. It splits into two periods:
 
-- **weekend**: from the window start to Sunday 24:00, local time; consumption
-  may rise to C − R %, where C is the end-of-week target (`week_target`) and R
-  the weekday reserve (`weekday_reserve`);
-- **weekdays**: from Monday 00:00 to the reset; weekday evenings share the
-  remaining R points up to C. Anything above C is kept for end-of-week
-  questions.
+- **first days**: from the window start to 00:00 local time of the first of the
+  last D days (`end_reserve_days`, the reset day included); consumption may rise
+  to C − R %, where C is the end-of-week target (`week_target`) and R the
+  reserve (`end_reserve`, else `weekday_reserve`, else 30);
+- **last days**: from there to the reset; they share the remaining R points up
+  to C. Anything above C is kept for end-of-week questions.
+
+With R or D at 0 there is a single period, **whole window**, up to C.
 
 In each period, the pacing line goes from the consumption at the start of the
 period to its target, linearly in time. `orch-quota` compares the weekly counter

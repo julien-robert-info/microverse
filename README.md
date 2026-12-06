@@ -242,12 +242,16 @@ Plugin settings (`/config`):
 | Key | Default | Meaning |
 |---|---|---|
 | `week_target` | 98 | consumption aimed at the end of the week (%); beyond it no more resuming, 3 points before no new agent |
-| `weekday_reserve` | 30 | points kept for weekdays; the weekend rises to `week_target` minus this value |
+| `end_reserve` | none: `weekday_reserve`, else 30 | points kept for the last `end_reserve_days` days of the weekly window; before them usage rises to `week_target` minus this value |
+| `end_reserve_days` | 5 | last days of the weekly window, the reset day included, from 00:00 local time, that share the reserve (0 to 6); with a Friday reset, Monday to Friday |
+| `weekday_reserve` | 30 | old name of `end_reserve`, read while it is empty |
 | `five_hour_limit` | 90 | beyond it, no new agent until the 5-hour counter resets; 5 points higher, no more resuming (%) |
 | `compact_window` | 150000 | context size (tokens, 100000 to 1000000) at which Claude Code compacts the orchestrating conversation; `/microverse:init` writes it + 33000 as `autoCompactWindow`, because Claude Code compacts about 33K below that setting |
 | `quota_mode` | auto | `auto`: pace agents when a counter source exists; `off`: no pacing. Any other value is read as `auto` |
 | `quota_file` | none | readings file, if the extension is not at its default location |
 | `trace_dir` | none | folder where hooks and `agent-check` record launches, stops, checks and merges as JSON; empty: nothing is recorded |
+
+Two common choices: one even pace over the whole window, set `end_reserve` to 0; no limit at all, set `quota_mode` to `off` (no counter is read, no advice, no launch is held).
 
 Per project, `/microverse:init` writes `.claude/orchestration/`:
 

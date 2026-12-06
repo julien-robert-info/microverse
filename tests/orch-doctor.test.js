@@ -437,7 +437,7 @@ test("E45c1 T1h: the eight status line fixtures", () => {
   assert.equal(keep(doctor(dir, [], { home })).rec("audio-plugin"), undefined, "no file");
 });
 
-test("E36f2 T4: metered mode and no quota key: one warn naming the three", () => {
+test("E36f2 T4: metered mode and no quota key: one warn naming the three groups", () => {
   const { dir, home } = meteredRepo();
   writeSettings(join(home, ".claude", "settings.json"), withOptions({ quota_mode: "auto" }));
   writeSettings(join(dir, ".claude", "settings.local.json"), {});
@@ -445,7 +445,8 @@ test("E36f2 T4: metered mode and no quota key: one warn naming the three", () =>
   const warns = r.out.records.filter((x) => x.name === "settings");
   assert.equal(warns.length, 1);
   assert.equal(warns[0].state, "warn");
-  for (const k of Object.keys(QUOTA_KEYS)) assert.ok(warns[0].detail.includes(k), warns[0].detail);
+  for (const k of ["week_target", "end_reserve", "five_hour_limit"]) assert.ok(warns[0].detail.includes(k), warns[0].detail);
+  assert.ok(!warns[0].detail.includes("end_reserve_days") && !warns[0].detail.includes("weekday_reserve"), warns[0].detail);
   assert.match(warns[0].action, /even identical/);
 });
 
@@ -463,10 +464,16 @@ test("E36f2 T4b: a partial file names only the absent settings, whatever the plu
   writeSettings(join(dir, ".claude", "settings.json"), withOptions({ week_target: 98 }, "microverse@somewhere"));
   const w = keep(doctor(dir, [], { home })).rec("settings");
   assert.equal(w.state, "warn");
-  assert.ok(!w.detail.includes("week_target") && w.detail.includes("weekday_reserve") && w.detail.includes("five_hour_limit"), w.detail);
+  assert.ok(!w.detail.includes("week_target") && w.detail.includes("end_reserve") && w.detail.includes("five_hour_limit"), w.detail);
 });
 
-test("E36f2 T5: the three keys set: ok", () => {
+test("E37 T2: end_reserve with week_target and five_hour_limit: ok; end_reserve_days is not required", () => {
+  const { dir, home } = meteredRepo();
+  writeSettings(join(home, ".claude", "settings.json"), withOptions({ week_target: 90, end_reserve: 20, five_hour_limit: 80 }));
+  assert.equal(keep(doctor(dir, [], { home })).rec("settings").state, "ok");
+});
+
+test("E36f2 T5: the three old keys set: ok", () => {
   const { dir, home } = meteredRepo();
   writeSettings(join(home, ".claude", "settings.json"), withOptions(QUOTA_KEYS));
   const r = keep(doctor(dir, [], { home }));
@@ -491,7 +498,7 @@ test("E36f2 T7: an invalid settings.json gives no record; the valid one still do
   assert.equal(warns[0].state, "warn");
 });
 
-test("E36f2 T8: the init skill names the three settings and the command that changes them", () => {
+test("E36f2 T8: the init skill names the quota settings and the command that changes them", () => {
   const text = readFileSync(join(ROOT, "skills", "init", "SKILL.md"), "utf8");
-  for (const k of ["week_target", "weekday_reserve", "five_hour_limit", "claude plugin configure microverse", "orch-quota --no-write"]) assert.ok(text.includes(k), k);
+  for (const k of ["week_target", "end_reserve", "end_reserve_days", "weekday_reserve", "five_hour_limit", "quota_mode", "claude plugin configure microverse", "orch-quota --no-write"]) assert.ok(text.includes(k), k);
 });
