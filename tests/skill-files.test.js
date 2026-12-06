@@ -34,6 +34,15 @@ test("sub-files hold no substituted placeholder", () => {
   }
 });
 
+// Guard against a rewrite of sessions.md that loses what the tool refuses or
+// what the parent cannot read back.
+test("sessions.md names the parameters and limits that matter", () => {
+  const text = readFileSync(join(dir, "sessions.md"), "utf8");
+  for (const word of ["mcp__ccd_session__start_session", "ToolSearch", "user_asked", "use_worktree", "model", "400 characters", "SendMessage", "list_sessions", "stop_session"]) {
+    assert.ok(text.includes(word), word);
+  }
+});
+
 test("SKILL.md keeps its numbered sections 1 to 8", () => {
   for (let n = 1; n <= 8; n++) {
     assert.match(skill, new RegExp(`^## ${n}\\. `, "m"), `## ${n}.`);

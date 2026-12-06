@@ -127,6 +127,11 @@ after each step, so at most one step is lost. In the next conversation the
 `SessionStart` hook lists the agent worktrees; interrupted branches are freed
 with `agent-cleanup --keep-branch` and relaunched.
 
+A mission in another repository goes to a session of the desktop app instead of
+an agent (`skills/orchestration/sessions.md`): it needs the `start_session` tool
+and a folder you named in the chat; the session merges in its own repository
+and reports in one line.
+
 ### Status
 
 `/microverse:status [<commit>]` shows the missions and questions of
