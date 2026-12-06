@@ -91,10 +91,11 @@ any other launch, and a launch with no `model`):
   (`not_applicable`: the plan has no quota windows); elsewhere skip this. Then
   `orch-quota --mode '${user_config.quota_mode}' --target ${user_config.week_target} --reserve '${user_config.end_reserve}' --reserve-days '${user_config.end_reserve_days}' --weekday-reserve '${user_config.weekday_reserve}' --five-hour ${user_config.five_hour_limit} --file '${user_config.quota_file}'`
   (single quotes: an unset option stays literal and double quotes would make
-  bash fail on it; write an apostrophe inside a value as `'\''`). Do not pass `--running` or `--agent-cost`: without them it
-  counts the agents running on the whole account and uses their learned cost,
-  which several orchestrators need to share one room; they only override
-  that. When it says `Quota: off`, there is no pacing and nothing to ask: launch
+  bash fail on it; write an apostrophe inside a value as `'\''`). Add `--launch morty` (or `--launch rick/sonnet`, `role[/model[/effort]]`)
+  before a launch, so that its cost is the one of that agent. Do not pass
+  `--running` or `--agent-cost`: without them it counts the agents running on
+  the whole account, each at its own learned cost, which several orchestrators
+  need to share one room; they only override that. When it says `Quota: off`, there is no pacing and nothing to ask: launch
   without a rhythm. If the user says their plan has no limits, run
   `orch-reading --none --source user`. Otherwise follow its advice (speed up,
   normal, smooth out, no new agent, stop); details and the no-file case in

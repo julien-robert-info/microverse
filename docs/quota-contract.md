@@ -60,8 +60,8 @@ first, then `mode`.
     { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 }
   ],
   "pace": { "expected": 40, "actual": 42, "delta": 2, "left": 56 },
-  "running": { "total": 2, "others": 1 },
-  "agentCost": { "points": 15, "runs": null },
+  "running": { "total": 2, "others": 1, "points": 18 },
+  "agentCost": { "points": 7, "runs": 12, "cell": "morty/sonnet/medium", "source": "cell" },
   "advice": { "level": "launch", "more": 2, "text": "normal: up to 2 agents at once (morty on distinct zones, one per shared resource)" },
   "warnings": [],
   "history": [{ "at": 1899990000000, "used": 41 }]
@@ -95,8 +95,11 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `pace.left` | number, points left in the period, never negative | never absent | `orch-quota` |
 | `running.total` | integer, agents | never absent | see below |
 | `running.others` | integer, agents of other projects, or `null` | `null`: the count was given with `--running`, the other projects are unknown | `countRunning` |
-| `agentCost.points` | number, points of the 5 h counter one agent may use | never absent | given (`--agent-cost`), else learned (4), else 15 |
-| `agentCost.runs` | integer, or `null` | `null`: given or default, not learned | `learnedAgentCost` |
+| `running.points` | integer, points of the 5 h counter the running agents may use, each at the cost of its own cell (5.2) | `null`: the count was given with `--running` (each is then counted at `agentCost.points`) | `runningCost` |
+| `agentCost.points` | integer, at least 1, points of the 5 h counter the launch to come may use (the agent of `--launch`, else the dearest launch) | never absent | given (`--agent-cost`), else `launchCost` (4, 5.2), else 15 |
+| `agentCost.runs` | integer, or `null` | `null`: `given` or `default`; else the runs of the level taken | `launchCost` |
+| `agentCost.cell` | string, the level taken (`morty/sonnet/medium`, `morty/sonnet` or `rick`), or `null` | `null`: `given` or `default` | `launchCost` |
+| `agentCost.source` | `given`, `cell`, `model`, `role` or `default` | never absent | `launchCost` |
 | `advice` | verdict object (5) | never absent | `paceDecision` |
 | `warnings` | array of strings, possibly empty | never absent | `orch-quota` |
 | `history` | array of `{at, used}` | empty array when no point; never absent | `orch-quota` |
@@ -106,6 +109,12 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 not finished, meeseeks left out. It is counted over the whole account (all
 projects); `--running` replaces it, and `--live-session` with `--live-count`
 replaces the agents of that one session by the count given (both or neither).
+`--launch role[/model[/effort]]` names the agent about to be launched (`morty`,
+`rick/sonnet`, `morty/sonnet/high`; the plugin prefix `microverse:` is ignored).
+Without it, or with a value that names no `rick`, `morty` or `council`, the
+launch is the dearest one: a rick or a morty with its review. It is never an
+error. `--agent-cost` wins over it and is the cost of every agent and of the
+launch; `--running` alone counts each agent at the cost of the launch.
 
 `history` holds the points where the weekly counter rose, in the current weekly
 window only (a reset an hour or more apart is another window), all sources
@@ -290,7 +299,7 @@ or `orch-reading --none [--source get_usage|user]`.
 ### 3.4 `orch-quota` options
 
 `--target`, `--reserve`, `--reserve-days`, `--weekday-reserve`, `--five-hour`,
-`--running`, `--agent-cost`, `--file`, `--mode auto|off`, `--live-session`
+`--running`, `--agent-cost`, `--launch`, `--file`, `--mode auto|off`, `--live-session`
 with `--live-count`, `--calibrate`, `--no-write`, `--json`. An empty or
 non-numeric value is unset (never 0; an explicit `0` is a value). The reserve
 is `--reserve` while set, else `--weekday-reserve` (the old name), else 30. `--no-write` skips the installed status line refresh, the pruning
@@ -344,9 +353,7 @@ of old readings and history, and the saving of the calibration.
 | `roles.*.median` | number, API-equivalent dollars of one run | `null`: fewer than 5 runs | |
 | `cells.<key>` | `{n, median}` over the same runs as `roles`, keyed `role/model/effort` (`morty/sonnet/medium`) and `role/model` (all efforts); `model` is the family (`opus`, `sonnet`, `haiku`, `fable`, else `other`), the effort the one the transcript carries, else the role's default. Keys exist only for runs seen | absent in a file written before cells; `median` `null`: fewer than 5 runs | same |
 
-The agent cost learned from it is `max(1, round(ratio5 * max(rick, morty +
-council)))` points, only when `ratio5` and all three medians exist; otherwise
-the default of 15 applies. The cost of one agent of a cell (`agentCostOf`, used by the hook, 5.2; `orch-quota` still uses the cost above) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
+The cost of one agent of a cell (`agentCostOf`, used by `orch-quota` and the hook, 5.2) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
 JSON reading (1.1) holds this object, or `null`.
 
 ## 5. Verdict

@@ -69,20 +69,25 @@ In order, the first that applies:
 | 5h ≥ `five_hour_limit` + 5 | no more resuming until the 5h counter resets |
 | 5h ≥ `five_hour_limit` | no new agent until the 5h counter resets |
 | more than 5 points above the line, or target reached | **smooth out**: no new agent until the counter drops back under the line |
-| the room left under `five_hour_limit`, minus 15 points per running agent, is under 15 | no new agent until the 5h counter resets |
+| the room left under `five_hour_limit`, minus the points of the running agents, is under the cost of the launch | no new agent until the 5h counter resets |
 | more than 10 points below the line | **speed up**: up to 3 agents at once |
 | otherwise | **normal**: up to 2 agents at once |
 
-Both counts shrink to what the 5h room can pay for: one agent (a `morty` with
-its `council` review, or a `rick`) may use about 15 points of the 5h counter,
-and the agents already running keep their share. `--running` gives their
-number, `--agent-cost` replaces the 15; both are overrides, the Budget command
-passes neither. Without them, `orch-quota` counts the
-agents running on the whole account (subagent transcripts written in the last
-10 minutes, in every project, `meeseeks` left out) so that orchestrators of
-several projects share one room, and learns the cost of an agent from the
-past runs (ratio of 5h points per dollar times the median cost of a `rick`,
-or of a `morty` plus its `council`). The calibration is kept in
+Both counts shrink to what the 5h room can pay for: each agent may use the points of the 5h
+counter its own cell costs (role, model and effort, for example
+`morty/sonnet/medium`), and the agents already running keep their share. A
+`morty` also reserves its share of a `council` review; a running `council` and
+a `rick` count for themselves. `--launch role[/model[/effort]]` names the agent
+about to be launched; without it, or with a value that names no role, the
+launch is the dearest one, a `rick` or a `morty` with its review. `--running`
+gives the number of running agents and `--agent-cost` replaces every cost;
+both are overrides, the Budget command passes neither. Without them,
+`orch-quota` counts the agents running on the whole account (subagent
+transcripts written in the last 10 minutes, in every project, `meeseeks` left
+out) so that orchestrators of several projects share one room, and learns the
+cost of each cell from the past runs (ratio of 5h points per dollar times the
+median cost of the cell, else of its model, else of its role, else 15 points;
+`--calibrate` lists the cells with five runs). The calibration is kept in
 `calibration.json` (plugin data folder), recomputed after 6 hours or with
 `orch-quota --calibrate`, and a ratio that jumps by more than x2 in two days
 is reported as a likely subscription change. The ratio comes from one source,
