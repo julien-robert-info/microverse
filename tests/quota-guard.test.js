@@ -41,8 +41,8 @@ function setup({ five = 20, week = 10, fiveAge = 0, weekReset = 48 * HOUR, extra
   return { acc, project, file };
 }
 
-function guard(fx, { type = "microverse:morty", tool = "Agent", env = {}, cwd = fx.project, projectDir = fx.project } = {}) {
-  const payload = { hook_event_name: "PreToolUse", tool_name: tool, tool_input: { subagent_type: type, model: "sonnet", description: "x", prompt: "y" }, cwd };
+function guard(fx, { type = "microverse:morty", tool = "Agent", env = {}, cwd = fx.project, projectDir = fx.project, input = { model: "sonnet" } } = {}) {
+  const payload = { hook_event_name: "PreToolUse", tool_name: tool, tool_input: { subagent_type: type, ...input, description: "x", prompt: "y" }, cwd };
   const full = { ...process.env, ...fx.acc.env, APPDATA: fx.acc.home, CLAUDE_PROJECT_DIR: projectDir, CLAUDE_PLUGIN_OPTION_QUOTA_FILE: fx.file, ...env };
   for (const k of OPTIONS) if (!(k in env) && k !== "CLAUDE_PLUGIN_OPTION_QUOTA_FILE") delete full[k];
   for (const k of Object.keys(full)) if (full[k] === undefined) delete full[k];
@@ -84,7 +84,7 @@ test("a rick with no room for one more agent given the running ones asks for con
   const fx = setup({ five: 60, week: 10 });
   for (const id of ["a1", "a2"]) fx.acc.agent("proj", id, "microverse:morty", [{ ts: Date.now(), dollars: 1 }], 0);
   const reason = asked(guard(fx, { type: "microverse:rick" }));
-  assert.match(reason, /no new agent: 30 points left before the 5h limit, 2 running and about 15 per agent/);
+  assert.match(reason, /no new agent: 30 points left before the 5h limit, 2 running \(~30 points\) and about 15 for the next/);
   assert.match(reason, /2 running/);
   // The same counters without the running agents leave room.
   assert.equal(guard(setup({ five: 60, week: 10 }), { type: "microverse:rick" }), null);
@@ -183,9 +183,9 @@ test("the learned cost is used although CLAUDE_PLUGIN_DATA points at a folder wi
   calibration(fx.acc, 11);
   const data = join(fx.acc.home, "empty-data");
   mkdirSync(data);
-  assert.match(asked(guard(fx, { env: { CLAUDE_PLUGIN_DATA: data } })), /~11 points per agent/);
+  assert.match(asked(guard(fx, { env: { CLAUDE_PLUGIN_DATA: data } })), /~11 points for this launch/);
   // Without a calibration the default applies.
-  assert.match(asked(guard(setup({ five: 91, week: 10 }))), /~15 points per agent/);
+  assert.match(asked(guard(setup({ five: 91, week: 10 }))), /~15 points for this launch/);
 });
 
 // Every file under `dir` with its size and modification time.
@@ -223,7 +223,7 @@ test("a stale calibration and status line readings are used and nothing is writt
   writeFileSync(join(mdir, "statusline-history", "2000-01-01.jsonl"), "");
   const before = snapshot(fx.acc.home);
   const reason = asked(guard(fx, { env: { CLAUDE_PLUGIN_OPTION_QUOTA_FILE: join(fx.acc.home, "missing.json") } }));
-  assert.match(reason, /5h 93 %.*week 20 %.*~11 points per agent/);
+  assert.match(reason, /5h 93 %.*week 20 %.*~11 points for this launch/);
   assert.deepEqual(snapshot(fx.acc.home), before);
 });
 
@@ -286,4 +286,53 @@ test("empty, unexpanded or unreadable reserve options give the decision of the d
   }
   assert.equal(withDefaults(10), null);
   asked(withDefaults(99));
+});
+
+// Calibration with cells: a morty costs 3 points, a council 10 (14 councils for
+// 50 mortys), a rick 15.
+function cellCalibration(acc) {
+  const dir = join(acc.home, ".claude", "microverse");
+  mkdirSync(dir, { recursive: true });
+  const c = (n, median) => ({ n, median });
+  const cal = {
+    at: Date.now(),
+    ratio5: 1,
+    roles: { rick: c(10, 15), morty: c(50, 3), council: c(14, 10) },
+    cells: { "rick/opus/high": c(10, 15), "morty/sonnet/medium": c(50, 3), "council/opus/high": c(14, 10) },
+  };
+  writeFileSync(join(dir, "calibration.json"), JSON.stringify(cal));
+}
+
+test("T7 near the limit a morty passes and a rick asks, by the cost of the launch in tool_input", () => {
+  // 10 points left: a morty with its review (~6) fits, a rick (15) does not.
+  const morty = setup({ five: 80, week: 10 });
+  cellCalibration(morty.acc);
+  assert.equal(guard(morty, { type: "microverse:morty", input: { model: "sonnet" } }), null);
+  // Without model nor effort the role's defaults apply.
+  assert.equal(guard(morty, { type: "microverse:morty", input: {} }), null);
+  const rick = setup({ five: 80, week: 10 });
+  cellCalibration(rick.acc);
+  const reason = asked(guard(rick, { type: "microverse:rick", input: { model: "opus" } }));
+  assert.match(reason, /no new agent: 10 points left before the 5h limit, about 15 for the next/);
+  assert.match(reason, /0 running \(~0 points\), ~15 points for this launch\. Confirm/);
+});
+
+test("running agents are counted at their own cost in the hook text", () => {
+  const fx = setup({ five: 70, week: 10 });
+  cellCalibration(fx.acc);
+  fx.acc.agent("proj", "a1", "microverse:rick", [{ ts: Date.now(), dollars: 1 }], 0);
+  // One running rick (15) leaves 5 points: a morty (~6) does not fit either.
+  const reason = asked(guard(fx, { type: "microverse:morty", input: { model: "sonnet" } }));
+  assert.match(reason, /1 running \(~15 points\) and about 6 for the next/);
+  assert.match(reason, /1 running \(~15 points\), ~6 points for this launch\./);
+  // An agent of another type has no cell: it costs the dearest launch (15), not the morty's.
+  const other = setup({ five: 70, week: 10 });
+  cellCalibration(other.acc);
+  other.acc.agent("proj", "g1", "general-purpose", [{ ts: Date.now(), dollars: 1 }], 0);
+  assert.match(asked(guard(other, { type: "microverse:morty", input: { model: "sonnet" } })), /1 running \(~15 points\) and about 6 for the next/);
+  // At 60 % the same morty fits next to the rick.
+  const ok = setup({ five: 60, week: 10 });
+  cellCalibration(ok.acc);
+  ok.acc.agent("proj", "a1", "microverse:rick", [{ ts: Date.now(), dollars: 1 }], 0);
+  assert.equal(guard(ok, { type: "microverse:morty", input: { model: "sonnet" } }), null);
 });

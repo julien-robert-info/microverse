@@ -346,7 +346,7 @@ of old readings and history, and the saving of the calibration.
 
 The agent cost learned from it is `max(1, round(ratio5 * max(rick, morty +
 council)))` points, only when `ratio5` and all three medians exist; otherwise
-the default of 15 applies. The cost of one agent of a cell (`agentCostOf`, not yet used by the verdict) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
+the default of 15 applies. The cost of one agent of a cell (`agentCostOf`, used by the hook, 5.2; `orch-quota` still uses the cost above) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
 JSON reading (1.1) holds this object, or `null`.
 
 ## 5. Verdict
@@ -391,6 +391,12 @@ and always exits 0. Its answer is on stdout, as JSON under `hookSpecificOutput`
   reading, another tool or agent type, no profile, unreadable input).
 
 The hook never denies and never blocks.
+
+The hook counts each running agent, and the launch it is asked about, at the
+cost of its cell (`agentCostOf`), not at one cost for all. The launch comes from
+`tool_input`: `subagent_type` (after the `:`), `model` and `effort`, the
+role's defaults when missing (`launchCost`). A morty, running or planned, costs its own cost plus the share of a council review the calibration measured (`min(1, roles.council.n / roles.morty.n)` times the council cost: a council is not guarded, its room is kept when its morty starts), except a morty that fell back to the default cost (15), which adds no share; a running council or rick costs its own cost only. A running agent of another type, or without a role, costs the dearest launch, a rick or a morty with its review (`launchCost` without a launch); the hook passes no live registry, so every agent it counts has a transcript. Only the cost of the launch has a floor of 1 point (it divides the room left); running costs are not floored. Costs are rounded only for display. The 1-point floor means an `--agent-cost` under 1 no longer gives exactly the old result (the cautious side; decided). The `ask` reason reads
+`Quota: <text>. 5h <used> % (<reading>), week <used> %, N running (~P points), ~C points for this launch. Confirm to launch anyway.`
 
 ## 6. Running agents
 
