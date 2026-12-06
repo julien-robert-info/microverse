@@ -67,7 +67,7 @@ test("running agents are counted on the whole account, meeseeks and idle ones le
   const file = join(acc.home, "quota.json");
   writeFileSync(file, JSON.stringify({ observations: [{ periodType: "seven-day", usedFraction: 0.1, resetAt: t + 48 * HOUR, observedAt: t }] }));
   const r = script("orch-quota", ["--file", file], cwd, acc.env);
-  assert.match(r.out, /Running: 3 agents \(2 in other projects\)/);
+  assert.match(r.out, /Running: 3 agents \(~45 points; 2 in other projects\)/);
 });
 
 // The "Running:" line of orch-quota run in proj-a of an account where `setup(acc)` added agents.
@@ -91,7 +91,7 @@ const MIN = 60e3;
 
 test("T3 an agent that has just finished is not running", () => {
   const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 20e3), 20e3, { finished: true }));
-  assert.equal(line, "Running: 0 agents (0 in other projects)");
+  assert.equal(line, "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("two agents finished a moment ago in two projects are not running", () => {
@@ -99,17 +99,17 @@ test("two agents finished a moment ago in two projects are not running", () => {
     acc.agent("proj-a", "a1", "microverse:morty", req(t - 20e3), 20e3, { finished: true });
     acc.agent("proj-b", "b1", "microverse:council", req(t - 40e3), 40e3, { finished: true });
   });
-  assert.equal(line, "Running: 0 agents (0 in other projects)");
+  assert.equal(line, "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("a silent agent without the finished mark counts for ten minutes only", () => {
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 8 * MIN), 8 * MIN)), "Running: 1 agent (0 in other projects)");
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 11 * MIN), 11 * MIN)), "Running: 0 agents (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 8 * MIN), 8 * MIN)), "Running: 1 agent (~15 points; 0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 11 * MIN), 11 * MIN)), "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("an interrupted agent keeps the old behaviour: running for ten minutes after its last write", () => {
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 3 * MIN), 3 * MIN)), "Running: 1 agent (0 in other projects)");
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 12 * MIN), 12 * MIN)), "Running: 0 agents (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 3 * MIN), 3 * MIN)), "Running: 1 agent (~15 points; 0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 12 * MIN), 12 * MIN)), "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("T1 a transcript whose file time is recent but whose last timestamp is ten days old is not running", () => {
@@ -118,16 +118,16 @@ test("T1 a transcript whose file time is recent but whose last timestamp is ten 
     acc.agent("proj-a", "a1", "microverse:morty", req(t - 10 * 24 * HOUR), 30e3);
     acc.agent("proj-b", "b1", "microverse:rick", req(t - 10 * 24 * HOUR), 30e3, { finished: false });
   });
-  assert.equal(line, "Running: 0 agents (0 in other projects)");
+  assert.equal(line, "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("T1 a finished agent whose meta file was touched later is not running either", () => {
   const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 10 * 24 * HOUR), 30e3, { finished: true, metaAgeMs: 0 }));
-  assert.equal(line, "Running: 0 agents (0 in other projects)");
+  assert.equal(line, "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("T2 a last timestamp one minute ago is running", () => {
-  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - MIN), 30e3)), "Running: 1 agent (0 in other projects)");
+  assert.equal(runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - MIN), 30e3)), "Running: 1 agent (~15 points; 0 in other projects)");
 });
 
 test("T5 a partial last line is skipped: the previous line's timestamp is used", () => {
@@ -138,8 +138,8 @@ test("T5 a partial last line is skipped: the previous line's timestamp is used",
     utimesSync(file, old, old);
   };
   // The partial line carries a recent timestamp: it must not count.
-  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t - 20 * MIN), 30e3); stale(acc, "a1", 0); }), "Running: 0 agents (0 in other projects)");
-  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t - MIN), 30e3); stale(acc, "a1", 20 * MIN); }), "Running: 1 agent (0 in other projects)");
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t - 20 * MIN), 30e3); stale(acc, "a1", 0); }), "Running: 0 agents (~0 points; 0 in other projects)");
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t - MIN), 30e3); stale(acc, "a1", 20 * MIN); }), "Running: 1 agent (~15 points; 0 in other projects)");
 });
 
 test("T6 a transcript without any timestamp falls back to its file time", () => {
@@ -149,8 +149,8 @@ test("T6 a transcript without any timestamp falls back to its file time", () => 
     const t = new Date(Date.now() - ageMs);
     utimesSync(file, t, t);
   };
-  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t), 0); bare(acc, "a1", 3 * MIN); }), "Running: 1 agent (0 in other projects)");
-  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t), 0); bare(acc, "a1", 30 * MIN); }), "Running: 0 agents (0 in other projects)");
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t), 0); bare(acc, "a1", 3 * MIN); }), "Running: 1 agent (~15 points; 0 in other projects)");
+  assert.equal(runningLine((acc, t) => { acc.agent("proj-a", "a1", "microverse:morty", req(t), 0); bare(acc, "a1", 30 * MIN); }), "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("T7 a recent meeseeks is not counted, a recent morty beside it is", () => {
@@ -158,18 +158,18 @@ test("T7 a recent meeseeks is not counted, a recent morty beside it is", () => {
     acc.agent("proj-a", "a1", "microverse:meeseeks", req(t - MIN), 30e3);
     acc.agent("proj-a", "a2", "microverse:morty", req(t - MIN), 30e3);
   });
-  assert.equal(line, "Running: 1 agent (0 in other projects)");
+  assert.equal(line, "Running: 1 agent (~15 points; 0 in other projects)");
 });
 
 test("T4 an agent resumed after it finished is running again", () => {
   const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), 20e3, { finished: true, metaAgeMs: 5 * MIN }));
-  assert.equal(line, "Running: 1 agent (0 in other projects)");
+  assert.equal(line, "Running: 1 agent (~15 points; 0 in other projects)");
 });
 
 test("a transcript written within the slack after the finished mark is still finished", () => {
   // The last activity is 1.5 s newer than the meta file, inside FINISH_SLACK.
   const line = runningLine((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t - 20e3), 20e3, { finished: true, metaAgeMs: 21.5e3 }));
-  assert.equal(line, "Running: 0 agents (0 in other projects)");
+  assert.equal(line, "Running: 0 agents (~0 points; 0 in other projects)");
 });
 
 test("mixed account: finished, running, meeseeks and another project's agent", () => {
@@ -179,7 +179,7 @@ test("mixed account: finished, running, meeseeks and another project's agent", (
     acc.agent("proj-a", "a3", "microverse:meeseeks", req(t), 30e3);
     acc.agent("proj-b", "b1", "microverse:rick", req(t), 30e3);
   });
-  assert.equal(line, "Running: 2 agents (1 in other projects)");
+  assert.equal(line, "Running: 2 agents (~30 points; 1 in other projects)");
 });
 
 test("finished: false and an unreadable meta file count as running", () => {
@@ -188,7 +188,7 @@ test("finished: false and an unreadable meta file count as running", () => {
     acc.agent("proj-a", "a2", "microverse:morty", req(t), 20e3, { raw: "{not json" });
     acc.agent("proj-a", "a3", "microverse:morty", req(t), 20e3, { raw: JSON.stringify({ agentType: "microverse:morty", finished: "true" }) });
   });
-  assert.equal(line, "Running: 3 agents (0 in other projects)");
+  assert.equal(line, "Running: 3 agents (~45 points; 0 in other projects)");
 });
 
 test("an explicit --running overrides the detection", () => {
@@ -234,14 +234,14 @@ test("the agent cost is the 5h ratio times the larger of rick and morty plus cou
   addRuns(fx.acc, "council", [1, 2, 2, 3, 4]);
   let r = run(fx, ["--calibrate"]);
   assert.match(r.out, /rick: median \$20\.00 \(5 runs\)/);
-  assert.match(r.out, /Agent cost: ~45 points of 5h \(learned from 15 runs\)/);
+  assert.match(r.out, /Agent cost: ~45 points of 5h for rick \(role, 5 runs\)/);
   // morty + council above rick: 2.25 x (10 + 5) = 33.75.
   fx = accountWith(SIX, days(6));
   addRuns(fx.acc, "rick", [1, 2, 2, 3, 4]);
   addRuns(fx.acc, "morty", [8, 9, 10, 11, 12]);
   addRuns(fx.acc, "council", [3, 4, 5, 6, 7]);
   r = run(fx, ["--calibrate"]);
-  assert.match(r.out, /Agent cost: ~34 points of 5h \(learned from 15 runs\)/);
+  assert.match(r.out, /Agent cost: ~34 points of 5h for morty \(role, 5 runs\)/);
   // An explicit --agent-cost wins.
   r = run(fx, ["--agent-cost", "7"]);
   assert.match(r.out, /Agent cost: 7 points of 5h \(given\)/);
@@ -255,7 +255,8 @@ test("a role with fewer than five runs is not used, and a running agent is not a
   fx.acc.agent("proj-b", "council-live", "microverse:council", [{ ts: Date.now(), dollars: 2 }]);
   const r = run(fx, ["--calibrate"]);
   assert.match(r.out, /council: no median \(4 runs/);
-  assert.match(r.out, /Agent cost: 15 points of 5h \(default\)/);
+  // The council has no median: its review is reserved at the default cost, by its share of the morty runs (4 of 5).
+  assert.match(r.out, /Agent cost: ~26 points of 5h for morty \(role, 5 runs\)/);
 });
 
 test("a ratio three times the stored one is reported and used, one and a half times is not", () => {
@@ -366,7 +367,7 @@ test("--no-write leaves the calibration, the expired reading and the installed s
   assert.equal(readFileSync(copy, "utf8"), before.copy);
   // Recomputed in memory (the stored 3 is replaced by the 2.25 of the intervals), and printed.
   assert.match(forced.out, /5h: 2\.25 points\/\$ \(6 intervals\)/);
-  assert.match(read.out, /Agent cost: ~45 points of 5h \(learned from 15 runs\)/);
+  assert.match(read.out, /Agent cost: ~45 points of 5h for rick \(role, 5 runs\)/);
 
   const writing = run(fx);
   assert.deepEqual(verdict(read.out), verdict(writing.out));
@@ -386,14 +387,14 @@ test("--no-write does not create a calibration where none exists", () => {
 test("a fresh calibration is reused without reading the transcripts, --calibrate recomputes", () => {
   const fx = accountWith(SIX, days(6));
   addRuns(fx.acc, "rick", [16, 18, 20, 22, 30]);
-  // A role without a median leaves the default, whatever the others say.
-  assert.match(run(fx, ["--calibrate"]).out, /Agent cost: 15 points of 5h \(default\)/);
+  // A rick alone is costed: a morty and its review stay below it.
+  assert.match(run(fx, ["--calibrate"]).out, /Agent cost: ~45 points of 5h for rick \(role, 5 runs\)/);
   addRuns(fx.acc, "morty", [4, 6, 6, 8, 10]);
   addRuns(fx.acc, "council", [1, 2, 2, 3, 4]);
   const first = run(fx, ["--calibrate"]).out;
-  assert.match(first, /Agent cost: ~45 points of 5h \(learned from 15 runs\)/);
+  assert.match(first, /Agent cost: ~45 points of 5h for rick \(role, 5 runs\)/);
   rmSync(join(fx.acc.home, ".claude"), { recursive: true });
-  assert.match(run(fx).out, /Agent cost: ~45 points of 5h \(learned from 15 runs\)/);
+  assert.match(run(fx).out, /Agent cost: ~45 points of 5h for rick \(role, 5 runs\)/);
   // Recomputed without the transcripts: nothing left to calibrate on.
   assert.match(run(fx, ["--calibrate"]).out, /5h: none/);
   assert.match(run(fx).out, /Agent cost: 15 points of 5h \(default\)/);
@@ -428,8 +429,8 @@ const twoInS1 = (acc, t) => {
 };
 
 test("T1 live count 0 drops the unfinished agents of that session; without options they count", () => {
-  assert.equal(liveRun(twoInS1, ["--live-session", "s1", "--live-count", "0"]), "Running: 0 agents (0 in other projects)");
-  assert.equal(liveRun(twoInS1), "Running: 2 agents (0 in other projects)");
+  assert.equal(liveRun(twoInS1, ["--live-session", "s1", "--live-count", "0"]), "Running: 0 agents (~0 points; 0 in other projects)");
+  assert.equal(liveRun(twoInS1), "Running: 2 agents (~30 points; 0 in other projects)");
 });
 
 test("T2 live count 1 with no transcript in the session counts one", () => {
@@ -445,15 +446,15 @@ test("T3 mixed: the session's agent dropped, another session and another project
     },
     ["--live-session", "s1", "--live-count", "1"],
   );
-  assert.equal(line, "Running: 3 agents (1 in other projects)");
+  assert.equal(line, "Running: 3 agents (~45 points; 1 in other projects)");
 });
 
 test("T3b session names are compared as written, not lowercased", () => {
-  assert.equal(liveRun((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), MIN, {}, "Ab1"), ["--live-session", "ab1", "--live-count", "0"]), "Running: 1 agent (0 in other projects)");
+  assert.equal(liveRun((acc, t) => acc.agent("proj-a", "a1", "microverse:morty", req(t), MIN, {}, "Ab1"), ["--live-session", "ab1", "--live-count", "0"]), "Running: 1 agent (~15 points; 0 in other projects)");
 });
 
 test("T4 an incomplete or invalid pair is ignored", () => {
-  const same = "Running: 2 agents (0 in other projects)";
+  const same = "Running: 2 agents (~30 points; 0 in other projects)";
   for (const args of [
     ["--live-session", "s1"],
     ["--live-count", "0"],

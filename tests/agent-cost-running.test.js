@@ -60,7 +60,7 @@ test("T2: a running rick leaves room for a planned morty, not for a rick", () =>
   const behindMorty = pace({ used5: 68, running: 1, runningPoints: lib.runningCost([MORTY], CAL, 15), launchCost: lib.launchCost(CAL, RICK).points });
   assert.equal(behindMorty.level, "launch");
   // The old single cost, the larger of a rick and a morty with a review, refused the morty too.
-  assert.equal(pace({ ...state, agentCost: lib.learnedAgentCost(CAL).points }).level, "no-room");
+  assert.equal(pace({ ...state, agentCost: lib.launchCost(CAL, null).points }).level, "no-room");
 });
 
 test("T3: no launch is the dearest of a rick and a morty with its review", () => {

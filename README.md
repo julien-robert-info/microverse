@@ -194,7 +194,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 
 | Script | Role |
 |---|---|
-| `orch-quota` | reads the quota counters and advises the launch pace; `--calibrate`, `--mode auto\|off`, `--no-write`, `--json` |
+| `orch-quota` | reads the quota counters and advises the launch pace; `--launch role[/model[/effort]]` prices the launch by its cell; `--calibrate`, `--mode auto\|off`, `--no-write`, `--json` |
 | `orch-reading` | under Claude Desktop, records counters from `get_usage` as a reading; `--none` records that the plan has no quota windows |
 | `orch-usage` | tokens and cost per model, per agent run (`--agents`) or per session (`--context`) |
 | `orch-report` | series report in Markdown; `--json` |

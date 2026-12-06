@@ -6,7 +6,7 @@
 // and the context size. Reads only; it is the command behind /microverse:status.
 //
 // orch-status [<commit>] [--agents] [--verbose] [--base B] [--session id]
-//             [--target N] [--reserve N] [--reserve-days N] [--weekday-reserve N] [--five-hour N] [--file F] [--mode auto|off]
+//             [--target N] [--reserve N] [--reserve-days N] [--weekday-reserve N] [--five-hour N] [--file F] [--mode auto|off] [--launch ROLE]
 //
 // --agents lists each agent run (by default only their count and cost);
 // --verbose adds the Pace, Running, Agent cost and Advice lines of orch-quota
@@ -15,8 +15,10 @@
 //
 // <commit> is the previous report; without it the commit is taken from the
 // first line of CLAUDE.local.md that says "last report" or "dernier rapport".
-// --live-session <id> --live-count <n> go to orch-quota alone: the agents of
-// that session (the board's) count n, as its registry says, not by transcripts.
+// --launch role[/model[/effort]] names the agent about to be launched, for the
+// cost line of orch-quota. --live-session <id> --live-count <n> go to orch-quota
+// alone: the agents of that session (the board's) count n, as its registry says,
+// not by transcripts.
 // The other options go to orch-report and orch-quota (which always get
 // --no-write). Run from anywhere in the repository, even from an agent's
 // worktree: the project is the main worktree. Exits 0, except 2 on a usage
@@ -62,6 +64,8 @@ for (const o of ["target", "reserve", "reserve-days", "weekday-reserve", "five-h
 }
 // Only orch-quota counts running agents.
 const live = [];
+// The launch to come (role[/model[/effort]]) is orch-quota's too.
+if (typeof opts.launch === "string" && opts.launch !== "" && !opts.launch.includes("${")) live.push("--launch", opts.launch);
 for (const o of ["live-session", "live-count"]) {
   if (typeof opts[o] === "string" && opts[o] !== "" && !opts[o].includes("${")) live.push(`--${o}`, opts[o]);
 }
@@ -135,7 +139,7 @@ function quotaLines(q, dir) {
   // The warnings of orch-quota (stale readings, a refresh) still apply; its
   // advice line is not repeated, the plan has no pace to advise on.
   if (q.mode === "off") return [...(q.warnings ?? []), `Quota: off (${q.reason})`];
-  if (q.error !== undefined) return lines(siblingText("orch-quota", ["--no-write", ...common], dir) || q.error);
+  if (q.error !== undefined) return lines(siblingText("orch-quota", ["--no-write", ...common, ...live], dir) || q.error);
   const now = Date.now();
   const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
   const src = (r) => `${r.source === "statusline" ? "status line" : "extension"}, ${fmtAge(now - r.observedAt)} ago`;
@@ -148,8 +152,10 @@ function quotaLines(q, dir) {
     ...late,
     `Period: ${period.name} until ${fmtDate(period.end)}, ${hours(period.end - now)} left, target ${period.target} %`,
     `Pace: expected ${pace.expected} % by now, actual ${pace.actual} % (${pace.delta >= 0 ? "+" : ""}${pace.delta} points); ${pace.left} points left for the period`,
-    `Running: ${running.total} agent${running.total === 1 ? "" : "s"} (${running.others === null ? "given" : `${running.others} in other projects`})`,
-    agentCost.runs === null ? `Agent cost: ${agentCost.points} points of 5h (default)` : `Agent cost: ~${agentCost.points} points of 5h (learned from ${agentCost.runs} runs)`,
+    `Running: ${running.total} agent${running.total === 1 ? "" : "s"} (${running.others === null ? "given" : `~${running.points} points; ${running.others} in other projects`})`,
+    agentCost.cell
+      ? `Agent cost: ~${agentCost.points} points of 5h for ${agentCost.cell} (${agentCost.source}, ${agentCost.runs} runs)`
+      : `Agent cost: ${agentCost.points} points of 5h (${agentCost.source})`,
     `Advice: ${advice.text}`,
   ];
   return res.filter((l) => opts.verbose || !/^(Pace|Running|Agent cost|Advice):/.test(l));
