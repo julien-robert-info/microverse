@@ -598,6 +598,176 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
   expect(seen).toEqual(['Q96 a'])
 })
 
+// ---- Figures in a question block (E54 B2) ----------------------------------
+
+const FENCE = '```'
+const withFigure = (...body: string[]) =>
+  ['### Q50. Which layout?', '', 'Intro.', '', ...body, '', '- **a.** Left : one', '- **b.** Right : two', '', '**Recommendation: b.** why', '', '**Waits:** the brief'].join('\n')
+const SVG_OK = '<svg viewBox="0 0 600 40" width="600"><title>Two boxes <b>and</b> an arrow</title><rect width="10" height="10"/></svg>'
+
+test('F1 a fenced text block is kept line for line, the context does not hold it', () => {
+  const [block] = parseBlocks(withFigure(`${FENCE}text`, '  A --> B', '', 'C   D', FENCE, 'After.'))
+
+  expect(block.figures).toEqual([
+    { kind: 'text', lang: 'text', source: '  A --> B\n\nC   D', alt: 'Figure of Q50', at: 1 },
+  ])
+  expect(block.context).toBe('Intro.\n\nAfter.')
+})
+
+test('F2 an option-shaped line in a fenced block is not an option, the real ones are all read', () => {
+  const [block] = parseBlocks(withFigure(`${FENCE}text`, '- **c.** fake : not an option', '**Waits:** fake', FENCE))
+
+  expect(block.options.map(one => one.letter)).toEqual(['a', 'b'])
+  expect(block.recommended).toBe('b')
+  expect(block.waits).toBe('the brief')
+  expect(block.figures[0].source).toContain('- **c.** fake')
+})
+
+test('F3 a heading inside a fenced block neither cuts the question nor starts one', () => {
+  const blocks = parseBlocks(
+    [withFigure(`${FENCE}text`, '# comment', '### Q99. fake', FENCE), '', '### Q51. Next', '', '- **a.** x : y'].join('\n'),
+  )
+
+  expect(blocks.map(one => one.id)).toEqual(['Q50', 'Q51'])
+  expect(blocks[0].options.map(one => one.letter)).toEqual(['a', 'b'])
+  expect(blocks[0].waits).toBe('the brief')
+  expect(blocks[0].figures[0].source).toBe('# comment\n### Q99. fake')
+})
+
+test('F4 a longer fence holds shorter ones; the close needs as many backticks', () => {
+  const [block] = parseBlocks(withFigure('````markdown', FENCE, 'inner', FENCE, '````', 'After.'))
+
+  expect(block.figures[0]).toMatchObject({ lang: 'markdown', source: `${FENCE}\ninner\n${FENCE}` })
+  expect(block.context).toBe('Intro.\n\nAfter.')
+})
+
+test('F5 a fence never closed reads as today: glued paragraphs, no figure', () => {
+  const [block] = parseBlocks(['### Q50. Open', '', `${FENCE}text`, 'A --> B', 'C', '', '- **a.** x : y'].join('\n'))
+
+  expect(block.figures).toEqual([])
+  expect(block.context).toBe(`${FENCE}text A --> B C`)
+  expect(block.options).toEqual([{ letter: 'a', title: 'x', effect: 'y' }])
+})
+
+test('F6 a Markdown table is a text figure, lines kept, placed between its paragraphs', () => {
+  const [block] = parseBlocks(
+    ['### Q50. T', '', 'One.', '', 'Two.', '| h1 | h2 |', '|----|----|', '| x  | y  |', '', 'Three.', '', '- **a.** x : y'].join('\n'),
+  )
+
+  expect(block.figures).toEqual([
+    { kind: 'text', lang: '', source: '| h1 | h2 |\n|----|----|\n| x  | y  |', alt: 'Figure of Q50', at: 2 },
+  ])
+  expect(block.context).toBe('One.\n\nTwo.\n\nThree.')
+})
+
+test('F7 a block without figure keeps its context, options, recommendation and wait', () => {
+  const [block] = parseBlocks(
+    ['### Q60. Plain', '', 'Line one', 'line two.', '', 'Para.', '', '- **a.** A : first', '  more', '- **b.** B : second', '', '**Recommendation: a.** r', '', '**Waits:** w'].join('\n'),
+  )
+
+  expect(block).toEqual({
+    id: 'Q60',
+    title: 'Plain',
+    context: 'Line one line two.\n\nPara.',
+    figures: [],
+    options: [
+      { letter: 'a', title: 'A', effect: 'first more' },
+      { letter: 'b', title: 'B', effect: 'second' },
+    ],
+    recommended: 'a',
+    waits: 'w',
+  })
+})
+
+test('F8 the alt comes from the first title of an svg, tags removed', () => {
+  const [block] = parseBlocks(withFigure(`${FENCE}svg`, SVG_OK, FENCE, `${FENCE}svg`, '<svg></svg>', FENCE))
+
+  expect(block.figures.map(one => [one.kind, one.alt])).toEqual([
+    ['svg', 'Two boxes and an arrow'],
+    ['svg', 'Figure of Q50'],
+  ])
+})
+
+for (const surface of SURFACES) {
+  const figureBlock = (...figures: Record<string, unknown>[]) => ({ block: { figures } })
+  const svgFigure = (source: string, at = 1) => ({ kind: 'svg', lang: 'svg', source, alt: 'A curve', at })
+  const textFigure = (lang: string, at = 1) => ({ kind: 'text', lang, source: 'A --> B\nC', alt: 'Figure of Q37', at })
+  const SVG_UI = { Svg: 'Svg' }
+  const names = (tree: Node) => collect(tree, node => node.type === 'Text').map(one => textOf(one.node))
+
+  test(`F9 a valid svg goes to Svg with its alt, between the right paragraphs (${surface})`, () => {
+    const tree = direct(surface, renderQuestionDetail, 40, null, { components: SVG_UI, ...figureBlock(svgFigure(SVG_OK)) })
+    const svg = collect(tree, node => node.type === 'Svg')
+
+    expect(svg).toHaveLength(1)
+    expect(svg[0].node.props).toMatchObject({ source: SVG_OK, alt: 'A curve' })
+    const order = collect(tree, node => node.type === 'Svg' || (node.type === 'Text' && /paragraph\.$/.test(textOf(node)))).map(
+      one => (one.node.type === 'Svg' ? 'svg' : textOf(one.node)),
+    )
+
+    expect(order).toEqual(['First paragraph.', 'svg', 'Second paragraph.'])
+  })
+
+  test(`F10 without Svg in the host the fallback line shows and the rest of the detail stays (${surface})`, () => {
+    const tree = direct(surface, renderQuestionDetail, 40, null, figureBlock(svgFigure(SVG_OK)))
+
+    expect(collect(tree, node => node.type === 'Svg')).toHaveLength(0)
+    expect(names(tree)).toContain('Figure: A curve (not shown here)')
+    expect(names(tree)).toEqual(expect.arrayContaining(['First paragraph.', 'Second paragraph.', 'Fixed', 'Free']))
+    expect(collect(tree, node => node.type === 'Button' && node.props?.key === 'answer:Q37:a')).toHaveLength(1)
+  })
+
+  test(`F11 an unsafe or oversized svg is refused before Svg is called (${surface})`, () => {
+    const body = '<rect width="1"/></svg>'
+    const refused = [
+      `<svg>${'x'.repeat(131_072)}</svg>`,
+      `<svg><script>1</script>${body}`,
+      `<svg><SCRIPT>1</SCRIPT>${body}`,
+      `<svg><foreignObject/>${body}`,
+      `<svg><FOREIGNOBJECT/>${body}`,
+      `<svg><a href="x">${body}`,
+      `<svg><a HREF = 'x'>${body}`,
+      `<svg><use xlink:href="#a"/>${body}`,
+      `<svg><use XLINK:HREF=#a />${body}`,
+      `<svg><image x="Data:image/png;base64,AA"/>${body}`,
+      '<p>not an svg</p>',
+    ]
+    for (const source of refused) {
+      const tree = direct(surface, renderQuestionDetail, 40, null, { components: SVG_UI, ...figureBlock(svgFigure(source)) })
+
+      expect(collect(tree, node => node.type === 'Svg'), source.slice(0, 30)).toHaveLength(0)
+      expect(names(tree)).toContain('Figure: A curve (not shown here)')
+    }
+    // Exactly at the limit, and led by blanks, it passes.
+    const edge = `  <svg>${'x'.repeat(131_072 - 7 - 6)}</svg>`
+    const tree = direct(surface, renderQuestionDetail, 40, null, { components: SVG_UI, ...figureBlock(svgFigure(edge)) })
+
+    expect(collect(tree, node => node.type === 'Svg')).toHaveLength(1)
+  })
+
+  test(`F12 a text figure is a Code when the host has one, a Text per line otherwise, mermaid included (${surface})`, () => {
+    for (const lang of ['text', 'mermaid', '']) {
+      const withCode = direct(surface, renderQuestionDetail, 40, null, { components: { Code: 'Code' }, ...figureBlock(textFigure(lang)) })
+      const code = collect(withCode, node => node.type === 'Code')
+
+      expect(code).toHaveLength(1)
+      expect(code[0].node.props?.source).toBe('A --> B\nC')
+
+      const plain = direct(surface, renderQuestionDetail, 40, null, figureBlock(textFigure(lang)))
+
+      expect(collect(plain, node => node.type === 'Code')).toHaveLength(0)
+      expect(names(plain)).toEqual(expect.arrayContaining(['A --> B', 'C']))
+      expect(collect(plain, node => node.type === 'Text' && textOf(node) === 'C')[0].node.props?.wrap).toBe('truncate')
+    }
+  })
+
+  test(`F13 a cache entry without figures renders as before (${surface})`, () => {
+    const tree = direct(surface, renderQuestionDetail, 40, null, { block: { figures: undefined } })
+
+    expect(names(tree)).toEqual(expect.arrayContaining(['First paragraph.', 'Second paragraph.']))
+  })
+}
+
 test('B10 prompt.submit never blocks: odd events pass, meta and commands are ignored', async ($, on) => {
   await start($, on, TWO)
   const ui = await $.ui.mount(pane('desktop', WIDE))
@@ -671,15 +841,18 @@ const direct = (
   render: typeof renderQuestions,
   columns = 40,
   pending: { question: string; option: string } | null = null,
+  extra: { components?: Record<string, string>; block?: Record<string, unknown> } = {},
 ) => {
   const ui = withLook(
-    { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' } as never,
+    { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input', ...extra.components } as never,
     lookFor(surface, surface === 'desktop' ? 'dark' : null),
   )
   const block = {
     id: 'Q37',
     title: 'Which format?',
     context: 'First paragraph.\n\nSecond paragraph.',
+    figures: [],
+    ...extra.block,
     options: [
       { letter: 'a', title: 'Fixed', effect: EFFECT },
       { letter: 'b', title: 'Free', effect: 'short' },

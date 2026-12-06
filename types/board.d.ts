@@ -289,11 +289,24 @@ export type AnswerToken = { question: string; token: string }
 // Questions to Julien (hooks/board/questions.tsx).
 export type QuestionOption = { letter: string; title: string; effect: string }
 
+// A fenced block or a Markdown table of a question block, lines kept as written.
+export type QuestionFigure = {
+  // `svg` when `lang` is `svg`, `text` for the rest (a table has an empty `lang`).
+  kind: 'svg' | 'text'
+  lang: string
+  source: string
+  alt: string
+  // How many paragraphs of `context` come before it.
+  at: number
+}
+
 // A `### Q<n>. <question>` block of a notes file (rule D-1).
 export type QuestionBlock = {
   id: string
   title: string
   context: string
+  // Absent from a cache entry made before figures existed: read it as `[]`.
+  figures: QuestionFigure[]
   options: QuestionOption[]
   // A letter of `options`, or null.
   recommended: string | null

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Board: the detail of a question shows its figures: a fenced block (`text`, `svg`, any language) or a Markdown table in the block is kept line for line, never read as options or headings; an SVG goes to `Svg` only when the host has it and the source is under 131,072 characters with no script, `foreignObject`, link or `data:`; a text figure goes to `Code` or one line per `Text`.
 - `calibration.json` gains `cells`: the median cost of finished runs per role, model family and effort (`morty/sonnet/medium`), with a fallback by model and by role (`agentCell`, `agentCostOf`, `ROLE_DEFAULTS`). The pacing is unchanged for now.
 - The reserve of the weekly window now covers its last `end_reserve_days` days (default 5) whatever the reset day; a reserve of 0 gives one even pace over the whole window. `orch-quota --reserve-days`, `--weekday-reserve` (read when `--reserve` is unset); `--json` adds `periods` and `limits.reserveDays`; periods renamed `first days` / `last days`.
 - Board: the week curve of the Usage tab follows the `periods` of `orch-quota` instead of cutting the window itself, and passes `end_reserve`, `end_reserve_days` and `weekday_reserve` to `orch-status`.

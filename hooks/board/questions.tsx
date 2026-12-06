@@ -5,12 +5,14 @@ import type {
   AnswerToken,
   AnsweredQuestion,
   BoardContext,
+  BoardUi,
   PendingQuestion,
   QuestionBlock,
+  QuestionFigure,
   QuestionOption,
   QuestionsLight,
 } from '../../types/board'
-import { Action, Avatar, Card, FoldHeader, Pill, lookOf, roleProps } from './kit'
+import { Action, Avatar, Card, FoldHeader, Pill, hasSvg, lookOf, roleProps } from './kit'
 import { at } from './sensors'
 import { SPACE, TONE } from './tokens'
 
@@ -127,12 +129,77 @@ const splitOption = (text: string): { title: string; effect: string } => {
     : { title: found[1].trim(), effect: found[2].trim() }
 }
 
+// Markdown draws tab and newline only.
+const printable = (text: string) => text.replace(/[^\P{Cc}\t\n]/gu, ' ')
+
+const FENCE_OPEN = /^(`{3,})\s*([^\s`]*)/
+const TITLE = /<title[^>]*>([\s\S]*?)<\/title>/i
+
+// The fenced block opening at `lines[from]`: its info word, lower-cased, and
+// the index of its closing line. The closing line is backticks only, at least
+// as many as the opening one (CommonMark). Null when none opens or none closes:
+// an unclosed block is read as plain lines.
+const fenceAt = (lines: string[], from: number): { lang: string; close: number } | null => {
+  const open = FENCE_OPEN.exec(lines[from])
+  if (open === null) {
+    return null
+  }
+  for (let index = from + 1; index < lines.length; index += 1) {
+    const close = /^(`{3,})\s*$/.exec(lines[index])
+    if (close !== null && close[1].length >= open[1].length) {
+      return { lang: open[2].toLowerCase(), close: index }
+    }
+  }
+
+  return null
+}
+
+// True for every line of a closed fenced block, fences included.
+const fencedLines = (lines: string[]): boolean[] => {
+  const inside = lines.map(() => false)
+  for (let index = 0; index < lines.length; index += 1) {
+    const fence = fenceAt(lines, index)
+    if (fence !== null) {
+      inside.fill(true, index, fence.close + 1)
+      index = fence.close
+    }
+  }
+
+  return inside
+}
+
+const altOf = (id: string, lang: string, source: string) => {
+  const title = lang === 'svg' ? TITLE.exec(source)?.[1] : undefined
+  const text = printable(title?.replace(/<[^>]*>/g, ' ') ?? '').replace(/\s+/g, ' ').trim()
+
+  return text === '' ? `Figure of ${id}` : text.slice(0, 200)
+}
+
 const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock => {
-  type Item = { kind: 'option' | 'para'; text: string }
+  type Item = { kind: 'option' | 'para'; text: string } | { kind: 'figure'; figure: QuestionFigure }
   const items: Item[] = []
-  let current: Item | null = null
-  for (const line of lines) {
-    if (line.trim() === '') {
+  let current: { kind: 'option' | 'para'; text: string } | null = null
+  const pushFigure = (lang: string, source: string) =>
+    items.push({
+      kind: 'figure',
+      // `at` is set below, once the paragraphs before it are counted.
+      figure: { kind: lang === 'svg' ? 'svg' : 'text', lang, source, alt: altOf(id, lang, source), at: 0 },
+    })
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    const fence = fenceAt(lines, index)
+    if (fence !== null) {
+      // Kept as written: never glued, never read as an option or a heading.
+      pushFigure(fence.lang, lines.slice(index + 1, fence.close).join('\n'))
+      current = null
+      index = fence.close
+    } else if (line.startsWith('|')) {
+      const end = lines.findIndex((one, at) => at > index && !one.startsWith('|'))
+      const last = end < 0 ? lines.length : end
+      pushFigure('', lines.slice(index, last).join('\n'))
+      current = null
+      index = last - 1
+    } else if (line.trim() === '') {
       current = null
     } else if (OPTION.test(line)) {
       current = { kind: 'option', text: line }
@@ -151,7 +218,12 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
   const paragraphs: string[] = []
   let recommended: string | null = null
   let waits: string | null = null
+  const figures: QuestionFigure[] = []
   for (const item of items) {
+    if (item.kind === 'figure') {
+      figures.push({ ...item.figure, at: paragraphs.length })
+      continue
+    }
     const option = item.kind === 'option' ? OPTION.exec(item.text) : null
     const recommendation = item.kind === 'para' ? RECOMMENDATION.exec(item.text) : null
     const wait = item.kind === 'para' ? WAITS.exec(item.text) : null
@@ -170,6 +242,7 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
     id,
     title,
     context: paragraphs.join('\n\n'),
+    figures,
     options,
     // A letter that names no option marks nothing.
     recommended: options.some(one => one.letter === recommended) ? recommended : null,
@@ -182,14 +255,16 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
 export const parseBlocks = (markdown: string): QuestionBlock[] => {
   const lines = markdown.split(/\r?\n/)
   const blocks: QuestionBlock[] = []
+  // A `#` line inside a fenced figure is not a heading.
+  const fenced = fencedLines(lines)
   for (let index = 0; index < lines.length; index += 1) {
-    const head = /^(#{2,4})\s+(Q\d+)\b\s*[.:)–—-]?\s*(.*)$/u.exec(lines[index])
+    const head = fenced[index] ? null : /^(#{2,4})\s+(Q\d+)\b\s*[.:)–—-]?\s*(.*)$/u.exec(lines[index])
     if (head === null) {
       continue
     }
     const rest = lines.slice(index + 1)
-    const end = rest.findIndex(line => {
-      const heading = /^(#{1,6})\s/.exec(line)
+    const end = rest.findIndex((line, at) => {
+      const heading = fenced[index + 1 + at] ? null : /^(#{1,6})\s/.exec(line)
 
       return heading !== null && heading[1].length <= head[1].length
     })
@@ -413,9 +488,6 @@ const REFUSALS: Record<Refusal, string> = {
 
 const missionOf = (file: string | null) => file?.slice(`${NOTES_DIR}/`.length).split('.')[0] ?? null
 
-// Markdown draws tab and newline only.
-const printable = (text: string) => text.replace(/[^\P{Cc}\t\n]/gu, ' ')
-
 // The answer buttons of one question, on the two-press principle: the first
 // press marks, "Fill Q37 a" appears, the second fills the box.
 const answerParts = (context: BoardContext, question: PendingQuestion, block: QuestionBlock | null) => {
@@ -553,6 +625,37 @@ export const renderQuestions = (context: BoardContext) => {
   )
 }
 
+const SVG_LIMIT = 131_072
+
+// Whether a figure source may reach `Svg`: checked before the call, never
+// after. A figure needs no link, no script and no embedded document.
+export const isSafeSvg = (source: string) =>
+  /^\s*<svg/.test(source) &&
+  source.length <= SVG_LIMIT &&
+  !/<script|<foreignObject|href\s*=|data:/i.test(source)
+
+const figureNode = (ui: BoardUi, figure: QuestionFigure, key: string) => {
+  const { Box, Text, Svg, Code } = ui
+  if (figure.kind === 'svg') {
+    return hasSvg(ui) && isSafeSvg(figure.source) ? (
+      <Svg key={key} source={figure.source} alt={figure.alt} />
+    ) : (
+      <Text key={key} dimColor wrap="wrap">{`Figure: ${figure.alt} (not shown here)`}</Text>
+    )
+  }
+  const source = printable(figure.source)
+
+  return Code === undefined ? (
+    <Box key={key} flexDirection="column" minWidth={0}>
+      {source.split('\n').map((line, index) => (
+        <Text key={`${key}:${index}`} wrap="truncate">{line}</Text>
+      ))}
+    </Box>
+  ) : (
+    <Code key={key} source={source} />
+  )
+}
+
 export const renderQuestionDetail = (context: BoardContext) => {
   const { ui, board, actions } = context
   // The mobile surface has no `Input`: no free answer there.
@@ -575,6 +678,16 @@ export const renderQuestionDetail = (context: BoardContext) => {
   const block = blockOf(questions, question)
   const { isSent, optionAction, tail } = answerParts(context, question, block)
   const mission = missionOf(question.file)
+  const paragraphs = (block?.context ?? '').split('\n\n').filter(one => one !== '')
+  // A cache entry made before figures existed has none.
+  const figures = block?.figures ?? []
+  // Each figure comes after the paragraph of index `at - 1`.
+  const contextNodes = [...paragraphs, null].flatMap((paragraph, index) => [
+    ...figures.flatMap((figure, position) =>
+      Math.min(figure.at, paragraphs.length) === index ? [figureNode(ui, figure, `figure:${position}`)] : [],
+    ),
+    ...(paragraph === null ? [] : [<Text key={`context:${index}`} wrap="wrap">{printable(paragraph)}</Text>]),
+  ])
 
   return (
     <Box flexDirection="column" gap={SPACE.section}>
@@ -599,14 +712,12 @@ export const renderQuestionDetail = (context: BoardContext) => {
         </Box>
       ) : (
         <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
-          {(block.context !== '' || question.file !== null) &&
+          {(block.context !== '' || question.file !== null || figures.length > 0) &&
             Card(ui, {
               children: (
                 <Box flexDirection="column" minWidth={0}>
                   <Text weight="semibold">Why it is asked</Text>
-                  {block.context.split('\n\n').filter(one => one !== '').map((paragraph, index) => (
-                    <Text key={`context:${index}`} wrap="wrap">{printable(paragraph)}</Text>
-                  ))}
+                  {contextNodes}
                   {question.file !== null && (
                     <Text {...roleProps(ui, 'id')} dimColor wrap="wrap">{`• ${question.file}`}</Text>
                   )}
