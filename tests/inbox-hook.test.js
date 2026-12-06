@@ -51,7 +51,7 @@ test("T7: an approved project with one event gets it with the ack order", () => 
   assert.ok(out.additionalContext.includes(id));
   assert.ok(out.additionalContext.includes("Q7 b"));
   assert.ok(out.additionalContext.includes(`orch-inbox ack ${id}`));
-  assert.ok(out.additionalContext.includes("skills/orchestration/inbox.md"));
+  assert.ok(out.additionalContext.includes("inbox.md"));
 });
 
 test("T7: no pending event, an acknowledged one, or an unapproved profile is silent", () => {
@@ -106,6 +106,14 @@ test("at most ten events are shown, with the count of the others", () => {
   assert.equal((text.match(/^- 1\d+-[0-9a-f]{6} answer/gm) ?? []).length, 10);
   assert.ok(text.includes("(2 more"));
   assert.ok(text.includes(ids[9]) && !text.includes(`ack ${ids.slice(0, 10).join(" ")} ${ids[10]}`));
+});
+
+test("D6: the hook names inbox.md by its absolute path", () => {
+  const home = tmp("microverse-inboxhome-");
+  const dir = project(home);
+  answer(home, dir);
+  const text = context(runHook(home, dir));
+  assert.ok(text.includes(join(ROOT, "skills", "orchestration", "inbox.md")), text);
 });
 
 function compact(home, dir) {

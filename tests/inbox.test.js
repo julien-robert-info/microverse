@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
-const { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { bin, sh } = require("./helpers.js");
@@ -162,6 +162,37 @@ test("a path target matches without case on Windows and across separators", { sk
   const home = newHome();
   answer(home, "C:\\Work\\Demo");
   assert.equal(json(inbox(home, "pending", "--target", "c:/work/demo", "--json")).events.length, 1);
+});
+
+test("D3: a target given through a junction or symlink matches the real folder", () => {
+  const home = newHome();
+  const real = join(home, "real-project");
+  const link = join(home, "link-project");
+  mkdirSync(real);
+  symlinkSync(real, link, "junction");
+  const id = answer(home, real);
+  assert.deepEqual(json(inbox(home, "pending", "--target", link, "--json")).events.map((e) => e.id), [id]);
+  assert.equal(inbox(home, "ack", id, "--target", link).code, 0);
+  assert.deepEqual(json(inbox(home, "pending", "--target", real, "--json")).events, []);
+});
+
+test("D4: the reader skips a line whose target is relative", () => {
+  const home = newHome();
+  mkdirSync(join(home, ".claude", "microverse"), { recursive: true });
+  const base = { v: 1, id: "1765015200000-a1b2c3", at: "2026-12-06T10:00:00.000Z", author: "user", via: "cli", kind: "note", value: "x" };
+  const bad = [".", "relative/dir", ...(process.platform === "win32" ? ["/work/demo"] : [])];
+  for (const target of bad) appendFileSync(fileOf(home), `${JSON.stringify({ ...base, target })}\n`);
+  const r = json(inbox(home, "list", "--json"));
+  assert.equal(r.events.length, 0);
+  assert.equal(r.skipped, bad.length);
+});
+
+test("D5: a value that starts with -- is added with --value=<text>", () => {
+  const home = newHome();
+  const r = inbox(home, "add", "--kind", "note", "--target", A, "--value=--> after B2");
+  assert.equal(r.code, 0, r.out);
+  assert.equal(json(inbox(home, "pending", "--target", A, "--json")).events[0].value, "--> after B2");
+  assert.equal(inbox(home, "add", "--kind", "note", "--target", A, "--value", "--> x").code, 2);
 });
 
 test("the real inbox is not touched by these tests", () => {

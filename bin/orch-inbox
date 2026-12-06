@@ -17,7 +17,15 @@ const { isAbsolute } = require("node:path");
 const { fail, parseArgs, sanitize } = require("../scripts/orch-lib.js");
 const { appendEvent, normTarget, pendingEvents, readEvents } = require("../scripts/inbox-lib.js");
 
-const opts = parseArgs(process.argv.slice(2), { flags: ["json"] });
+// `--name=text` carries a text that starts with `--`, which parseArgs would
+// take for an option; those pairs are taken out before it runs.
+const given = {};
+const argv = process.argv.slice(2).filter((a) => {
+  const m = /^--(kind|target|question|value|author|via)=([\s\S]*)$/.exec(a);
+  if (m) given[m[1]] = m[2];
+  return !m;
+});
+const opts = { ...parseArgs(argv, { flags: ["json"] }), ...given };
 const command = opts._[0];
 
 function only(allowed) {

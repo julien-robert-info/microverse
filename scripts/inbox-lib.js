@@ -4,10 +4,10 @@
 // docs/inbox-contract.md; the only writer is bin/orch-inbox.
 "use strict";
 
-const { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } = require("node:fs");
+const { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } = require("node:fs");
 const { randomBytes } = require("node:crypto");
 const { homedir } = require("node:os");
-const { dirname, join, resolve } = require("node:path");
+const { dirname, isAbsolute, join, resolve } = require("node:path");
 
 const MAX_LINE_BYTES = 4096;
 const MAX_VALUE_CHARS = 2000;
@@ -23,11 +23,24 @@ function inboxFile() {
   return join(homedir(), ".claude", "microverse", "inbox.jsonl");
 }
 
-// A path target compares after `resolve`, without case on Windows; "hub" stays as is.
+// A path target compares by its real path when it exists (as the profile trust
+// does, so a junction or symlink matches), else after `resolve`; without case
+// on Windows. "hub" stays as is.
 function normTarget(target) {
   if (target === "hub") return target;
-  const abs = resolve(target);
+  let abs = resolve(target);
+  try {
+    abs = realpathSync.native(abs);
+  } catch {}
   return process.platform === "win32" ? abs.toLowerCase() : abs;
+}
+
+// "hub" or an absolute path; on Windows a drive letter or a UNC path, since a
+// rooted path without a drive resolves against each reader's current drive.
+function validTarget(t) {
+  if (t === "hub") return true;
+  if (typeof t !== "string") return false;
+  return process.platform === "win32" ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/.test(t) : isAbsolute(t);
 }
 
 const isText = (v) => typeof v === "string" && v.length > 0 && [...v].length <= MAX_VALUE_CHARS;
@@ -43,7 +56,7 @@ function eventProblem(e) {
   if (!AUTHORS.includes(e.author)) return `author must be one of ${AUTHORS.join(", ")}`;
   if (!VIAS.includes(e.via)) return `via must be one of ${VIAS.join(", ")}`;
   if (!KINDS.includes(e.kind)) return `kind must be one of ${KINDS.join(", ")}`;
-  if (typeof e.target !== "string" || !e.target) return "bad target";
+  if (!validTarget(e.target)) return "target must be \"hub\" or an absolute path";
   const has = (k) => e[k] !== undefined;
   const only = (...allowed) => {
     for (const k of ["question", "value", "ref"]) if (has(k) && !allowed.includes(k)) return `${k} is not allowed for kind ${e.kind}`;
