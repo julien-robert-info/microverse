@@ -346,7 +346,7 @@ of old readings and history, and the saving of the calibration.
 
 The agent cost learned from it is `max(1, round(ratio5 * max(rick, morty +
 council)))` points, only when `ratio5` and all three medians exist; otherwise
-the default of 15 applies. The cost of one agent of a cell (`agentCostOf`, not yet used by the verdict) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
+the default of 15 applies. The cost of one agent of a cell (`agentCostOf`, used by the hook, 5.2; `orch-quota` still uses the cost above) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
 JSON reading (1.1) holds this object, or `null`.
 
 ## 5. Verdict
@@ -391,6 +391,18 @@ and always exits 0. Its answer is on stdout, as JSON under `hookSpecificOutput`
   reading, another tool or agent type, no profile, unreadable input).
 
 The hook never denies and never blocks.
+
+The hook counts each running agent, and the launch it is asked about, at the
+cost of its cell (`agentCostOf`), not at one cost for all. The launch comes from
+`tool_input`: `subagent_type` (after the `:`), `model` and `effort`, the
+role's defaults when missing (`launchCost`). A morty, running or planned, costs
+its own cost plus the share of a council review the calibration measured
+(`roles.council.n / roles.morty.n`, at most 1: a council is not guarded, its
+room is kept when its morty starts); a running council or rick costs its own
+cost only. An agent with no role of its own (another type, or one the live
+registry counts without a transcript) costs the launch. The cost is at least
+1 point and is rounded only for display. The `ask` reason reads
+`Quota: <text>. 5h <used> % (<reading>), week <used> %, N running (~P points), ~C points for this launch. Confirm to launch anyway.`
 
 ## 6. Running agents
 

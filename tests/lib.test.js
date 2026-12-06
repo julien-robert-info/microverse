@@ -84,13 +84,13 @@ test("paceAdvice: behind the line, three agents, fewer when the 5h room cannot p
 });
 
 test("paceAdvice: no new agent when the 5h room is under the cost of one", () => {
-  assert.match(pace({ used5: 76, reset5: " until X" }), /^no new agent: 14 points left before the 5h limit, about 15 per agent until X/);
+  assert.match(pace({ used5: 76, reset5: " until X" }), /^no new agent: 14 points left before the 5h limit, about 15 for the next until X/);
   assert.match(pace({ used5: 75 }), /^normal: one agent at a time/);
 });
 
 test("paceAdvice: running agents keep their share of the 5h room", () => {
   assert.match(pace({ used5: 40, running: 2 }), /^normal: up to 2 agents/);
-  assert.match(pace({ used5: 50, running: 3 }), /^no new agent: 40 points left before the 5h limit, 3 running and about 15 per agent/);
+  assert.match(pace({ used5: 50, running: 3 }), /^no new agent: 40 points left before the 5h limit, 3 running \(~45 points\) and about 15 for the next/);
   assert.match(pace({ used5: 60, running: 1 }), /^normal: up to 2 agents/);
   assert.match(pace({ used5: 70, running: 1 }), /^no new agent/);
   assert.match(pace({ used5: 40, agentCost: 25 }), /^normal: up to 2 agents/);
@@ -227,7 +227,7 @@ test("paceAdvice keeps its texts", () => {
   assert.equal(pace({ used5: 90, reset5: " until the 5h counter resets (X)" }), "no new agent until the 5h counter resets (X)");
   assert.equal(
     pace({ used5: 50, running: 3, reset5: " until X" }),
-    "no new agent: 40 points left before the 5h limit, 3 running and about 15 per agent until X",
+    "no new agent: 40 points left before the 5h limit, 3 running (~45 points) and about 15 for the next until X",
   );
 });
 

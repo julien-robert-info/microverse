@@ -75,9 +75,13 @@ function main() {
   const state = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
   if (!state) return;
 
-  const running = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) }).total;
+  const { total: running, agents } = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) });
   const cal = lib.loadCalibration();
-  const agentCost = lib.learnedAgentCost(cal)?.points ?? lib.FIVE_HOUR_COST;
+  // The launch to come is the one the call describes; `model` and `effort` the
+  // caller left out are the role's defaults.
+  const { model, effort } = payload.tool_input;
+  const launch = lib.launchCost(cal, { role: type, model, effort });
+  const runningPoints = lib.runningCost(agents, cal, launch.points);
   const { level, text } = lib.paceDecision({
     used7: state.used7,
     used5: state.used5,
@@ -87,7 +91,8 @@ function main() {
     fiveLimit,
     reset5: state.reset5,
     running,
-    agentCost,
+    runningPoints,
+    launchCost: launch.points,
   });
 
   const out = (fields) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...fields } }));
@@ -96,7 +101,7 @@ function main() {
   if (AT_LIMIT.includes(level)) {
     const reading = f ? `reading ${Math.round((now - f.observedAt) / 60e3)} min old` : "no current reading";
     const reason =
-      `Quota: ${text}. 5h ${state.used5} % (${reading}), week ${state.used7} %, ${running} running, ~${agentCost} points per agent. ` +
+      `Quota: ${text}. 5h ${state.used5} % (${reading}), week ${state.used7} %, ${running} running (~${Math.round(runningPoints)} points), ~${Math.round(launch.points)} points for this launch. ` +
       "Confirm to launch anyway.";
     out({ permissionDecision: "ask", permissionDecisionReason: reason.replace(/\s+/g, " ") });
     return;

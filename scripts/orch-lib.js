@@ -388,25 +388,45 @@ const agentFinished = (info, activity) => info.finished && info.metaMtime !== nu
 // the whole window.
 // `others` are those of projects other than `currentSlug`.
 // `live` = { session, count }: the registry of that session is the truth for
-// its agents, so its transcripts are dropped (compared as is, not lowercased)
-// and `count` is added to the current project.
+// how many agents it has running (session compared as is, not lowercased); its
+// transcripts only tell which they are: the `count` most recently active, not
+// finished and not meeseeks (the window does not apply, the registry says they
+// run). The missing ones are anonymous agents. `count` is added to the current
+// project.
+// `agents` lists the counted agents as { role, model, effort, others } (the
+// cell of `agentCell`; null fields for an anonymous one), for `runningCost`.
 function countRunning(files, { now = Date.now(), currentSlug = null, live = null } = {}) {
   let total = 0;
   let others = 0;
+  const agents = [];
+  const liveSeen = [];
   for (const f of files) {
     if (f.kind !== "agent") continue;
-    if (live && f.session === live.session) continue;
-    if (f.mtime < now - RUNNING_WINDOW) continue;
+    const inLive = live && f.session === live.session;
+    if (!inLive && f.mtime < now - RUNNING_WINDOW) continue;
     const info = agentInfo(f.path);
     if (info.type.endsWith("meeseeks")) continue;
     const activity = lastActivity(f.path, f.mtime);
-    if (activity < now - RUNNING_WINDOW) continue;
+    if (!inLive && activity < now - RUNNING_WINDOW) continue;
     if (agentFinished(info, activity)) continue;
+    if (inLive) {
+      liveSeen.push({ f, info, activity });
+      continue;
+    }
     total++;
-    if (f.project.toLowerCase() !== currentSlug) others++;
+    const other = f.project.toLowerCase() !== currentSlug;
+    if (other) others++;
+    agents.push({ ...agentCell(f.path, info), others: other });
   }
-  if (live) total += live.count;
-  return { total, others };
+  if (live) {
+    liveSeen.sort((a, b) => b.activity - a.activity);
+    for (let i = 0; i < live.count; i++) {
+      const s = liveSeen[i];
+      agents.push(s ? { ...agentCell(s.f.path, s.info), others: false } : { role: null, model: null, effort: null, others: false });
+    }
+    total += live.count;
+  }
+  return { total, others, agents };
 }
 
 const CAL = { days: 14, fresh: 6 * HOUR, minCost: 1, minIntervals: 5, recent: 48 * HOUR, recentMin: 3, factor: 2, quantile: 0.25 };
@@ -641,6 +661,58 @@ function agentCostOf(cal, { role, model, effort }) {
   return { points: FIVE_HOUR_COST, source: "default", cell: null, runs: null };
 }
 
+// Share of a council review a morty reserves: the councils per morty the
+// calibration measured, at most one; a whole review without a morty count.
+function reviewShare(cal) {
+  const { morty, council } = cal?.roles ?? {};
+  if (!(morty?.n > 0)) return 1;
+  return Math.min(1, (council?.n ?? 0) / morty.n);
+}
+
+// Cost of one agent of a cell, with the role's review: a morty also reserves
+// its share of a council (a council is not guarded, its room is kept when its
+// morty is launched); a rick and a council count for themselves. A cost that
+// fell to `FIVE_HOUR_COST` already stands for a morty with its council.
+function costWithReview(cal, cell) {
+  const own = agentCostOf(cal, cell);
+  if (cell.role !== "morty" || own.source === "default") return own;
+  const council = agentCostOf(cal, { role: "council", ...ROLE_DEFAULTS.council });
+  return { ...own, points: own.points + reviewShare(cal) * council.points };
+}
+
+const ROLE_COSTED = ["rick", "morty", "council"];
+
+// Points of the 5h counter the running agents may still use, not rounded:
+// each at the whole cost of its cell (what it has spent may belong to another
+// window), `launchDefault` for an agent without a cell of a costed role.
+function runningCost(agents, cal, launchDefault) {
+  let sum = 0;
+  for (const a of agents ?? []) {
+    sum += ROLE_COSTED.includes(a.role) ? costWithReview(cal, a).points : launchDefault;
+  }
+  return sum;
+}
+
+// Cost of the launch to come, `{ points, source, cell, runs }`, at least 1
+// point (it divides the room left). `launch` = { role, model, effort } (the
+// model as an alias or a full name, missing parts from `ROLE_DEFAULTS`), or
+// null for the dearest of the guarded roles: a rick or a morty with its review.
+function launchCost(cal, launch = null) {
+  const cost = (c) => {
+    const r = costWithReview(cal, c);
+    return { ...r, points: Math.max(1, r.points) };
+  };
+  if (!launch) {
+    const [a, b] = ["rick", "morty"].map((role) => cost({ role, ...ROLE_DEFAULTS[role] }));
+    return b.points > a.points ? b : a;
+  }
+  const role = String(launch.role ?? "").split(":").at(-1);
+  const d = ROLE_DEFAULTS[role];
+  const model = MODEL_FAMILY.exec(String(launch.model ?? "").toLowerCase())?.[1] ?? d?.model ?? "other";
+  const effort = typeof launch.effort === "string" && launch.effort ? launch.effort : (d?.effort ?? null);
+  return cost({ role, model, effort });
+}
+
 const calibrationFile = () => join(process.env.CLAUDE_PLUGIN_DATA || join(homedir(), ".claude", "microverse"), "calibration.json");
 
 function loadCalibration() {
@@ -663,7 +735,10 @@ function saveCalibration(cal) {
 // Pacing advice for launching agents: the first rule that applies. `delta`
 // is the weekly counter minus the pacing line, in points; `period` is the
 // current period's target. An agent here is a morty (with its council review)
-// or a rick; `running` of them are already working.
+// or a rick; `running` of them are already working. `running` counts the
+// places, `runningPoints` (not rounded) what they may still use of the 5h
+// counter and `launchCost` what the next one may use; they default to
+// `running * agentCost` and `agentCost`.
 const AHEAD = 5; // points above the pacing line before advising to slow down
 const BEHIND = 10; // points below it before advising to speed up
 const AGENT_COST = 3; // weekly points an agent may still use once launched
@@ -672,7 +747,7 @@ const FIVE_HOUR_COST = 15; // points of the five-hour counter one agent may use
 
 // The level names the branch taken, so that callers decide from it and never
 // from the text.
-function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 = "", running = 0, agentCost = FIVE_HOUR_COST }) {
+function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 = "", running = 0, agentCost = FIVE_HOUR_COST, runningPoints = running * agentCost, launchCost = agentCost }) {
   if (used7 >= target) return { level: "stop", more: 0, text: `stop: no more resuming agents (≥ ${target} %); keep the rest for end-of-week questions` };
   if (used7 >= target - AGENT_COST) return { level: "week-limit", more: 0, text: `no new agent (≥ ${target - AGENT_COST} %): finish, review and merge the running ones` };
   if (used5 >= fiveLimit + FIVE_HOUR_RESUME) return { level: "no-resume", more: 0, text: `no more resuming agents${reset5}` };
@@ -680,12 +755,13 @@ function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 =
   if (used7 >= period || delta > AHEAD) return { level: "smooth", more: 0, text: "smooth out: no new agent until the counter drops back under the line" };
   // Each running agent keeps its share of the room left under the five-hour
   // limit: a launch that does not fit would hit the limit and stop them all.
-  const fits = Math.floor((fiveLimit - used5 - running * agentCost) / agentCost);
+  const next = Math.max(1, launchCost);
+  const fits = Math.floor((fiveLimit - used5 - runningPoints) / next);
   if (fits < 1)
     return {
       level: "no-room",
       more: 0,
-      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running and ` : ""}about ${agentCost} per agent${reset5}`,
+      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : ""}about ${Math.round(next)} for the next${reset5}`,
     };
   const total = Math.min(delta < -BEHIND ? 3 : 2, running + fits);
   const more = Math.max(0, total - running);
@@ -1147,5 +1223,5 @@ module.exports = {
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
-  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, launchCost, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

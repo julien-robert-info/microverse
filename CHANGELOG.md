@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `calibration.json` gains `cells`: the median cost of finished runs per role, model family and effort (`morty/sonnet/medium`), with a fallback by model and by role (`agentCell`, `agentCostOf`, `ROLE_DEFAULTS`). The pacing is unchanged for now.
+- The `quota-guard` hook counts each running agent, and the launch it is asked about (`subagent_type`, `model`, `effort` of the call), at the cost of its role, model and effort instead of one cost for all; a morty also reserves its measured share of a council review. A launch that the old single cost refused, such as a morty next to a running rick, may now pass. The `no-room` text reads `N running (~P points) and about C for the next`; the hook's reason ends `N running (~P points), ~C points for this launch.`
 - The reserve of the weekly window now covers its last `end_reserve_days` days (default 5) whatever the reset day; a reserve of 0 gives one even pace over the whole window. `orch-quota --reserve-days`, `--weekday-reserve` (read when `--reserve` is unset); `--json` adds `periods` and `limits.reserveDays`; periods renamed `first days` / `last days`.
 - Board: the week curve of the Usage tab follows the `periods` of `orch-quota` instead of cutting the window itself, and passes `end_reserve`, `end_reserve_days` and `weekday_reserve` to `orch-status`.
 - `end_reserve` and `end_reserve_days` settings; `weekday_reserve` is read while `end_reserve` is empty; the doctor accepts either reserve key.
