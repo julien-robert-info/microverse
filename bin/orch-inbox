@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+// The account's inbox (~/.claude/microverse/inbox.jsonl): decisions of the user
+// for a project's orchestrator or for the hub. The only writer of the file.
+//
+// orch-inbox add --kind answer|rank|pause|resume|note --target <root>|hub [--question Q<n>] [--value <v>]
+//                [--author user|hub|orchestrator] [--via board|hub|cli]   prints the new id
+// orch-inbox ack <id>... --target <root>|hub [--author ...] [--via ...]   one ack per id
+// orch-inbox pending --target <root>|hub [--json]                          events not acknowledged
+// orch-inbox list [--target <root>|hub] [--json]                           every valid event
+//
+// --json gives { v: 1, events, skipped }; skipped counts the torn, foreign
+// version and invalid lines. Exit 2, with nothing written, on any refusal.
+// Contract: docs/inbox-contract.md.
+"use strict";
+
+const { isAbsolute } = require("node:path");
+const { fail, parseArgs, sanitize } = require("../scripts/orch-lib.js");
+const { appendEvent, normTarget, pendingEvents, readEvents } = require("../scripts/inbox-lib.js");
+
+// `--name=text` carries a text that starts with `--`, which parseArgs would
+// take for an option; those pairs are taken out before it runs.
+const given = {};
+const argv = process.argv.slice(2).filter((a) => {
+  const m = /^--(kind|target|question|value|author|via)=([\s\S]*)$/.exec(a);
+  if (m) given[m[1]] = m[2];
+  return !m;
+});
+const opts = { ...parseArgs(argv, { flags: ["json"] }), ...given };
+const command = opts._[0];
+
+function only(allowed) {
+  for (const k of Object.keys(opts)) if (k !== "_" && !allowed.includes(k)) fail(`unknown option: --${k}`);
+}
+
+function text(name) {
+  const v = opts[name];
+  if (v === undefined) return undefined;
+  if (typeof v !== "string") fail(`--${name} needs a value`);
+  return v;
+}
+
+function target() {
+  const t = text("target");
+  if (t === undefined) fail("--target is required");
+  if (t !== "hub" && !isAbsolute(t)) fail('--target must be "hub" or an absolute path');
+  return t;
+}
+
+function print(events, skipped) {
+  if (opts.json) return console.log(JSON.stringify({ v: 1, events, skipped }));
+  for (const e of events) {
+    const detail = [e.question, e.value, e.ref].filter((x) => x !== undefined).join(" ");
+    console.log(`${e.id} ${e.at} ${e.kind} ${e.target} ${sanitize(detail, 120).replace(/\n/g, " ")}`.trimEnd());
+  }
+  if (skipped) console.log(`(${skipped} unreadable line(s) skipped)`);
+}
+
+function write(fields) {
+  try {
+    return appendEvent(fields);
+  } catch (e) {
+    fail(e.message);
+  }
+}
+
+if (command === "add") {
+  only(["kind", "target", "question", "value", "author", "via"]);
+  if (opts._.length > 1) fail("usage: orch-inbox add --kind <k> --target <t> [--question Q<n>] [--value <v>]");
+  const kind = text("kind");
+  if (kind === undefined) fail("--kind is required");
+  if (kind === "ack") fail("use `orch-inbox ack <id>…` to acknowledge");
+  const fields = { kind, target: target(), author: text("author") ?? "user", via: text("via") ?? "cli" };
+  if (text("question") !== undefined) fields.question = text("question");
+  if (text("value") !== undefined) {
+    const v = text("value");
+    // A rank is a number; every other value is text.
+    fields.value = kind === "rank" && /^[1-9]\d*$/.test(v) ? Number(v) : v;
+  }
+  console.log(write(fields).id);
+} else if (command === "ack") {
+  only(["target", "author", "via"]);
+  const ids = opts._.slice(1);
+  if (!ids.length) fail("usage: orch-inbox ack <id>… --target <t>");
+  const t = target();
+  if (new Set(ids).size !== ids.length) fail("an id is given twice");
+  const { events } = readEvents();
+  const pending = new Set(pendingEvents(events, t).map((e) => e.id));
+  // Every id is checked before the first ack is written.
+  for (const id of ids) {
+    if (pending.has(id)) continue;
+    const known = events.find((e) => e.id === id && e.kind !== "ack");
+    if (!known) fail(`unknown event: ${id}`);
+    if (normTarget(known.target) !== normTarget(t)) fail(`event ${id} belongs to another target`);
+    fail(`event ${id} is already acknowledged`);
+  }
+  for (const id of ids) write({ kind: "ack", target: t, ref: id, author: text("author") ?? "orchestrator", via: text("via") ?? "cli" });
+  console.log(`acknowledged ${ids.length}`);
+} else if (command === "pending" || command === "list") {
+  only(["target", "json"]);
+  if (opts._.length > 1) fail(`usage: orch-inbox ${command} [--target <t>] [--json]`);
+  const { events, skipped } = readEvents();
+  if (command === "pending") print(pendingEvents(events, target()), skipped);
+  else {
+    const t = text("target");
+    print(t === undefined ? events : events.filter((e) => normTarget(e.target) === normTarget(t)), skipped);
+  }
+} else {
+  fail("usage: orch-inbox add|ack|pending|list (see the header of this script)");
+}

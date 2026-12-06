@@ -193,6 +193,7 @@ orch-usage --context                  # context size of a session
 orch-report --since a0f5690           # merges, runs, cost and quota since a commit
 orch-reading --five-hour 40 --five-hour-resets 2026-01-01T12:00:00Z   # Desktop: record counters
 orch-trust                            # fingerprint and commands of the profile
+orch-inbox pending --target "$PWD"    # decisions left for this project in the account's inbox
 agent-check feat/subject              # checks of an agent's branch (--merged: on the merge result)
 agent-cleanup feat/subject            # remove a merged branch and its worktree
 ```
@@ -206,6 +207,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-status` | plain-text overview behind `/microverse:status` |
 | `orch-doctor` | environment checks behind `/microverse:doctor` |
 | `orch-trust` | shows and approves the project profile; `--status` exits 0 when approved or without profile, `--commands setup\|checks` prints the approved commands, `--project <dir>` |
+| `orch-inbox` | the account's inbox `~/.claude/microverse/inbox.jsonl`, append only: `add`, `ack <id>…`, `pending`, `list` (`--target <root>\|hub`, `--json`); contract in [docs/inbox-contract.md](docs/inbox-contract.md) |
 | `agent-check <branch>` | commits, merge with the base, clean worktree, profile checks (once approved), suspicious patterns in the diff; one run per worktree at a time; `--json` |
 | `agent-cleanup [--keep-branch] <branch>` | removes an agent's worktree (only under `.claude/worktrees`) and merged branch |
 
@@ -231,6 +233,7 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | `PreToolUse` `trace-launch`, `PostToolUse` `trace-merge`, `SubagentStop` `trace-stop` | record launches, merges and stops when `trace_dir` is set; format in [docs/traces.md](docs/traces.md) |
 | `UserPromptExpansion` `status-command`, `doctor-command` | answer `/microverse:status` and `/microverse:doctor` with no model request |
 | `UserPromptSubmit` `context-guard` | warns when the context nears or passes the auto-compaction window, when `autoCompactWindow` looks wrong, or when `CLAUDE.local.md` exceeds 60 lines or 6 KB |
+| `UserPromptSubmit` `inbox-hook` | in a project with an approved profile, shows the inbox events waiting for it (10 at most) and tells the orchestrator to apply and acknowledge them; silent otherwise |
 | `SessionStart` `after-compact` (`compact\|startup\|resume\|clear`) | in a project with a profile, loads the orchestration skill and lists the agent worktrees; silent without a profile |
 | `SubagentStop` `stop-agent-servers` | stops the servers a finished agent left running (`servers` patterns) |
 | `board` mod (`hooks/board/`) | the Board pane |

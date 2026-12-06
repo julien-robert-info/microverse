@@ -212,7 +212,9 @@ The user reads every message the conversation shows. Nothing exists only in
 the chat: what an agent found, a review's detail, the reason for a choice are
 in the notes; questions are in the state file; decisions taken alone are in
 the next report. A new conversation, which loads the state file, takes over
-without the user rereading this one.
+without the user rereading this one. Decisions the user left in the Board are
+shown by a hook as inbox events: apply them as
+`${CLAUDE_PLUGIN_ROOT}/skills/orchestration/inbox.md` says.
 
 Two kinds of message, nothing else:
 
