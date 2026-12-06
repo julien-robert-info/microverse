@@ -559,7 +559,7 @@ for (const surface of SURFACES) {
       options: {
         week_target: '',
         end_reserve: 0,
-        end_reserve_days: '${user_config.end_reserve_days}',
+        end_reserve_days: '',
         weekday_reserve: '',
         five_hour_limit: '',
         quota_file: '',
