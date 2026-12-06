@@ -47,7 +47,7 @@ const isInt = (n) => Number.isInteger(n);
 test("T1 metered: exact keys, types and units of the reading", () => {
   const { code, out, now } = metered();
   assert.equal(code, 0);
-  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "history", "limits", "mode", "pace", "period", "project", "running", "v", "warnings"]);
+  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "history", "limits", "mode", "pace", "period", "periods", "project", "running", "v", "warnings"]);
   assert.equal(out.v, 1);
   assert.equal(out.mode, "metered");
   assert.equal(typeof out.project, "string");
@@ -61,9 +61,14 @@ test("T1 metered: exact keys, types and units of the reading", () => {
   assert.equal(out.counters.five.used, 17);
   assert.equal(out.counters.week.used, 42);
   assert.ok(Math.abs(out.counters.week.resetsAt - (now + 48 * HOUR)) < 60e3, "resetsAt in ms");
-  assert.deepEqual(out.limits, { target: 98, reserve: 30, fiveHour: 90 });
+  assert.deepEqual(out.limits, { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 });
   assert.deepEqual(keys(out.period), ["end", "name", "start", "target"]);
-  assert.ok(["weekend", "weekdays", "whole window"].includes(out.period.name));
+  assert.ok(["first days", "last days", "whole window"].includes(out.period.name));
+  assert.ok(out.periods.length >= 1 && out.periods.length <= 2);
+  for (const p of out.periods) {
+    assert.deepEqual(keys(p), ["end", "name", "start", "target"]);
+    assert.ok(["first days", "last days", "whole window"].includes(p.name));
+  }
   assert.ok(out.period.start < out.period.end && out.period.end > 1e12);
   assert.deepEqual(keys(out.pace), ["actual", "delta", "expected", "left"]);
   for (const k of ["actual", "delta", "expected"]) assert.ok(isInt(out.pace[k]), k);

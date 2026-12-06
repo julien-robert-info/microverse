@@ -45,9 +45,9 @@ test("--json gives every field of the schema, with the source of each counter", 
   }
   assert.ok(Math.abs(out.counters.week.resetsAt - (Date.now() + 48 * HOUR)) < 60e3);
   assert.ok(Math.abs(out.counters.five.resetsAt - (Date.now() + 2 * HOUR)) < 60e3);
-  assert.deepEqual(out.limits, { target: 98, reserve: 30, fiveHour: 90 });
+  assert.deepEqual(out.limits, { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 });
   assert.deepEqual(Object.keys(out.period), ["name", "start", "end", "target"]);
-  assert.ok(["weekend", "weekdays", "whole window"].includes(out.period.name));
+  assert.equal(out.period.name, "last days");
   assert.deepEqual(Object.keys(out.pace), ["expected", "actual", "delta", "left"]);
   assert.equal(out.pace.actual, 42);
   assert.equal(out.pace.left, Math.max(0, out.period.target - 42));
@@ -186,4 +186,29 @@ test("project is the root of the repository, from a worktree too", () => {
   const file = both(0.2, 0.2);
   assert.equal(norm(json(["--file", file], dir).out.project), norm(dir));
   assert.equal(norm(json(["--file", file], wt).out.project), norm(dir));
+});
+
+test("--json limits: defaults, --reserve-days, the --weekday-reserve fallback and an explicit 0", () => {
+  const file = both(0.42, 0.17);
+  const run = (...a) => json(["--file", file, "--no-write", ...a]).out;
+  assert.equal(run().limits.reserveDays, 5);
+  assert.equal(run("--reserve-days", "2").limits.reserveDays, 2);
+  assert.equal(run("--reserve-days", "").limits.reserveDays, 5);
+  assert.equal(run("--weekday-reserve", "20").limits.reserve, 20);
+  assert.equal(run("--reserve", "25", "--weekday-reserve", "20").limits.reserve, 25);
+  // A flag without value is unset, and the fallback applies.
+  assert.equal(run("--reserve", "--weekday-reserve", "20").limits.reserve, 20);
+  const flat = run("--reserve", "0", "--weekday-reserve", "20");
+  assert.equal(flat.limits.reserve, 0);
+  assert.equal(flat.periods.length, 1);
+  assert.equal(flat.periods[0].name, "whole window");
+});
+
+test("--json periods are contiguous from the window start to the reset", () => {
+  const { out } = json(["--file", both(0.42, 0.17), "--no-write"]);
+  assert.equal(out.periods.length, 2);
+  assert.equal(out.periods[0].start, out.counters.week.resetsAt - 7 * 24 * HOUR);
+  assert.equal(out.periods[0].end, out.periods[1].start);
+  assert.equal(out.periods.at(-1).end, out.counters.week.resetsAt);
+  assert.deepEqual(out.periods[1], out.period);
 });

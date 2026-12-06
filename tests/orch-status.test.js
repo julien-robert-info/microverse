@@ -211,6 +211,15 @@ test("T10: quota options reach orch-quota; without any source, its off line", ()
   assert.match(stop.out, /^advice {3}stop/m);
 });
 
+test("the reserve options reach orch-quota, a literal ${user_config.…} among them is dropped", () => {
+  const { dir } = makeRepo(PROFILE);
+  const limits = (...args) => JSON.parse(script("orch-status", ["--json", "--file", quotaFile(0.2, 0.1), ...args], dir).out).quota.limits;
+  assert.equal(limits("--reserve-days", "3").reserveDays, 3);
+  assert.equal(limits("--weekday-reserve", "20").reserve, 20);
+  assert.equal(limits("--reserve", "${user_config.end_reserve}", "--weekday-reserve", "20").reserve, 20);
+  assert.equal(limits("--reserve", "0", "--weekday-reserve", "20").reserve, 0);
+});
+
 test("T11: seven agent runs: count, total, five rows and the earlier ones", () => {
   const acc = makeAccount();
   const dir = acc.project("proj");

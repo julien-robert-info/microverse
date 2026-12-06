@@ -151,6 +151,14 @@ test("the quota file option reaches orch-quota", () => {
   assert.match(r.out.split("## Quota")[1].split("## Context")[0], /Advice: stop/);
 });
 
+test("the reserve options reach orch-quota; orch-quota drops a literal ${user_config.…}", () => {
+  const { dir, since } = series();
+  const limits = (...args) => JSON.parse(script("orch-report", ["--json", "--since", since, "--file", quotaFile(0.2, 0.1), ...args], dir, emptyHome()).out).quota.limits;
+  assert.equal(limits("--reserve-days", "3").reserveDays, 3);
+  assert.equal(limits("--weekday-reserve", "20").reserve, 20);
+  assert.equal(limits("--reserve", "${user_config.end_reserve}", "--weekday-reserve", "20").reserve, 20);
+});
+
 test("T5 quota off: the text and --json say so without counters; the metered output is unchanged", () => {
   const { dir, since } = series();
   const file = quotaFile(0.99, 0.1);

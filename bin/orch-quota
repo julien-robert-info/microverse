@@ -6,11 +6,11 @@
 // counter, the current window is the latest one not yet reset, and its value the
 // highest reading of that window. The status line also keeps a 15-day history
 // of the rising readings (statusline-history/): it gives the usage at the start
-// of the weekday period. The calibration uses one source, never both: the
+// of the reserve period. The calibration uses one source, never both: the
 // extension while it has a reading under 48 hours old, else that history.
 //
-// orch-quota [--target 98] [--reserve 30] [--five-hour 90] [--running 0]
-//             [--agent-cost 15] [--file <path>] [--mode auto|off] [--no-write] [--json]
+// orch-quota [--target 98] [--reserve 30] [--reserve-days 5] [--weekday-reserve N]
+//             [--five-hour 90] [--running 0] [--agent-cost 15] [--file <path>] [--mode auto|off] [--no-write] [--json]
 //
 // --mode (else CLAUDE_PLUGIN_OPTION_QUOTA_MODE, else auto) is the quota_mode
 // setting. off, a `orch-reading --none` marker newer than every reading, or no
@@ -44,10 +44,12 @@
 // API-equivalent dollar, median cost of each agent role) and prints it. It is
 // otherwise recomputed when older than 6 hours.
 //
-// The weekly window is split in two periods: the weekend (window start to
-// Sunday 24:00 local time) may use up to target - reserve %, the weekdays
-// share the rest up to the target. The window is assumed to start at the end
-// of a week.
+// The weekly window is split in two periods whatever the reset day: the last
+// --reserve-days calendar days before the reset (the reset day included, from
+// 00:00 local time) share the reserve up to the target, the days before them
+// may use up to target - reserve %. --reserve is the reserve in points; while
+// it is unset --weekday-reserve (its old name) is read, else 30. A reserve or
+// a number of days of 0 gives one even pace over the whole window.
 "use strict";
 
 const { existsSync, readFileSync } = require("node:fs");
@@ -63,9 +65,13 @@ const json = Boolean(opts.json);
 const write = !opts["no-write"];
 // An empty value is unset: Number("") is 0, which would stop every launch.
 const num = (v, d) => (v === undefined || v === true || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
-const target = num(opts.target, 98);
-const reserve = num(opts.reserve, 30);
-const fiveLimit = num(opts["five-hour"], 90);
+const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
+  target: opts.target,
+  reserve: opts.reserve,
+  weekdayReserve: opts["weekday-reserve"],
+  reserveDays: opts["reserve-days"],
+  fiveHour: opts["five-hour"],
+});
 
 // An unset plugin option can reach us as an empty string or as the literal
 // `${user_config.quota_file}`: both mean "use the default location".
@@ -232,7 +238,7 @@ else {
     : `Agent cost: ${agentCost} points of 5h (default)`;
 }
 
-const { used5, used7, period, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve });
+const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
 
@@ -259,8 +265,9 @@ if (json) {
     mode: "metered",
     project: lib.mainRoot(process.cwd()) ?? process.cwd(),
     counters: { five: counter(f, used5), week: counter(w, used7) },
-    limits: { target, reserve, fiveHour: fiveLimit },
+    limits: { target, reserve, reserveDays, fiveHour: fiveLimit },
     period: { name: period.name, start: period.start, end: period.end, target: period.target },
+    periods: periods.map((p) => ({ name: p.name, start: p.start, end: p.end, target: p.target })),
     pace: { expected: Math.round(expected), actual: used7, delta: Math.round(delta), left },
     running: { total: running, others: runningOthers },
     agentCost: { points: agentCost, runs: learnedRuns },

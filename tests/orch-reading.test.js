@@ -171,7 +171,7 @@ test("quota-guard asks for confirmation for a morty at 5h 95 % from a desktop re
   assert.equal(w.code, 0, w.out);
   const payload = { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "microverse:morty", model: "sonnet", description: "x", prompt: "y" }, cwd: project };
   const env = { ...process.env, ...acc.env, APPDATA: acc.home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_OPTION_QUOTA_FILE: join(acc.home, "missing.json") };
-  for (const k of ["WEEK_TARGET", "WEEKDAY_RESERVE", "FIVE_HOUR_LIMIT"]) delete env[`CLAUDE_PLUGIN_OPTION_${k}`];
+  for (const k of ["WEEK_TARGET", "END_RESERVE", "END_RESERVE_DAYS", "WEEKDAY_RESERVE", "FIVE_HOUR_LIMIT"]) delete env[`CLAUDE_PLUGIN_OPTION_${k}`];
   const r = spawnSync(process.execPath, [join(ROOT, "scripts", "quota-guard.js")], { input: JSON.stringify(payload), encoding: "utf8", env });
   assert.equal(r.status, 0);
   const out = JSON.parse(r.stdout).hookSpecificOutput;
