@@ -37,7 +37,7 @@ import {
   sentKey,
   submittedIn,
 } from './questions'
-import { hasProfile, readHeavy, readLight, samePath } from './sensors'
+import { autoOpenOf, hasProfile, readHeavy, readLight, samePath } from './sensors'
 
 // The engine lists what a module reads and writes from the atoms declared in
 // this file, with literal references. The shape tag changes with the shape of
@@ -81,6 +81,8 @@ const HEAVY_EVERY_MS = 120_000
 // The helpers below sit at the top of the file because the engine follows `$`
 // only through functions declared there.
 type Run = {
+  // `/board` is registered: set only after a `register` that succeeded.
+  isCommandRegistered: boolean
   cancel: (() => void) | undefined
   isHeavyRunning: boolean
   isLightRunning: boolean
@@ -444,21 +446,25 @@ const agentActions = (
     }),
 })
 
-// The gate of rule A4: with no profile nothing is started, and a profile that
-// disappears stops the timer.
+// `/board` exists in every project, once per load; the gate of rule A4 follows:
+// with no profile nothing else is started, and a profile that disappears stops
+// the timer.
 const ensure = async ($: EngineInterface, run: Run): Promise<string | undefined> => {
   const root = await $.session.root()
+  if (!run.isCommandRegistered) {
+    await $.command.register({
+      name: 'board',
+      description: 'Open the orchestration board',
+      immediate: true,
+    })
+    run.isCommandRegistered = true
+  }
   if (!(await hasProfile($, root))) {
     stop(run)
 
     return undefined
   }
   if (run.cancel === undefined) {
-    await $.command.register({
-      name: 'board',
-      description: 'Open the orchestration board',
-      immediate: true,
-    })
     run.cancel = $.clock.every(LIGHT_MS, () => {
       void guarded($, 'refresh', async () => {
         const current = await ensure($, run)
@@ -474,6 +480,7 @@ const ensure = async ($: EngineInterface, run: Run): Promise<string | undefined>
 
 export const register: Register = (on, options) => {
   const run: Run = {
+    isCommandRegistered: false,
     cancel: undefined,
     isHeavyRunning: false,
     isLightRunning: false,
@@ -512,9 +519,14 @@ export const register: Register = (on, options) => {
           })
         })
       }
-      // On a terminal an unasked pane opens inline in the transcript: only
-      // /board opens it there, and the light sensors read only for an open pane.
-      if ((await $.session.surfaces()).includes('desktop')) {
+      // On a terminal an unasked pane opens inline in the transcript: by
+      // default only /board opens it there (`board_autoopen` changes that), and
+      // the light sensors read only for an open pane.
+      const autoOpen = autoOpenOf(options)
+      if (
+        autoOpen === 'always' ||
+        (autoOpen === 'desktop' && (await $.session.surfaces()).includes('desktop'))
+      ) {
         await refreshLight($, run, root)
         await $.ui.open({ id: PANE, title: 'Board' })
       }
@@ -535,7 +547,7 @@ export const register: Register = (on, options) => {
       opened = true
     })
 
-    return { text: opened ? 'Board opened.' : 'No orchestration profile in this project.' }
+    return { text: opened ? 'Board opened.' : 'No orchestration profile in this project. Run /microverse:init to set it up.' }
   })
 
   // Opening the pane, by /board, at start or by the person, reads the heavy

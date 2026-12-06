@@ -67,6 +67,13 @@
       "description": "auto: pace agents on the 5-hour and weekly counters when a source exists; off: no pacing (API key, Bedrock, Vertex, gateway).",
       "default": "auto"
     },
+    "board_autoopen": {
+      "type": "string",
+      "title": "Board opens at start",
+      "description": "desktop: the pane opens by itself at the start of a session on the desktop app only; always: on every surface (in a terminal it opens inline in the transcript); off: never, /board still opens it.",
+      "default": "desktop",
+      "options": ["desktop", "always", "off"]
+    },
     "quota_file": {
       "type": "file",
       "title": "Quota counters file",

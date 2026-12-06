@@ -61,6 +61,15 @@ export const optionArgs = (options: PluginOptions): string[] =>
     return text === '' || /^\$\{.*\}$/.test(text) ? [] : [flag, text]
   })
 
+// Where the pane opens by itself at the start of a session: `desktop` (the
+// default, and what any unreadable value means), `always` or `off`.
+export const autoOpenOf = (options: PluginOptions): 'desktop' | 'always' | 'off' => {
+  const value = options.board_autoopen
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
+
+  return text === 'always' || text === 'off' ? text : 'desktop'
+}
+
 // What orch-quota needs to stop counting this session's finished agents: the
 // session's id and how many agents of the registry still run. `meeseeks` are
 // left out, as countRunning does. Read at the moment of the heavy read: the

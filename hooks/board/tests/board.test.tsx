@@ -1,7 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-type Kit = Parameters<TestBody>
+import { autoOpenOf } from '../sensors'
+
+type Kit =Parameters<TestBody>
 
 const PANE = {
   plugin: 'microverse',
@@ -115,7 +117,8 @@ type World = {
 const world = (
   on: Kit[1],
   options: {
-    profile?: boolean
+    // A `{ value }` object lets a test make the profile appear or vanish.
+    profile?: boolean | { value: boolean }
     surfaces?: readonly string[]
     heavy?: (argv: readonly string[]) => unknown
     clock?: boolean
@@ -149,7 +152,8 @@ const world = (
   on('session.root', () => ({ value: root }))
   on('session.surfaces', () => ({ value: surfaces }))
   on('fs.exists', (_, e) => ({
-    value: profile || !e.path.endsWith('profile.json'),
+    value:
+      (typeof profile === 'boolean' ? profile : profile.value) || !e.path.endsWith('profile.json'),
   }))
   on('fs.read', () => ({ value: state }))
   on('command.register', () => {
@@ -303,19 +307,128 @@ for (const surface of SURFACES) {
   // session reads it at the first main turn.
   const base = surface === 'desktop' ? 1 : 0
 
-  test(`with no profile nothing runs and nothing is registered (${surface})`, async ($, on) => {
+  test(`with no profile only /board is registered (${surface})`, async ($, on) => {
     const { seen } = world(on, { profile: false, clock: false, surfaces: [surface] })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
     await $.turn.complete(done())
     await new Promise(resolve => setTimeout(resolve, 20))
 
+    expect(seen.commands).toBe(1)
     expect(seen.gitRuns).toBe(0)
     expect(seen.heavy).toHaveLength(0)
     expect(seen.every).toBe(0)
-    expect(seen.commands).toBe(0)
     expect(seen.opens).toBe(0)
   })
+
+  test(`/board with no profile says what to do and opens nothing (${surface})`, async ($, on) => {
+    const { seen } = world(on, { profile: false, clock: false, surfaces: [surface] })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    const answer = await $.command.run({ command: 'board' })
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(JSON.stringify(answer)).toContain('No orchestration profile')
+    expect(JSON.stringify(answer)).toContain('/microverse:init')
+    expect(seen.opens).toBe(0)
+    expect(seen.commands).toBe(1)
+  })
+
+  test(`a profile that appears later starts the timer, not a second command (${surface})`, async ($, on) => {
+    const profile = { value: false }
+    const { seen } = world(on, { profile, clock: false, surfaces: [surface] })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    await $.turn.complete(done())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(seen.every).toBe(0)
+    expect(seen.commands).toBe(1)
+
+    profile.value = true
+    await $.turn.complete(done())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(seen.commands).toBe(1)
+    expect(seen.every).toBeGreaterThanOrEqual(1)
+
+    await $.turn.complete(done())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(seen.commands).toBe(1)
+  })
+
+  test(`the command is registered once whatever the clock does (${surface})`, async ($, on) => {
+    const { seen, clock } = world(on, { surfaces: [surface] })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    await clock?.settle()
+    await clock?.advance(30_000)
+    await clock?.advance(30_000)
+    await clock?.settle()
+
+    expect(seen.commands).toBe(1)
+  })
+
+  test(`board_autoopen always opens the pane and reads the light sensors (${surface})`, { options: { board_autoopen: 'always' } }, async ($, on) => {
+    const { seen } = world(on, { surfaces: [surface], clock: false })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(seen.opens).toBe(1)
+    expect(seen.gitRuns).toBe(1)
+  })
+
+  test(`board_autoopen off opens nothing but /board stays (${surface})`, { options: { board_autoopen: 'off' } }, async ($, on) => {
+    const { seen } = world(on, { surfaces: [surface], clock: false })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(seen.opens).toBe(0)
+    expect(seen.gitRuns).toBe(0)
+    expect(seen.commands).toBe(1)
+  })
+
+  test(`board_autoopen always opens nothing with no profile (${surface})`, { options: { board_autoopen: 'always' } }, async ($, on) => {
+    const { seen } = world(on, { profile: false, surfaces: [surface], clock: false })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(seen.opens).toBe(0)
+  })
+
+  test(`/board opens the pane even with board_autoopen off (${surface})`, { options: { board_autoopen: 'off' } }, async ($, on) => {
+    const { seen } = world(on, { surfaces: [surface], clock: false })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    const answer = await $.command.run({ command: 'board' })
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(JSON.stringify(answer)).toContain('Board opened.')
+    expect(seen.opens).toBe(1)
+  })
+
+  test(`board_autoopen default and desktop open only on Desktop (${surface})`, async ($, on) => {
+    const { seen } = world(on, { surfaces: [surface], clock: false })
+
+    await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(seen.opens).toBe(surface === 'desktop' ? 1 : 0)
+  })
+
+  test(
+    `board_autoopen desktop opens only on Desktop (${surface})`,
+    { options: { board_autoopen: 'desktop' } },
+    async ($, on) => {
+      const { seen } = world(on, { surfaces: [surface], clock: false })
+
+      await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+      await new Promise(resolve => setTimeout(resolve, 20))
+
+      expect(seen.opens).toBe(surface === 'desktop' ? 1 : 0)
+    },
+  )
 
   test(`a subagent turn does not launch orch-status (${surface})`, async ($, on) => {
     const { seen, clock } = world(on, { surfaces: [surface] })
@@ -514,6 +627,34 @@ test('the pane opens by itself with desktop in the surfaces', async ($, on) => {
 
   expect(desktop.seen.opens).toBe(1)
 })
+
+// The host already drops a value outside the selector's list; the reader
+// still copes with whatever reaches it.
+test('board_autoopen is read in lower case, trimmed, and defaults to desktop', () => {
+  expect(autoOpenOf({ board_autoopen: 'Always ' })).toBe('always')
+  expect(autoOpenOf({ board_autoopen: ' OFF' })).toBe('off')
+  for (const value of ['', 'maybe', '${user_config.board_autoopen}', 3, ['always']]) {
+    expect(autoOpenOf({ board_autoopen: value })).toBe('desktop')
+  }
+  expect(autoOpenOf({})).toBe('desktop')
+})
+
+for (const value of ['', 'maybe', '${user_config.board_autoopen}', 3] as const) {
+  for (const surface of SURFACES) {
+    test(
+      `board_autoopen ${JSON.stringify(value)} reads desktop (${surface})`,
+      { options: { board_autoopen: value } },
+      async ($, on) => {
+        const { seen } = world(on, { surfaces: [surface], clock: false })
+
+        await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+        await new Promise(resolve => setTimeout(resolve, 20))
+
+        expect(seen.opens).toBe(surface === 'desktop' ? 1 : 0)
+      },
+    )
+  }
+}
 
 for (const surface of SURFACES) {
   test(
