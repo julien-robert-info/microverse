@@ -141,6 +141,8 @@ Agent(subagent_type: "microverse:meeseeks", model: "sonnet",
   `origin/HEAD`, not the local `HEAD`: the `morty` fast-forwards to `main`
   first; a brief based on another branch names it. On Windows a lowercase drive
   letter (`d:`) makes the worktree creation fail: `cd "D:/…"`.
+- Work in another repository: a session, see
+  `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/sessions.md`.
 - A `meeseeks` takes one question; several questions, several `meeseeks`. It does not
   count toward parallelism.
 

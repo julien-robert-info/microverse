@@ -40,6 +40,19 @@ Example row, added under the header (never part of the skeleton):
 | M1 | `feat/example` | merged `abc1234` |
 ```
 
+A mission run by a session of the app in another repository has no branch here:
+the branch cell is `—` and the state reads
+`session <name> (local_…) in <folder>: <step>`; on return, the hash of the other
+repository followed by "(other repository)". See `sessions.md`.
+
+```text
+| E12 | — | session cache-work (local_0a1b2c) in D:\work\other-repo: review under way |
+| E12 | — | merged `abc1234` (other repository) |
+```
+
+The Board shows such a row under design and never as merged (its hash is not in
+this repository).
+
 ## Questions
 
 - Exactly one `## Questions` heading. It must be the first heading of the file
