@@ -123,8 +123,10 @@ export type QuotaCounter = {
 export type QuotaMetered = {
   mode: 'metered'
   counters: { five: QuotaCounter; week: QuotaCounter }
-  limits: { target: number; reserve: number; fiveHour: number }
+  limits: { target: number; reserve: number; reserveDays?: number; fiveHour: number }
   period: { name: string; start: number; end: number; target: number } | null
+  // Every period of the window, ordered and contiguous, as `orch-quota` cut them.
+  periods?: { name: string; start: number; end: number; target: number }[]
   pace: { expected: number; actual: number; delta: number; left: number } | null
   running: { total: number; others: number }
   agentCost: { points: number; runs: number | null }

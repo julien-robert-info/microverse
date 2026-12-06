@@ -203,40 +203,45 @@ type Point = { at: number; value: number }
 export type Pace = {
   windowStart: number
   resetsAt: number
-  // Straight pieces of the expected line: the weekend, then the weekdays. The
-  // two meet at Monday 0:00 only when the weekdays start where the weekend ended.
+  // Straight pieces of the expected line, one per period. A piece starts at the
+  // usage when its period began, or, before it began, at the target of the
+  // period before.
   segments: Point[][]
   // The expected usage at `now`, in points.
   expected: number
 }
 
+export type QuotaPeriod = { name: string; start: number; end: number; target: number }
+
 // The expected pace of `orch-quota` (`quotaState`), as a pure function of the
-// readings of the window. The window starts 7 days before `resetsAt`; its
-// weekend (start to Monday 0:00 local time) goes up to `target - reserve`, the
-// weekdays from the usage at Monday 0:00 up to `target` at the reset. A window
-// that has no weekend is one piece from 0 to `target`. Null without a reading.
+// readings of the window and of the periods `orch-quota` cut it into (ordered,
+// contiguous): each goes from the usage at its start up to its target at its
+// end. Null without a reading or without well-formed periods.
 export const paceOf = (input: {
   history: Reading[]
-  resetsAt: number
-  target: number
-  reserve: number
+  periods: QuotaPeriod[]
   now: number
 }): Pace | null => {
-  const { resetsAt, target, reserve, now } = input
+  const { periods, now } = input
   const history = input.history
     .filter(one => Number.isFinite(one.at) && Number.isFinite(one.used))
     .sort((one, other) => one.at - other.at)
-  if (history.length === 0 || ![resetsAt, target, reserve, now].every(Number.isFinite)) {
+  if (
+    history.length === 0 ||
+    !Number.isFinite(now) ||
+    !Array.isArray(periods) ||
+    periods.length === 0 ||
+    !periods.every(
+      one =>
+        one !== null &&
+        typeof one === 'object' &&
+        [one.start, one.end, one.target].every(Number.isFinite),
+    )
+  ) {
     return null
   }
-  const windowStart = resetsAt - 7 * DAY
-  const monday = new Date(windowStart)
-  monday.setHours(0, 0, 0, 0)
-  do {
-    monday.setDate(monday.getDate() + 1)
-  } while (monday.getDay() !== 1)
-  const weekendEnd = monday.getTime()
-  const hasWeekend = weekendEnd - windowStart <= 3 * DAY
+  const windowStart = periods[0].start
+  const resetsAt = periods.at(-1)!.end
 
   // The usage when a period began: the last reading before it, else 0 at the
   // window start, else the first reading inside the period, else the latest one.
@@ -254,24 +259,18 @@ export const paceOf = (input: {
     return from.value + (to.value - from.value) * elapsed
   }
 
-  if (!hasWeekend) {
-    const from = { at: windowStart, value: startOf(windowStart) }
-    const to = { at: resetsAt, value: target }
+  const segments = periods.map((period, index): Point[] => [
+    {
+      at: period.start,
+      value: index > 0 && now < period.start ? periods[index - 1].target : startOf(period.start),
+    },
+    { at: period.end, value: period.target },
+  ])
+  // The period that holds `now`: the first that has not ended, else the last.
+  const found = periods.findIndex(period => period.end > now)
+  const [from, to] = segments[found === -1 ? segments.length - 1 : found]
 
-    return { windowStart, resetsAt, segments: [[from, to]], expected: value(from, to, now) }
-  }
-  const weekend = [
-    { at: windowStart, value: startOf(windowStart) },
-    { at: weekendEnd, value: target - reserve },
-  ]
-  const isWeekend = now < weekendEnd
-  const weekdays = [
-    { at: weekendEnd, value: isWeekend ? target - reserve : startOf(weekendEnd) },
-    { at: resetsAt, value: target },
-  ]
-  const [from, to] = isWeekend ? weekend : weekdays
-
-  return { windowStart, resetsAt, segments: [weekend, weekdays], expected: value(from, to, now) }
+  return { windowStart, resetsAt, segments, expected: value(from, to, now) }
 }
 
 // At most `limit` readings, the first and the last always kept.
@@ -451,9 +450,7 @@ export const renderUsage = (context: BoardContext) => {
       ? null
       : paceOf({
           history,
-          resetsAt: week.resetsAt,
-          target: quota.limits.target,
-          reserve: quota.limits.reserve,
+          periods: quota.periods ?? [],
           now,
         })
   const curve = (() => {

@@ -23,10 +23,12 @@ const HEAVY_TIMEOUT_MS = 60_000
 // index lock a running agent may need.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0' }
 
-// Option name -> flag, as scripts/status-command.js passes them.
+// Option name -> flag, as scripts/status-command.js passes them (after B3).
 const FLAGS: [string, string][] = [
   ['week_target', '--target'],
-  ['weekday_reserve', '--reserve'],
+  ['end_reserve', '--reserve'],
+  ['end_reserve_days', '--reserve-days'],
+  ['weekday_reserve', '--weekday-reserve'],
   ['five_hour_limit', '--five-hour'],
   ['quota_file', '--file'],
   ['quota_mode', '--mode'],
