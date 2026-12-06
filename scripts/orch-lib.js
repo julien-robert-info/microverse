@@ -411,6 +411,58 @@ function countRunning(files, { now = Date.now(), currentSlug = null, live = null
 
 const CAL = { days: 14, fresh: 6 * HOUR, minCost: 1, minIntervals: 5, recent: 48 * HOUR, recentMin: 3, factor: 2, quantile: 0.25 };
 const ROLES = ["rick", "morty", "council"];
+// Launch model and effort of each role: the hooks cannot read the agents'
+// frontmatter. A test keeps this table equal to `agents/*.md`.
+const ROLE_DEFAULTS = {
+  rick: { model: "opus", effort: "high" },
+  morty: { model: "sonnet", effort: "medium" },
+  council: { model: "opus", effort: "high" },
+  meeseeks: { model: "haiku", effort: "low" },
+};
+
+const MODEL_FAMILY = /(opus|sonnet|haiku|fable)/;
+
+// The cost cell of an agent: { role, model, effort }. The role is what follows
+// the last ":" of its type; the model is a family (`sonnet`, from the last
+// assistant line of the tail, else the launch alias of the meta file, else
+// `other`); the effort is the one the transcript's lines carry (one per
+// agent), else the role's default. Only the tail of the file is read.
+function agentCell(file, info) {
+  const role = String(info?.type ?? "").split(":").at(-1);
+  let tail = "";
+  try {
+    tail = readTail(file, TAIL_BYTES);
+  } catch {
+    // unreadable: the defaults below apply
+  }
+  let model = null;
+  let effort = null;
+  const lines = tail.split("\n");
+  for (let i = lines.length - 1; i >= 0 && !(model && effort); i--) {
+    if (!lines[i].includes('"assistant"')) continue;
+    let o;
+    try {
+      o = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    if (o.type !== "assistant" || o.message?.model === "<synthetic>") continue;
+    if (!model) model = /^claude-(opus|sonnet|haiku|fable)/.exec(o.message?.model ?? "")?.[1] ?? null;
+    if (!effort && typeof o.effort === "string" && o.effort) effort = o.effort;
+  }
+  // A last line longer than the tail never parses; its effort is often still
+  // in the part read.
+  effort ??= [...tail.matchAll(/"effort":\s*"([a-z]+)"/g)].at(-1)?.[1] ?? null;
+  if (!model) {
+    try {
+      const alias = JSON.parse(readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8")).model;
+      model = MODEL_FAMILY.exec(String(alias ?? ""))?.[1] ?? null;
+    } catch {
+      // no meta file
+    }
+  }
+  return { role, model: model ?? "other", effort: effort ?? ROLE_DEFAULTS[role]?.effort ?? null };
+}
 
 function quantile(sorted, p) {
   const pos = p * (sorted.length - 1);
@@ -536,11 +588,22 @@ function computeCalibration({ files, observations, now = Date.now(), previous = 
     if (r.ts < run.first) run.first = r.ts;
     runs.set(r.agent.file, run);
   }
+  // The same runs feed `roles` and `cells`; a cell is `role/model/effort` and
+  // `role/model` holds its efforts together (the fallback of a rare effort).
+  const byCell = new Map();
   for (const role of ROLES) {
-    const costs = [...runs.values()]
-      .filter((r) => new RegExp(`(^|:)${role}$`).test(r.type) && r.priced && Date.parse(r.first) >= cutoff && mtimes.get(r.file) < now - RUNNING_WINDOW)
-      .map((r) => r.cost);
+    const kept = [...runs.values()].filter((r) => new RegExp(`(^|:)${role}$`).test(r.type) && r.priced && Date.parse(r.first) >= cutoff && mtimes.get(r.file) < now - RUNNING_WINDOW);
+    const costs = kept.map((r) => r.cost);
     cal.roles[role] = { n: costs.length, median: costs.length >= CAL.minIntervals ? quantile(sortedNumbers(costs), 0.5) : null };
+    for (const r of kept) {
+      const c = agentCell(r.file, { type: r.type });
+      for (const key of [`${role}/${c.model}/${c.effort}`, `${role}/${c.model}`]) byCell.set(key, [...(byCell.get(key) ?? []), r.cost]);
+    }
+  }
+  cal.cells = {};
+  for (const key of [...byCell.keys()].sort()) {
+    const costs = byCell.get(key);
+    cal.cells[key] = { n: costs.length, median: costs.length >= CAL.minIntervals ? quantile(sortedNumbers(costs), 0.5) : null };
   }
   return cal;
 }
@@ -557,6 +620,25 @@ function learnedAgentCost(cal) {
   if (![rick, morty, council].every((r) => r?.median != null)) return null;
   const dollars = Math.max(rick.median, morty.median + council.median);
   return { points: Math.max(1, Math.round(cal.ratio5 * dollars)), runs: rick.n + morty.n + council.n };
+}
+
+// Points of the 5h counter one agent of this cell may use, not rounded: the
+// first level with enough runs among the cell, its model with every effort,
+// and its role with every model; `FIVE_HOUR_COST` without one or without
+// `ratio5`. `cell` names the level taken. A calibration without `cells` (an
+// older file) starts at the role.
+function agentCostOf(cal, { role, model, effort }) {
+  const levels = [
+    ["cell", `${role}/${model}/${effort}`, cal?.cells?.[`${role}/${model}/${effort}`]],
+    ["model", `${role}/${model}`, cal?.cells?.[`${role}/${model}`]],
+    ["role", role, cal?.roles?.[role]],
+  ];
+  if (cal?.ratio5) {
+    for (const [source, cell, l] of levels) {
+      if (l?.median != null && l.n >= CAL.minIntervals) return { points: cal.ratio5 * l.median, source, cell, runs: l.n };
+    }
+  }
+  return { points: FIVE_HOUR_COST, source: "default", cell: null, runs: null };
 }
 
 const calibrationFile = () => join(process.env.CLAUDE_PLUGIN_DATA || join(homedir(), ".claude", "microverse"), "calibration.json");
@@ -1065,5 +1147,5 @@ module.exports = {
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
-  countRunning, computeCalibration, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

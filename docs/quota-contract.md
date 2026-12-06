@@ -323,6 +323,10 @@ of old readings and history, and the saving of the calibration.
     "rick": { "n": 0, "median": null },
     "morty": { "n": 6, "median": 1.8 },
     "council": { "n": 0, "median": null }
+  },
+  "cells": {
+    "morty/sonnet/medium": { "n": 6, "median": 1.8 },
+    "morty/sonnet": { "n": 6, "median": 1.8 }
   }
 }
 ```
@@ -338,10 +342,11 @@ of old readings and history, and the saving of the calibration.
 | `roles.<role>` | `{n, median}` for `rick`, `morty`, `council` | all three keys always present | same |
 | `roles.*.n` | integer, finished runs priced | | |
 | `roles.*.median` | number, API-equivalent dollars of one run | `null`: fewer than 5 runs | |
+| `cells.<key>` | `{n, median}` over the same runs as `roles`, keyed `role/model/effort` (`morty/sonnet/medium`) and `role/model` (all efforts); `model` is the family (`opus`, `sonnet`, `haiku`, `fable`, else `other`), the effort the one the transcript carries, else the role's default. Keys exist only for runs seen | absent in a file written before cells; `median` `null`: fewer than 5 runs | same |
 
 The agent cost learned from it is `max(1, round(ratio5 * max(rick, morty +
 council)))` points, only when `ratio5` and all three medians exist; otherwise
-the default of 15 applies. With `--calibrate`, the `calibration` key of the
+the default of 15 applies. The cost of one agent of a cell (`agentCostOf`, not yet used by the verdict) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
 JSON reading (1.1) holds this object, or `null`.
 
 ## 5. Verdict

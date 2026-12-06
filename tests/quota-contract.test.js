@@ -272,7 +272,7 @@ test("T7 --calibrate writes calibration.json with the documented keys and adds c
   assert.equal(r.code, 0, r.out);
   const out = JSON.parse(r.out.trim().split("\n").at(-1));
   const stored = JSON.parse(readFileSync(join(acc.data, "calibration.json"), "utf8"));
-  assert.deepEqual(keys(stored), ["at", "change", "n5", "n7", "ratio5", "ratio7", "roles", "since", "source"]);
+  assert.deepEqual(keys(stored), ["at", "cells", "change", "n5", "n7", "ratio5", "ratio7", "roles", "since", "source"]);
   assert.equal(stored.source, "extension");
   assert.ok(stored.at > 1e12);
   assert.equal(typeof stored.ratio5, "number", "six intervals give a ratio");
@@ -293,7 +293,7 @@ test("T7 --calibrate with --no-write adds calibration to the JSON and stores not
   const { acc, cwd, file } = calibratable();
   const r = script("orch-quota", ["--json", "--calibrate", "--no-write", "--file", file], cwd, acc.env);
   const out = JSON.parse(r.out.trim().split("\n").at(-1));
-  assert.deepEqual(keys(out.calibration), ["at", "change", "n5", "n7", "ratio5", "ratio7", "roles", "since", "source"]);
+  assert.deepEqual(keys(out.calibration), ["at", "cells", "change", "n5", "n7", "ratio5", "ratio7", "roles", "since", "source"]);
   assert.deepEqual(readdirOrEmpty(acc.data), []);
 });
 
