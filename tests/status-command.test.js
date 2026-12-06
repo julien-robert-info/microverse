@@ -37,6 +37,8 @@ const baseEnv = (extra = {}) => ({
   CLAUDE_PROJECT_DIR: "",
   CLAUDE_PLUGIN_DATA: "",
   CLAUDE_PLUGIN_OPTION_WEEK_TARGET: "",
+  CLAUDE_PLUGIN_OPTION_END_RESERVE: "",
+  CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS: "",
   CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: "",
   CLAUDE_PLUGIN_OPTION_FIVE_HOUR_LIMIT: "",
   CLAUDE_PLUGIN_OPTION_QUOTA_FILE: "",
@@ -88,6 +90,31 @@ test("T17: CLAUDE_PLUGIN_DATA does not reach orch-status", () => {
   const r = JSON.parse(hook(payload(dir, { command_args: "--verbose" }), { CLAUDE_PLUGIN_DATA: data, CLAUDE_PLUGIN_OPTION_QUOTA_FILE: file }).stdout);
   assert.match(r.reason, /Agent cost: 15 points of 5h \(default\)/);
   assert.equal(readFileSync(join(data, "calibration.json"), "utf8").includes('"ratio5":10'), true, "calibration untouched");
+});
+
+test("E37 T3: the three reserve options reach orch-status as --reserve, --reserve-days and --weekday-reserve", () => {
+  const { dir } = makeRepo({});
+  const file = quotaFile(0.4, 0.1);
+  // The window resets in two days: with 1 reserve day the reset day is still ahead, so the
+  // period is "first days" and its target is 98 minus the reserve read.
+  const period = (env) => {
+    const reason = JSON.parse(hook(payload(dir, { command_args: "--verbose" }), { CLAUDE_PLUGIN_OPTION_QUOTA_FILE: file, ...env }).stdout).reason;
+    return reason.match(/Period: (.*?) until .*target (\d+) %/).slice(1);
+  };
+  const D1 = { CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS: "1" };
+  assert.deepEqual(period({}), ["last days", "98"]);
+  assert.deepEqual(period(D1), ["first days", "68"]);
+  assert.deepEqual(period({ ...D1, CLAUDE_PLUGIN_OPTION_END_RESERVE: "25" }), ["first days", "73"]);
+  assert.deepEqual(period({ CLAUDE_PLUGIN_OPTION_END_RESERVE: "0" }), ["whole window", "98"]);
+  assert.deepEqual(period({ ...D1, CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: "20" }), ["first days", "78"]);
+  // end_reserve wins over the old name, but 0 is a value, not an empty option.
+  assert.deepEqual(period({ ...D1, CLAUDE_PLUGIN_OPTION_END_RESERVE: "25", CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: "20" }), ["first days", "73"]);
+  assert.deepEqual(period({ ...D1, CLAUDE_PLUGIN_OPTION_END_RESERVE: "0", CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: "20" }), ["whole window", "98"]);
+  // An empty or unexpanded option passes nothing: the old name is read, else the defaults.
+  const W20 = { CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: "20" };
+  assert.deepEqual(period({ ...D1, ...W20, CLAUDE_PLUGIN_OPTION_END_RESERVE: "" }), ["first days", "78"]);
+  assert.deepEqual(period({ ...D1, ...W20, CLAUDE_PLUGIN_OPTION_END_RESERVE: "${user_config.end_reserve}" }), ["first days", "78"]);
+  assert.deepEqual(period({ ...W20, CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS: "${user_config.end_reserve_days}" }), ["last days", "98"]);
 });
 
 test("T2 quota_mode=off reaches orch-status: the summary says quota off; metered output is unchanged", () => {

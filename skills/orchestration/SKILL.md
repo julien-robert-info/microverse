@@ -89,7 +89,7 @@ any other launch, and a launch with no `model`):
   `orch-reading --five-hour <pct> --five-hour-resets <iso> --week <pct> --week-resets <iso>`
   when it returns counters, or `orch-reading --none` when it returns none
   (`not_applicable`: the plan has no quota windows); elsewhere skip this. Then
-  `orch-quota --mode '${user_config.quota_mode}' --target ${user_config.week_target} --reserve ${user_config.weekday_reserve} --five-hour ${user_config.five_hour_limit} --file '${user_config.quota_file}'`
+  `orch-quota --mode '${user_config.quota_mode}' --target ${user_config.week_target} --reserve '${user_config.end_reserve}' --reserve-days '${user_config.end_reserve_days}' --weekday-reserve '${user_config.weekday_reserve}' --five-hour ${user_config.five_hour_limit} --file '${user_config.quota_file}'`
   (single quotes: an unset option stays literal and double quotes would make
   bash fail on it; write an apostrophe inside a value as `'\''`). Do not pass `--running` or `--agent-cost`: without them it
   counts the agents running on the whole account and uses their learned cost,

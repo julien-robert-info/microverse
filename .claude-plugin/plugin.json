@@ -22,10 +22,25 @@
       "min": 0,
       "max": 100
     },
+    "end_reserve": {
+      "type": "number",
+      "title": "End-of-window reserve (%)",
+      "description": "Points kept for the last end_reserve_days days of the weekly window; before them usage may rise to the target minus this value. 0: one even pace over the whole window. Empty: weekday_reserve, else 30.",
+      "min": 0,
+      "max": 100
+    },
+    "end_reserve_days": {
+      "type": "number",
+      "title": "End-of-window reserve days",
+      "description": "Last days of the weekly window, the reset day included, from 00:00 local time, that share the reserve. 5 with a Friday reset: Monday to Friday. 0: one even pace.",
+      "default": 5,
+      "min": 0,
+      "max": 6
+    },
     "weekday_reserve": {
       "type": "number",
-      "title": "Weekday reserve (%)",
-      "description": "Points kept for weekdays; the weekend may rise to the target minus this value.",
+      "title": "Weekday reserve (%), old name of end_reserve",
+      "description": "Read only while end_reserve is empty; set end_reserve instead.",
       "default": 30,
       "min": 0,
       "max": 100

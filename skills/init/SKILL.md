@@ -111,18 +111,23 @@ Also check:
   - any other command: write nothing; show the printed setting and say that
     their own script can pass its stdin on to that command, or that they can
     replace it by hand;
-- explain the three quota settings, unless
+- explain the four quota settings, unless
   `orch-quota --no-write --mode '${user_config.quota_mode}'`
   says `Quota: off` (nothing is paced then). Say it in the user's language,
   then ask whether they want to change the values; never change them yourself:
   `week_target` (98): the share of the weekly limit the orchestrator aims to
   have used when the week resets; past it no agent is resumed, and no new agent
-  starts within 3 points of it. `weekday_reserve` (30): the share kept for the
-  weekdays when the weekly window resets near the weekend; on the weekend
-  agents may use up to target minus reserve (68 % by default).
-  `five_hour_limit` (90): past it no new agent starts until the 5-hour window
-  resets; 5 points higher none is resumed. Lower the target to keep room for
-  your own use; set the reserve to 0 if you work as much on weekends. Change
+  starts within 3 points of it. `end_reserve` (empty: `weekday_reserve`, else
+  30) and `end_reserve_days` (5): the weekly window ends with a reserve: its
+  last `end_reserve_days` days, the reset day included, from 00:00 local time,
+  share the last `end_reserve` points up to the target; before them agents may
+  use up to target minus reserve (68 % by default). With a Friday reset that is
+  Monday to Friday. `weekday_reserve`, the old name of `end_reserve`, is read
+  while `end_reserve` is empty. `five_hour_limit` (90): past it no new agent
+  starts until the 5-hour window resets; 5 points higher none is resumed. Two
+  common choices: one even pace over the whole window, set `end_reserve` to 0;
+  no limit at all, set `quota_mode` to `off` (no counter is read, no advice, no
+  launch is held). Lower the target to keep room for your own use. Change
   them with /plugin → microverse → configure, or
   `claude plugin configure microverse`. Never run that command yourself;
 - offer to append to the state file `CLAUDE.local.md` a `# Compact instructions`

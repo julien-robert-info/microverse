@@ -276,7 +276,9 @@ function checkAudioPlugin() {
   add("audio-plugin", "warn", "the audio report is on but the microverse-speak plugin is not enabled", "Install and enable the microverse-speak plugin (see its README), or remove the Audio report line");
 }
 
-const QUOTA_SETTINGS = ["week_target", "weekday_reserve", "five_hour_limit"];
+// A group is satisfied by any of its keys: the first is the current name, the
+// others the names it replaced.
+const QUOTA_SETTINGS = [["week_target"], ["end_reserve", "weekday_reserve"], ["five_hour_limit"]];
 
 // The quota settings set in microverse's options of a settings file, or null
 // when the file is absent, unreadable or not JSON.
@@ -292,7 +294,7 @@ function setQuotaSettings(file) {
   if (configs && typeof configs === "object") {
     for (const [key, value] of Object.entries(configs)) {
       const options = key.startsWith("microverse@") ? value?.options : null;
-      if (options && typeof options === "object") for (const k of QUOTA_SETTINGS) if (k in options) set.add(k);
+      if (options && typeof options === "object") for (const k of QUOTA_SETTINGS.flat()) if (k in options) set.add(k);
     }
   }
   return set;
@@ -304,7 +306,7 @@ function checkSettings() {
   if (!seen.length) return;
   // Claude Code merges the files: the settings count as adjusted across all of them.
   const union = new Set(seen.flatMap((x) => [...x.set]));
-  const absent = QUOTA_SETTINGS.filter((k) => !union.has(k));
+  const absent = QUOTA_SETTINGS.filter((group) => !group.some((k) => union.has(k))).map((group) => group[0]);
   if (!absent.length) return add("settings", "ok", "quota settings adjusted");
   add("settings", "warn", `${absent.join(", ")} not set in any settings file, defaults apply`, "Change them with /plugin -> microverse -> configure; setting the values, even identical ones, silences this warning");
 }

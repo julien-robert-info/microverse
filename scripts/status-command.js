@@ -23,7 +23,9 @@ const FLAGS = ["--agents", "--verbose"];
 // can be empty or still hold its `${user_config.KEY}` placeholder.
 const OPTIONS = [
   ["--target", "CLAUDE_PLUGIN_OPTION_WEEK_TARGET"],
-  ["--reserve", "CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE"],
+  ["--reserve", "CLAUDE_PLUGIN_OPTION_END_RESERVE"],
+  ["--reserve-days", "CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS"],
+  ["--weekday-reserve", "CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE"],
   ["--five-hour", "CLAUDE_PLUGIN_OPTION_FIVE_HOUR_LIMIT"],
   ["--file", "CLAUDE_PLUGIN_OPTION_QUOTA_FILE"],
   ["--mode", "CLAUDE_PLUGIN_OPTION_QUOTA_MODE"],
