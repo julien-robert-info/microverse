@@ -87,7 +87,8 @@ test("T3: two targets stay apart and a foreign id cannot be acknowledged", () =>
 test("T4: a torn line and a v:2 line are skipped and counted", () => {
   const home = newHome();
   const id = answer(home, A);
-  appendFileSync(fileOf(home), '{"v":2,"id":"1765015200000-a1b2c3","at":"2026-12-06T10:00:00.000Z","kind":"note"}\n');
+  // Valid in every field but the version.
+  appendFileSync(fileOf(home), `${JSON.stringify({ v: 2, id: "1765015200000-a1b2c3", at: "2026-12-06T10:00:00.000Z", author: "user", via: "cli", kind: "note", target: A, value: "x" })}\n`);
   appendFileSync(fileOf(home), '{"v":1,"id":"1765015200001-a1b2');
   const r = json(inbox(home, "pending", "--target", A, "--json"));
   assert.equal(r.skipped, 2);
