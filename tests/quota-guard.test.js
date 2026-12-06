@@ -11,7 +11,7 @@ const HOOK = join(ROOT, "scripts", "quota-guard.js");
 const HOUR = 3600e3;
 const MIN = 60e3;
 
-const OPTIONS = ["WEEK_TARGET", "WEEKDAY_RESERVE", "FIVE_HOUR_LIMIT", "QUOTA_FILE", "QUOTA_MODE"].map((k) => `CLAUDE_PLUGIN_OPTION_${k}`);
+const OPTIONS = ["WEEK_TARGET", "END_RESERVE", "END_RESERVE_DAYS", "WEEKDAY_RESERVE", "FIVE_HOUR_LIMIT", "QUOTA_FILE", "QUOTA_MODE"].map((k) => `CLAUDE_PLUGIN_OPTION_${k}`);
 
 // Calibration whose learned cost is `points` per agent: 1 dollar costs 1 point
 // of 5h, and the larger of a rick and a morty with its council review is `points`.
@@ -273,4 +273,17 @@ test("T10: with quota off (setting, or a marker newer than the readings) a morty
   assert.equal(guard(fx), null);
   // An unknown value is read as auto: the limit still asks.
   asked(guard(setup({ five: 95, week: 33 }), { env: { CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "banana" } }));
+});
+
+test("empty, unexpanded or unreadable reserve options give the decision of the defaults", () => {
+  const withDefaults = (week) => guard(setup({ five: 20, week }));
+  for (const week of [10, 99]) {
+    const expected = withDefaults(week);
+    for (const v of ["", "${user_config.end_reserve}", "abc"]) {
+      const env = { CLAUDE_PLUGIN_OPTION_END_RESERVE: v, CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS: v, CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: v };
+      assert.deepEqual(guard(setup({ five: 20, week }), { env }), expected, `${week} ${v}`);
+    }
+  }
+  assert.equal(withDefaults(10), null);
+  asked(withDefaults(99));
 });

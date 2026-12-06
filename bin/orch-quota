@@ -64,6 +64,7 @@ const opts = parseArgs(process.argv.slice(2), { flags: ["calibrate", "no-write",
 const json = Boolean(opts.json);
 const write = !opts["no-write"];
 // An empty value is unset: Number("") is 0, which would stop every launch.
+const num = (v, d) => (v === undefined || v === true || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
 const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
   target: opts.target,
   reserve: opts.reserve,

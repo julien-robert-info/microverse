@@ -53,8 +53,12 @@ first, then `mode`.
     "five": { "used": 17, "resetsAt": 1900007200000, "observedAt": 1900000000000, "source": "extension" },
     "week": { "used": 42, "resetsAt": 1900172800000, "observedAt": 1900000000000, "source": "statusline" }
   },
-  "limits": { "target": 98, "reserve": 30, "fiveHour": 90 },
-  "period": { "name": "weekdays", "start": 1899700000000, "end": 1900172800000, "target": 98 },
+  "limits": { "target": 98, "reserve": 30, "reserveDays": 5, "fiveHour": 90 },
+  "period": { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 },
+  "periods": [
+    { "name": "first days", "start": 1899568000000, "end": 1899700000000, "target": 68 },
+    { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 }
+  ],
   "pace": { "expected": 40, "actual": 42, "delta": 2, "left": 56 },
   "running": { "total": 2, "others": 1 },
   "agentCost": { "points": 15, "runs": null },
@@ -78,11 +82,13 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `counters.*.observedAt` | number, ms epoch | never absent | same |
 | `counters.*.source` | `"extension"` or `"statusline"` (the status line readings, `orch-reading` and the history all say `"statusline"`) | never absent | same |
 | `limits.target` | number, % (weekly target, default 98) | never absent | option `--target` |
-| `limits.reserve` | number, points (weekday reserve, default 30) | never absent | option `--reserve` |
+| `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve` |
+| `limits.reserveDays` | integer 0-6, days (default 5) | never absent | option `--reserve-days` |
 | `limits.fiveHour` | number, % (default 90) | never absent | option `--five-hour` |
-| `period.name` | `"weekend"`, `"weekdays"` or `"whole window"` | never absent | `quotaState` |
+| `period.name` | `"first days"`, `"last days"` or `"whole window"`; a label to show, not a value to test | never absent | `quotaState` |
 | `period.start`, `period.end` | number, ms epoch | never absent | `quotaState` |
-| `period.target` | number, % (the target at the end of this period: `target - reserve` on the weekend, `target` otherwise) | never absent | `quotaState` |
+| `period.target` | number, % (the target at the end of this period: `target - reserve` in the first days, `target` otherwise) | never absent | `quotaState` |
+| `periods` | array of `{ name, start, end, target }` (same fields as `period`), ordered and contiguous from the window start to the reset; one or two | never absent | `quotaPeriods` |
 | `pace.expected` | integer, % the pacing line gives now | never absent | `quotaState`, rounded |
 | `pace.actual` | integer, % (the weekly counter) | never absent | `quotaState` |
 | `pace.delta` | integer, points, `actual - expected` (positive: ahead of the line) | never absent | `quotaState`, rounded |
@@ -119,7 +125,7 @@ integer %.
 ```
 
 Exit code 0, and no `error` key: off is a normal answer, not a failure.
-Absent: `counters`, `limits`, `period`, `pace`, `running`, `agentCost`,
+Absent: `counters`, `limits`, `period`, `periods`, `pace`, `running`, `agentCost`,
 `history`. `warnings` is absent when there is none (unlike metered, where it is
 an empty array). `reason` is one of `quota_mode=off`, `no quota windows, from
 get_usage`, `no quota windows, said by the user`, `no counter source`. The text
@@ -283,10 +289,11 @@ or `orch-reading --none [--source get_usage|user]`.
 
 ### 3.4 `orch-quota` options
 
-`--target`, `--reserve`, `--five-hour`, `--running`, `--agent-cost`,
-`--file`, `--mode auto|off`, `--live-session` with `--live-count`,
-`--calibrate`, `--no-write`, `--json`. An empty or non-numeric value is unset
-(never 0). `--no-write` skips the installed status line refresh, the pruning
+`--target`, `--reserve`, `--reserve-days`, `--weekday-reserve`, `--five-hour`,
+`--running`, `--agent-cost`, `--file`, `--mode auto|off`, `--live-session`
+with `--live-count`, `--calibrate`, `--no-write`, `--json`. An empty or
+non-numeric value is unset (never 0; an explicit `0` is a value). The reserve
+is `--reserve` while set, else `--weekday-reserve` (the old name), else 30. `--no-write` skips the installed status line refresh, the pruning
 of old readings and history, and the saving of the calibration.
 
 ## 4. Calibration: `calibration.json`

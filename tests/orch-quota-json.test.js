@@ -45,9 +45,9 @@ test("--json gives every field of the schema, with the source of each counter", 
   }
   assert.ok(Math.abs(out.counters.week.resetsAt - (Date.now() + 48 * HOUR)) < 60e3);
   assert.ok(Math.abs(out.counters.five.resetsAt - (Date.now() + 2 * HOUR)) < 60e3);
-  assert.deepEqual(out.limits, { target: 98, reserve: 30, fiveHour: 90 });
+  assert.deepEqual(out.limits, { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 });
   assert.deepEqual(Object.keys(out.period), ["name", "start", "end", "target"]);
-  assert.ok(["weekend", "weekdays", "whole window"].includes(out.period.name));
+  assert.equal(out.period.name, "last days");
   assert.deepEqual(Object.keys(out.pace), ["expected", "actual", "delta", "left"]);
   assert.equal(out.pace.actual, 42);
   assert.equal(out.pace.left, Math.max(0, out.period.target - 42));
