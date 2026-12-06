@@ -19,10 +19,12 @@ longer series takes more lines rather than losing an item. It opens with the
 2. **Incidents**: agent failures and retries, rejected reviews, anything
    reverted or abandoned, one line each with its consequence. Left out when
    there is none.
-3. **To confirm**: business decisions taken alone, each with the rule, the
-   alternative dropped and why. Technical choices taken alone (tolerances,
-   tests, `agent-check` false positives) are written in the notes and take one
-   line here: how many, where.
+3. **To confirm**: decisions taken alone instead of asking (`questions.md`),
+   one line each: the choice, the alternative dropped, its source (past
+   answer, code, measurement, dominance), the notes section. The user reopens
+   one by naming it; it then becomes a numbered question. Technical choices
+   taken alone (tolerances, tests, `agent-check` false positives) are written
+   in the notes and take one line here: how many, where.
 4. **Requests to the user** (§ 6): what was verified since the previous
    report, then what only they can do, questions in the § 6 form.
 5. **Open points**: defects found and not fixed, surprising measurements. In

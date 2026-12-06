@@ -232,16 +232,18 @@ with `▶`. If it is not in the list, write the trace line
 `audio report is on but the microverse-speak plugin is not installed` once per
 conversation, with no spoken text and no call, and leave the state line as it is. Off: nothing.
 
-Each question is answered without having read the conversation:
-
-- a number (Q1, Q2…), kept in the state file and the notes;
-- the context in one or two lines: what it is about, why it comes up now;
-- the options, and what each changes for the user;
-- the recommendation and its reason;
-- what waits on the answer (a brief, a deployment).
-
-The user can then answer "Q1 as recommended, Q2 b". A `rick`'s questions are
-rewritten in this form, not relayed as it wrote them.
+Ask only what the user alone can settle: taste, the product others get,
+priorities, a risk to accept, an action or a fact only they have. What the
+code, the notes, a past answer or a cheap measurement settles is decided alone
+and listed in the report (§ 4, "To confirm"). Read
+`${CLAUDE_PLUGIN_ROOT}/skills/orchestration/questions.md` before asking: the
+sort, the template (the concept first, a real example, what each option
+changes for the user, a figure when the subject is abstract), how a decision
+taken alone is reported. Each question has a number (Q1, Q2…) kept in the
+state file and the notes, and is answered without having read the
+conversation. A `rick`'s questions are sorted again and rewritten to that
+template, not relayed as it wrote them. The user answers "Q1 as recommended,
+Q2 b".
 
 A question that blocks a launch is asked at once only when nothing else can be
 launched; otherwise it waits, numbered, in the state file and is asked in the
