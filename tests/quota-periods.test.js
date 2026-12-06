@@ -66,6 +66,7 @@ test("T4 clock changes keep the 00:00 local boundary", () => {
     ["America/New_York", "2026-11-06T21:00:00Z", "2026-11-02T05:00:00Z"],
     ["Pacific/Auckland", "2026-04-10T05:00:00Z", "2026-04-05T12:00:00Z"],
     ["UTC", "2026-01-09T17:00:00Z", "2026-01-05T00:00:00Z"],
+    ["America/Santiago", "2026-09-06T20:00:00Z", "2026-09-02T04:00:00Z"],
   ];
   for (const [tz, reset, start] of cases) assert.equal(reserveStart(tz, reset), start, `${tz} ${reset}`);
   const spring = periods(PARIS, "2026-04-03T16:00:00Z");
@@ -113,6 +114,10 @@ test("T6 quotaState paces linearly inside the period that holds now", () => {
   const late = run("2026-01-07T11:00:00Z");
   assert.equal(late.name, "last days");
   assert.ok(Math.abs(late.expected - (40 + (58 * 60) / 117)) < 1e-9, late.expected);
+  // The end of a period is excluded: at the exact reserve start it is `last days`.
+  const edge = run("2026-01-04T23:00:00Z");
+  assert.equal(edge.name, "last days");
+  assert.equal(edge.expected, 40);
 });
 
 test("T7 quotaLimits reads raw option values", () => {
@@ -141,7 +146,14 @@ test("T7 quotaLimits reads raw option values", () => {
 test("T12 quotaPeriods does not depend on now", () => {
   const args = { resetAt: at("2026-01-09T16:00:00Z"), target: 98, reserve: 30, days: 5 };
   const base = lib.quotaPeriods(args);
-  for (const now of [0, args.resetAt - 6 * DAY, args.resetAt - 1, args.resetAt + 10 * DAY]) {
-    assert.deepEqual(lib.quotaPeriods({ ...args, now }), base);
+  const realNow = Date.now;
+  try {
+    // A clock before the window, inside it and after it.
+    for (const t of [0, args.resetAt - 3 * DAY, args.resetAt + 10 * DAY]) {
+      Date.now = () => t;
+      assert.deepEqual(lib.quotaPeriods(args), base);
+    }
+  } finally {
+    Date.now = realNow;
   }
 });

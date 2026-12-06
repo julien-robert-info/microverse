@@ -277,7 +277,7 @@ test("T10: with quota off (setting, or a marker newer than the readings) a morty
 
 test("empty, unexpanded or unreadable reserve options give the decision of the defaults", () => {
   const withDefaults = (week) => guard(setup({ five: 20, week }));
-  for (const week of [10, 99]) {
+  for (const week of [10, 76, 99]) {
     const expected = withDefaults(week);
     for (const v of ["", "${user_config.end_reserve}", "abc"]) {
       const env = { CLAUDE_PLUGIN_OPTION_END_RESERVE: v, CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS: v, CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE: v };
