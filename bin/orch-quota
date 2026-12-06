@@ -10,7 +10,7 @@
 // extension while it has a reading under 48 hours old, else that history.
 //
 // orch-quota [--target 98] [--reserve 30] [--reserve-days 5] [--weekday-reserve N]
-//             [--five-hour 90] [--running 0] [--agent-cost 15] [--file <path>] [--mode auto|off] [--no-write] [--json]
+//             [--five-hour 90] [--running 0] [--agent-cost 15] [--launch morty/sonnet/medium] [--file <path>] [--mode auto|off] [--no-write] [--json]
 //
 // --mode (else CLAUDE_PLUGIN_OPTION_QUOTA_MODE, else auto) is the quota_mode
 // setting. off, a `orch-reading --none` marker newer than every reading, or no
@@ -33,8 +33,15 @@
 // --running is the number of agents working now; with --agent-cost (points of
 // the 5h counter one agent may use) it bounds new launches by the room left
 // under the 5h limit. Without --running, the agents of all projects of the
-// account are counted from their transcripts' modification times. Without
-// --agent-cost, the cost is learned from past runs (see --calibrate).
+// account are counted from their transcripts' modification times, each at the
+// cost of its own role, model and effort. Without --agent-cost, the cost is
+// learned from past runs (see --calibrate).
+//
+// --launch role[/model[/effort]] (morty, rick/sonnet, morty/sonnet/high) names
+// the agent about to be launched, whose cost bounds the launches. Absent or not
+// naming a role (rick, morty, council), it is the dearest of a rick and a morty
+// with its review; never an error. --agent-cost wins over it, and --running
+// alone counts each agent at the cost of the launch.
 //
 // --live-session <id> --live-count <n> (both, else ignored; --running wins):
 // the agents of that session are n, as its registry says, instead of what their
@@ -188,16 +195,15 @@ const live =
   typeof opts["live-session"] === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(opts["live-session"]) && Number.isInteger(liveCount) && liveCount >= 0 && liveCount <= 100
     ? { session: opts["live-session"], count: liveCount }
     : null;
-let runningLine;
 // Other projects' agents are unknown when the count is given.
 let runningOthers = null;
 let running = num(opts.running, null);
-if (running !== null) runningLine = `Running: ${running} agent${running === 1 ? "" : "s"} (given)`;
-else {
-  const r = lib.countRunning(files, { now, currentSlug: lib.projectSlug(process.cwd()), live });
-  running = r.total;
-  runningOthers = r.others;
-  runningLine = `Running: ${r.total} agent${r.total === 1 ? "" : "s"} (${r.others} in other projects)`;
+const given = running !== null;
+let detected = null;
+if (!given) {
+  detected = lib.countRunning(files, { now, currentSlug: lib.projectSlug(process.cwd()), live });
+  running = detected.total;
+  runningOthers = detected.others;
 }
 
 // Calibration source: interleaving two sources one point apart would create
@@ -225,24 +231,50 @@ if (opts.calibrate || lib.calibrationStale(cal, now)) {
 }
 if (calNote) calNotes.push(calNote);
 if (cal?.change) calNotes.push(cal.change);
-let agentCost = num(opts["agent-cost"], null);
+// The launch to come: `--launch role[/model[/effort]]`. A value that names no
+// guarded role (or has too many parts) is ignored: the dearest launch applies.
+const launchArg = typeof opts.launch === "string" ? opts.launch.split("/").map((s) => s.trim()) : [];
+const launch =
+  launchArg.length >= 1 && launchArg.length <= 3 && ["rick", "morty", "council"].includes(launchArg[0].split(":").at(-1))
+    ? { role: launchArg[0], model: launchArg[1] || undefined, effort: launchArg[2] || undefined }
+    : null;
+const launched = lib.launchCost(cal, launch);
+// Agents without a cell of a costed role count as the dearest launch, as in the hook.
+const worst = lib.launchCost(cal, null).points;
+const givenCost = num(opts["agent-cost"], null);
+// --agent-cost sets every agent and the launch to come; --running alone counts
+// each agent at the cost of the launch to come.
+let agentCost;
 let costLine;
-let learnedRuns = null;
-if (agentCost !== null) costLine = `Agent cost: ${agentCost} points of 5h (given)`;
-else {
-  const learned = lib.learnedAgentCost(cal);
-  agentCost = learned?.points ?? lib.FIVE_HOUR_COST;
-  learnedRuns = learned?.runs ?? null;
-  costLine = learned
-    ? `Agent cost: ~${agentCost} points of 5h (learned from ${learned.runs} runs)`
-    : `Agent cost: ${agentCost} points of 5h (default)`;
+let costSource;
+let costCell = null;
+let costRuns = null;
+let runningPoints;
+if (givenCost !== null) {
+  agentCost = givenCost;
+  costSource = "given";
+  costLine = `Agent cost: ${agentCost} points of 5h (given)`;
+  runningPoints = running * givenCost;
+} else {
+  agentCost = launched.points;
+  costSource = launched.source;
+  costCell = launched.cell;
+  costRuns = launched.runs;
+  costLine =
+    launched.source === "default"
+      ? `Agent cost: ${Math.round(agentCost)} points of 5h (default)`
+      : `Agent cost: ~${Math.round(agentCost)} points of 5h for ${launched.cell} (${launched.source}, ${launched.runs} runs)`;
+  runningPoints = given ? running * agentCost : lib.runningCost(detected.agents, cal, worst);
 }
+const runningLine = given
+  ? `Running: ${running} agent${running === 1 ? "" : "s"} (given)`
+  : `Running: ${running} agent${running === 1 ? "" : "s"} (~${Math.round(runningPoints)} points; ${runningOthers} in other projects)`;
 
 const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
 
-const advice = lib.paceDecision({ used7, used5, delta, target, period: period.target, fiveLimit, reset5, running, agentCost });
+const advice = lib.paceDecision({ used7, used5, delta, target, period: period.target, fiveLimit, reset5, running, runningPoints, launchCost: agentCost });
 
 const age = now - Math.max(w.observedAt, f?.observedAt ?? 0);
 const src = (r) => `${r.source === "statusline" ? "status line" : "extension"}, ${lib.fmtAge(now - r.observedAt)} ago`;
@@ -269,8 +301,8 @@ if (json) {
     period: { name: period.name, start: period.start, end: period.end, target: period.target },
     periods: periods.map((p) => ({ name: p.name, start: p.start, end: p.end, target: p.target })),
     pace: { expected: Math.round(expected), actual: used7, delta: Math.round(delta), left },
-    running: { total: running, others: runningOthers },
-    agentCost: { points: agentCost, runs: learnedRuns },
+    running: { total: running, others: runningOthers, points: given ? null : Math.round(runningPoints) },
+    agentCost: { points: Math.max(1, Math.round(agentCost)), runs: costRuns, cell: costCell, source: costSource },
     advice,
     warnings: [...startNotes, ...calNotes, ...lateNotes].map((t) => lib.sanitize(t)),
     history,
@@ -288,6 +320,10 @@ if (opts.calibrate && cal) {
   console.log(`5h: ${r(cal.ratio5, cal.n5)}`);
   console.log(`Week: ${r(cal.ratio7, cal.n7)}`);
   for (const [role, v] of Object.entries(cal.roles)) console.log(`${role}: ${v.median === null ? `no median (${v.n} runs, 5 needed)` : `median $${v.median.toFixed(2)} (${v.n} runs)`}`);
+  // The cells with enough runs to be used, after the roles.
+  for (const [cell, v] of Object.entries(cal.cells ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    if (v.median !== null && v.n >= 5) console.log(`${cell}: median $${v.median.toFixed(2)} (${v.n} runs)`);
+  }
 }
 for (const l of calNotes) console.log(l);
 console.log(`Counters: 5h ${used5} %${f ? ` (resets ${fmt(f.resetAt)}; ${src(f)})` : ""}, week ${used7} % (resets ${fmt(w.resetAt)}; ${src(w)})`);

@@ -86,7 +86,7 @@ test("T17: CLAUDE_PLUGIN_DATA does not reach orch-status", () => {
   const file = quotaFile(0.1, 0.1);
   // Control: the calibration is used when orch-status does see the folder.
   const direct = script("orch-status", ["--verbose", "--file", file], dir, { CLAUDE_PLUGIN_DATA: data });
-  assert.match(direct.out, /Agent cost: ~\d+ points of 5h \(learned from/);
+  assert.match(direct.out, /Agent cost: ~\d+ points of 5h for \S+ \((role|model|cell), \d+ runs\)/);
   const r = JSON.parse(hook(payload(dir, { command_args: "--verbose" }), { CLAUDE_PLUGIN_DATA: data, CLAUDE_PLUGIN_OPTION_QUOTA_FILE: file }).stdout);
   assert.match(r.reason, /Agent cost: 15 points of 5h \(default\)/);
   assert.equal(readFileSync(join(data, "calibration.json"), "utf8").includes('"ratio5":10'), true, "calibration untouched");

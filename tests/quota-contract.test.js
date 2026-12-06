@@ -73,11 +73,14 @@ test("T1 metered: exact keys, types and units of the reading", () => {
   assert.deepEqual(keys(out.pace), ["actual", "delta", "expected", "left"]);
   for (const k of ["actual", "delta", "expected"]) assert.ok(isInt(out.pace[k]), k);
   assert.ok(out.pace.left >= 0);
-  assert.deepEqual(keys(out.running), ["others", "total"]);
+  assert.deepEqual(keys(out.running), ["others", "points", "total"]);
   assert.ok(isInt(out.running.total) && isInt(out.running.others));
-  assert.deepEqual(keys(out.agentCost), ["points", "runs"]);
+  assert.deepEqual(keys(out.agentCost), ["cell", "points", "runs", "source"]);
   assert.equal(out.agentCost.points, 15, "default cost without calibration");
   assert.equal(out.agentCost.runs, null);
+  assert.equal(out.agentCost.cell, null);
+  assert.equal(out.agentCost.source, "default");
+  assert.equal(out.running.points, 0);
   assert.deepEqual(keys(out.advice), ["level", "more", "text"]);
   assert.ok(LEVELS.includes(out.advice.level));
   assert.ok(isInt(out.advice.more) && out.advice.more >= 0);
@@ -93,8 +96,8 @@ test("T1 metered: exact keys, types and units of the reading", () => {
 
 test("T1 metered: a given count leaves the other projects unknown, null and not 0", () => {
   const { out } = metered(["--running", "2", "--agent-cost", "7"]);
-  assert.deepEqual(out.running, { total: 2, others: null });
-  assert.deepEqual(out.agentCost, { points: 7, runs: null });
+  assert.deepEqual(out.running, { total: 2, others: null, points: null });
+  assert.deepEqual(out.agentCost, { points: 7, runs: null, cell: null, source: "given" });
 });
 
 test("T1 metered: no current five-hour window gives counters.five null", () => {

@@ -76,7 +76,7 @@ test("an empty numeric option means unset, never 0", () => {
   assert.match(advice(0.5, 0.1, ["--target", ""]), /Advice: (speed up|normal|smooth out)/);
   assert.match(advice(0.5, 0.5, ["--five-hour", ""]), /Advice: (no new agent: 40 points left|speed up|normal)/);
   assert.match(advice(0.1, 0.1, ["--agent-cost", ""]), /Agent cost: 15 points of 5h \(default\)/);
-  assert.match(advice(0.1, 0.1, ["--running", ""]), /Running: 0 agents \(0 in other projects\)/);
+  assert.match(advice(0.1, 0.1, ["--running", ""]), /Running: 0 agents \(~0 points; 0 in other projects\)/);
   assert.match(advice(0.1, 0.1, ["--reserve", ""]), /Advice:/);
 });
 

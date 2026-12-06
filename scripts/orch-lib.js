@@ -630,18 +630,6 @@ function computeCalibration({ files, observations, now = Date.now(), previous = 
 
 const fmtRatio = (x) => String(Number(x.toPrecision(3)));
 
-// Points of the 5h counter one agent may use, from the stored calibration:
-// the larger of a rick and a morty with its council review. Null (the default
-// applies) unless all three roles have a median: a missing one would leave the
-// cost under-estimated.
-function learnedAgentCost(cal) {
-  if (!cal?.ratio5) return null;
-  const { rick, morty, council } = cal.roles ?? {};
-  if (![rick, morty, council].every((r) => r?.median != null)) return null;
-  const dollars = Math.max(rick.median, morty.median + council.median);
-  return { points: Math.max(1, Math.round(cal.ratio5 * dollars)), runs: rick.n + morty.n + council.n };
-}
-
 // Points of the 5h counter one agent of this cell may use, not rounded: the
 // first level with enough runs among the cell, its model with every effort,
 // and its role with every model; `FIVE_HOUR_COST` without one or without
@@ -1221,5 +1209,5 @@ module.exports = {
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
-  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, launchCost, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };
