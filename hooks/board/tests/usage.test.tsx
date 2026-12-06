@@ -120,8 +120,17 @@ const quotaOf = (scene: Scene) => ({
         ? null
         : { ...(scene.week ?? { used: 17, resetsAt: NOW + 4 * DAY }), observedAt: NOW, source: 'statusline' },
   },
-  limits: { target: 98, reserve: 30, fiveHour: 90 },
+  limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
   period: null,
+  periods: (() => {
+    const resetsAt = scene.week === null ? NOW + 4 * DAY : (scene.week?.resetsAt ?? NOW + 4 * DAY)
+    const split = resetsAt - 5 * DAY
+
+    return [
+      { name: 'first days', start: resetsAt - 7 * DAY, end: split, target: 68 },
+      { name: 'last days', start: split, end: resetsAt, target: 98 },
+    ]
+  })(),
   pace: { expected: scene.expected ?? 23, actual: 17, delta: -6, left: 81 },
   running: { total: scene.running ?? 2, others: 0 },
   agentCost: { points: 2, runs: null },
@@ -353,39 +362,66 @@ for (const surface of SURFACES) {
   })
 }
 
-test('T7 the expected pace agrees with orch-quota on a weekend and a weekday', async () => {
-  // Window Fri 21:00 to Fri 21:00 (local time): Monday 0:00 splits it.
-  const windowStart = new Date(2026, 0, 2, 21, 0).getTime()
-  const resetsAt = windowStart + 7 * DAY
+test('T7 the expected pace follows the periods on the first and the last days', async () => {
+  // Window of 168 h from a fixed UTC instant; the reserve starts at 51 h.
+  const windowStart = Date.UTC(2026, 0, 2, 21, 0)
+  const at = (hours: number) => windowStart + hours * HOUR
+  const periods = [
+    { name: 'first days', start: at(0), end: at(51), target: 68 },
+    { name: 'last days', start: at(51), end: at(168), target: 98 },
+  ]
   const readings = [
-    { at: new Date(2026, 0, 2, 22, 0).getTime(), used: 5 },
-    { at: new Date(2026, 0, 3, 10, 0).getTime(), used: 17 },
-    { at: new Date(2026, 0, 4, 23, 0).getTime(), used: 40 },
-    { at: new Date(2026, 0, 6, 12, 0).getTime(), used: 55 },
+    { at: at(1), used: 5 },
+    { at: at(13), used: 17 },
+    { at: at(50), used: 40 },
+    { at: at(87), used: 55 },
   ]
 
   // What orch-quota's quotaState gives at these two instants, worked by hand:
-  // the weekend is 51 h long and climbs to 68 %; the weekdays run 117 h from the
-  // 40 % read at Monday 0:00 to 98 %.
+  // the first days are 51 h long and climb to 68 %; the last days run 117 h from
+  // the 40 % read at their start to 98 %.
   const cases = [
-    { now: new Date(2026, 0, 3, 12, 0).getTime(), expected: (68 * 15) / 51 },
-    { now: new Date(2026, 0, 7, 12, 0).getTime(), expected: 40 + (58 * 60) / 117 },
+    { now: at(15), expected: (68 * 15) / 51 },
+    { now: at(111), expected: 40 + (58 * 60) / 117 },
   ]
 
   for (const { now, expected } of cases) {
     const seen = readings.filter(one => one.at <= now)
-    const pace = paceOf({ history: seen, resetsAt, target: 98, reserve: 30, now })
+    const pace = paceOf({ history: seen, periods, now })
 
     expect(pace).not.toBeNull()
     expect(Math.abs(pace!.expected - expected)).toBeLessThanOrEqual(1)
     expect(pace!.windowStart).toBe(windowStart)
+    expect(pace!.resetsAt).toBe(at(168))
   }
-  // The weekdays start from the usage read at Monday 0:00 (40 %), not from the planned 68 %.
-  const weekday = paceOf({ history: readings, resetsAt, target: 98, reserve: 30, now: new Date(2026, 0, 7, 12, 0).getTime() })
-  expect(weekday!.segments[1][0].value).toBe(40)
-  const weekend = paceOf({ history: readings, resetsAt, target: 98, reserve: 30, now: new Date(2026, 0, 3, 12, 0).getTime() })
-  expect(weekend!.segments[1][0].value).toBe(68)
-  expect(paceOf({ history: [], resetsAt, target: 98, reserve: 30, now: NOW })).toBeNull()
+  // The last days start from the usage read before them (40 %), not from the planned 68 %.
+  const inside = paceOf({ history: readings, periods, now: at(111) })
+  expect(inside!.segments[1][0].value).toBe(40)
+  const before = paceOf({ history: readings, periods, now: at(15) })
+  expect(before!.segments[1][0].value).toBe(68)
+})
+
+test('T7c one period is one segment from the start to the target', async () => {
+  const windowStart = Date.UTC(2026, 0, 2, 21, 0)
+  const periods = [{ name: 'whole window', start: windowStart, end: windowStart + 7 * DAY, target: 98 }]
+  const pace = paceOf({ history: [{ at: windowStart + HOUR, used: 4 }], periods, now: windowStart + 3.5 * DAY })
+
+  expect(pace!.segments).toHaveLength(1)
+  expect(pace!.segments[0]).toEqual([
+    { at: windowStart, value: 0 },
+    { at: windowStart + 7 * DAY, value: 98 },
+  ])
+  expect(pace!.expected).toBe(49)
+})
+
+test('T7d no periods or no reading gives no pace', async () => {
+  const periods = [{ name: 'whole window', start: 0, end: 7 * DAY, target: 98 }]
+  const history = [{ at: HOUR, used: 4 }]
+
+  expect(paceOf({ history, periods: [], now: NOW })).toBeNull()
+  expect(paceOf({ history, periods: undefined as never, now: NOW })).toBeNull()
+  expect(paceOf({ history, periods: [{ ...periods[0], end: Number.NaN }], now: NOW })).toBeNull()
+  expect(paceOf({ history: [], periods, now: NOW })).toBeNull()
 })
 
 test('T7b more than 500 points are decimated, the first and the last kept', async () => {

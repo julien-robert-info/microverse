@@ -70,8 +70,9 @@ const status = (more: number) =>
     },
     quota: {
       counters: { five: null, week: null },
-      limits: { target: 98, reserve: 30, fiveHour: 90 },
+      limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
       period: null,
+      periods: [],
       pace: { expected: 40, actual: 35, delta: -5, left: 63 },
       running: { total: 1, others: 0 },
       agentCost: { points: 2, runs: null },
@@ -520,7 +521,9 @@ for (const surface of SURFACES) {
     {
       options: {
         week_target: 95,
-        weekday_reserve: '',
+        end_reserve: '',
+        end_reserve_days: 3,
+        weekday_reserve: 20,
         five_hour_limit: 85,
         quota_file: '',
         quota_mode: 'off',
@@ -534,7 +537,43 @@ for (const surface of SURFACES) {
       await clock?.settle()
 
       // The live-session options come last (E33l-B-T8 covers them).
-      expect(seen.heavy[0]?.slice(2, -4)).toEqual(['--json', '--target', '95', '--five-hour', '85', '--mode', 'off'])
+      expect(seen.heavy[0]?.slice(2, -4)).toEqual([
+        '--json',
+        '--target',
+        '95',
+        '--reserve-days',
+        '3',
+        '--weekday-reserve',
+        '20',
+        '--five-hour',
+        '85',
+        '--mode',
+        'off',
+      ])
+    },
+  )
+
+  test(
+    `a reserve of 0 is passed as --reserve 0 (${surface})`,
+    {
+      options: {
+        week_target: '',
+        end_reserve: 0,
+        end_reserve_days: '${user_config.end_reserve_days}',
+        weekday_reserve: '',
+        five_hour_limit: '',
+        quota_file: '',
+        quota_mode: '',
+      },
+    },
+    async ($, on) => {
+      const { seen, clock } = world(on, { surfaces: [surface] })
+
+      await $.session.start({ cwd: ROOT, surface, isInteractive: true })
+      await $.turn.complete(done())
+      await clock?.settle()
+
+      expect(seen.heavy[0]?.slice(2, -4)).toEqual(['--json', '--reserve', '0'])
     },
   )
 
@@ -543,6 +582,8 @@ for (const surface of SURFACES) {
     {
       options: {
         week_target: '',
+        end_reserve: '',
+        end_reserve_days: '',
         weekday_reserve: '',
         five_hour_limit: '',
         quota_file: '',

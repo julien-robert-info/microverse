@@ -77,7 +77,7 @@ const status = (shape: Shape = {}) => {
           week: { used: 33, resetsAt: START + 48 * HOUR, observedAt: START, source: 'statusline' },
         }
       : { five: null, week: null },
-    limits: { target: 98, reserve: 30, fiveHour: 90 },
+    limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
     period: null,
     pace: { expected: 40, actual: 35, delta: -5, left: 63 },
     running: { total: 1, others: 0 },
