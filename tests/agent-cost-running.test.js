@@ -56,6 +56,9 @@ test("T2: a running rick leaves room for a planned morty, not for a rick", () =>
   const rick = pace({ ...state, launchCost: lib.launchCost(CAL, RICK).points });
   assert.equal(rick.level, "no-room");
   assert.match(rick.text, /^no new agent: 22 points left before the 5h limit, 1 running \(~15 points\) and about 15 for the next/);
+  // The other way round: a running morty (5.8) leaves room for a rick (22 - 5.8 >= 15).
+  const behindMorty = pace({ used5: 68, running: 1, runningPoints: lib.runningCost([MORTY], CAL, 15), launchCost: lib.launchCost(CAL, RICK).points });
+  assert.equal(behindMorty.level, "launch");
   // The old single cost, the larger of a rick and a morty with a review, refused the morty too.
   assert.equal(pace({ ...state, agentCost: lib.learnedAgentCost(CAL).points }).level, "no-room");
 });
