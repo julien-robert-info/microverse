@@ -680,15 +680,13 @@ function costWithReview(cal, cell) {
   return { ...own, points: own.points + reviewShare(cal) * council.points };
 }
 
-const ROLE_COSTED = ["rick", "morty", "council"];
-
 // Points of the 5h counter the running agents may still use, not rounded:
 // each at the whole cost of its cell (what it has spent may belong to another
 // window), `launchDefault` for an agent without a cell of a costed role.
 function runningCost(agents, cal, launchDefault) {
   let sum = 0;
   for (const a of agents ?? []) {
-    sum += ROLE_COSTED.includes(a.role) ? costWithReview(cal, a).points : launchDefault;
+    sum += ROLES.includes(a.role) ? costWithReview(cal, a).points : launchDefault;
   }
   return sum;
 }

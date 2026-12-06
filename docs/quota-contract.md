@@ -400,7 +400,8 @@ its own cost plus the share of a council review the calibration measured
 (`roles.council.n / roles.morty.n`, at most 1: a council is not guarded, its
 room is kept when its morty starts); a running council or rick costs its own
 cost only. An agent with no role of its own (another type, or one the live
-registry counts without a transcript) costs the launch. The cost is at least
+registry counts without a transcript) costs the dearest launch, a rick or a
+morty with its review (`launchCost` without a launch). The cost is at least
 1 point and is rounded only for display. The `ask` reason reads
 `Quota: <text>. 5h <used> % (<reading>), week <used> %, N running (~P points), ~C points for this launch. Confirm to launch anyway.`
 

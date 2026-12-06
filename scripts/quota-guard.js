@@ -81,7 +81,9 @@ function main() {
   // caller left out are the role's defaults.
   const { model, effort } = payload.tool_input;
   const launch = lib.launchCost(cal, { role: type, model, effort });
-  const runningPoints = lib.runningCost(agents, cal, launch.points);
+  // An agent without a cell of its own (another type, an uncounted live one)
+  // costs the dearest launch, whatever this one is.
+  const runningPoints = lib.runningCost(agents, cal, lib.launchCost(cal, null).points);
   const { level, text } = lib.paceDecision({
     used7: state.used7,
     used5: state.used5,

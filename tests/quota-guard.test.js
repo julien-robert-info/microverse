@@ -325,6 +325,11 @@ test("running agents are counted at their own cost in the hook text", () => {
   const reason = asked(guard(fx, { type: "microverse:morty", input: { model: "sonnet" } }));
   assert.match(reason, /1 running \(~15 points\) and about 6 for the next/);
   assert.match(reason, /1 running \(~15 points\), ~6 points for this launch\./);
+  // An agent of another type has no cell: it costs the dearest launch (15), not the morty's.
+  const other = setup({ five: 70, week: 10 });
+  cellCalibration(other.acc);
+  other.acc.agent("proj", "g1", "general-purpose", [{ ts: Date.now(), dollars: 1 }], 0);
+  assert.match(asked(guard(other, { type: "microverse:morty", input: { model: "sonnet" } })), /1 running \(~15 points\) and about 6 for the next/);
   // At 60 % the same morty fits next to the rick.
   const ok = setup({ five: 60, week: 10 });
   cellCalibration(ok.acc);
