@@ -96,7 +96,7 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `running.total` | integer, agents | never absent | see below |
 | `running.others` | integer, agents of other projects, or `null` | `null`: the count was given with `--running`, the other projects are unknown | `countRunning` |
 | `running.conversations` | integer, conversations of other projects active within the last 10 minutes, or `null` | `null`: the count was given with `--running` | `countRunning` |
-| `running.points` | integer, points of the 5 h counter the running agents may use, each at the cost of its own cell (5.2), plus 6 per conversation of `running.conversations` | `null`: the count was given with `--running` (each is then counted at `agentCost.points`) | `runningCost` |
+| `running.points` | integer, points of the 5 h counter the running agents may use, each at the cost of its own cell (5.2), plus 6 per conversation of `running.conversations` | `null`: the count was given with `--running` (each is then counted at `agentCost.points`) | `runningTotalCost` |
 | `agentCost.points` | integer, at least 1, points of the 5 h counter the launch to come may use (the agent of `--launch`, else the dearest launch) | never absent | given (`--agent-cost`), else `launchCost` (4, 5.2), else 15 |
 | `agentCost.runs` | integer, or `null` | `null`: `given` or `default`; else the runs of the level taken | `launchCost` |
 | `agentCost.cell` | string, the level taken (`morty/sonnet/medium`, `morty/sonnet` or `rick`), or `null` | `null`: `given` or `default` | `launchCost` |

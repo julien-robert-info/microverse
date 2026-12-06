@@ -201,7 +201,7 @@ let running = num(opts.running, null);
 const given = running !== null;
 let detected = null;
 if (!given) {
-  detected = lib.countRunning(files, { now, currentSlug: lib.projectSlug(process.cwd()), live });
+  detected = lib.countRunning(files, { now, currentSlug: lib.projectSlug(lib.mainRoot(process.cwd()) ?? process.cwd()), live });
   running = detected.total;
   runningOthers = detected.others;
 }

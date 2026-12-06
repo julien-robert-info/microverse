@@ -769,7 +769,7 @@ function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 =
     return {
       level: "no-room",
       more: 0,
-      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : ""}about ${Math.round(next)} for the next${reset5}`,
+      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : runningPoints > 0 ? `~${Math.round(runningPoints)} points kept for conversations in other projects and ` : ""}about ${Math.round(next)} for the next${reset5}`,
     };
   const total = Math.min(delta < -BEHIND ? 3 : 2, running + fits);
   const more = Math.max(0, total - running);

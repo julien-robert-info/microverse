@@ -8,7 +8,7 @@ const { spawnSync } = require("node:child_process");
 const { mkdirSync, mkdtempSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
-const { ROOT, makeAccount, script: runScript } = require("./helpers.js");
+const { ROOT, git, makeAccount, script: runScript } = require("./helpers.js");
 const lib = require("../scripts/orch-lib.js");
 
 const MIN = 60e3;
@@ -156,8 +156,40 @@ test("T9: the guard asks when a conversation of another project leaves less than
   assert.equal(guard(70, []), null);
   const out = guard(70, ["proj-b"]);
   assert.equal(out.permissionDecision, "ask");
-  assert.match(out.permissionDecisionReason, /no new agent: 20 points left before the 5h limit, about 15 for the next/);
+  assert.match(out.permissionDecisionReason, /no new agent: 20 points left before the 5h limit, ~6 points kept for conversations in other projects and about 15 for the next/);
   assert.match(out.permissionDecisionReason, /0 running \(~6 points\)/);
   // A conversation of the current project is not counted.
   assert.equal(guard(70, ["proj-a"]), null);
+});
+
+test("D1: run from an agent worktree, the conversation of the main project is not another project", () => {
+  const acc = makeAccount();
+  const main = acc.project("proj-a");
+  git(main, "init", "-q", "-b", "main", ".");
+  git(main, "config", "user.name", "Test");
+  git(main, "config", "user.email", "test@example.com");
+  writeFileSync(join(main, "f.txt"), "x\n");
+  git(main, "add", "-A");
+  git(main, "commit", "-qm", "chore: init");
+  const wt = join(main, ".claude", "worktrees", "w");
+  git(main, "worktree", "add", "-q", "-b", "feat/x", wt);
+  talk(acc, "proj-a", 2 * MIN);
+  for (const cwd of [wt, join(wt, ".claude")]) {
+    mkdirSync(cwd, { recursive: true });
+    const r = script("orch-quota", ["--file", quotaFile(), "--no-write", "--json"], cwd, acc.env);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(JSON.parse(r.out).running.conversations, 0, cwd);
+  }
+  // A sibling project whose name starts with the main one's still counts.
+  talk(acc, "proj-a-speak", 2 * MIN);
+  const r = script("orch-quota", ["--file", quotaFile(), "--no-write", "--json"], wt, acc.env);
+  assert.equal(JSON.parse(r.out).running.conversations, 1);
+});
+
+test("D3: --agent-cost without --running still reserves the conversations", () => {
+  const out = JSON.parse(quota(["proj-b"], ["--json", "--agent-cost", "7"]));
+  assert.equal(out.running.conversations, 1);
+  assert.equal(out.running.points, 6);
+  assert.equal(out.running.total, 0);
+  assert.equal(JSON.parse(quota([], ["--json", "--agent-cost", "7"])).running.points, 0);
 });
