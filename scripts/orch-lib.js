@@ -743,8 +743,10 @@ function quotaPeriods({ resetAt, target, reserve, days }) {
   if (d === 0 || !(reserve > 0)) return whole;
   // Calendar days, not 24 h steps: a clock change keeps the 00:00 boundary.
   const day = new Date(resetAt - 1);
-  day.setHours(0, 0, 0, 0);
+  // setDate first: on the day a zone skips 00:00 (clock change at midnight),
+  // setHours would land on 01:00 and setDate would keep it on the target day.
   day.setDate(day.getDate() - (d - 1));
+  day.setHours(0, 0, 0, 0);
   const reserveStart = day.getTime();
   if (reserveStart <= windowStart || reserveStart >= resetAt) return whole;
   return [
