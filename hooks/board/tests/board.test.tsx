@@ -342,6 +342,7 @@ for (const surface of SURFACES) {
     await $.turn.complete(done())
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(seen.every).toBe(0)
+    expect(seen.commands).toBe(1)
 
     profile.value = true
     await $.turn.complete(done())

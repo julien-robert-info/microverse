@@ -160,8 +160,11 @@ control is `fix`.
 
 ### Board
 
-`/board` opens the Board pane of Claude Desktop; on Desktop the pane also opens
-at the start of a session, on a terminal only `/board` opens it. The Cockpit tab shows the launch pace, the context,
+`/board` is registered at the start of every session; it opens the Board pane
+of Claude Desktop, and in a project with no orchestration profile it says so
+and points to `/microverse:init` instead. With a profile, the pane also opens
+at the start of a session on Desktop, on a terminal only `/board` opens it
+(the `board_autoopen` option changes this). The Cockpit tab shows the launch pace, the context,
 the series cost and the running agents; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
 agent runs. Missions, questions (answered by filling your input box, never
@@ -260,6 +263,7 @@ Plugin settings (`/config`):
 | `five_hour_limit` | 90 | beyond it, no new agent until the 5-hour counter resets; 5 points higher, no more resuming (%) |
 | `compact_window` | 150000 | context size (tokens, 100000 to 1000000) at which Claude Code compacts the orchestrating conversation; `/microverse:init` writes it + 33000 as `autoCompactWindow`, because Claude Code compacts about 33K below that setting |
 | `quota_mode` | auto | `auto`: pace agents when a counter source exists; `off`: no pacing. Any other value is read as `auto` |
+| `board_autoopen` | desktop | where the Board pane opens by itself at the start of a session, in a project with a profile: `desktop`: on the desktop app only; `always`: on every surface (in a terminal it opens inline in the transcript); `off`: never, `/board` still opens it. Any other value is read as `desktop` |
 | `quota_file` | none | readings file, if the extension is not at its default location |
 | `trace_dir` | none | folder where hooks and `agent-check` record launches, stops, checks and merges as JSON; empty: nothing is recorded |
 
