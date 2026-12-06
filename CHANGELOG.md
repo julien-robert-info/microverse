@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Questions: the orchestrator and `rick` settle alone what the code, the notes, past answers or a cheap measurement decide, list it under "To confirm", and ask only taste, product, priorities, risk and actions only you can do; questions follow a template (concept first, a real example, the effect of each option, a figure when abstract) in `skills/orchestration/questions.md`.
 - `calibration.json` gains `cells`: the median cost of finished runs per role, model family and effort (`morty/sonnet/medium`), with a fallback by model and by role (`agentCell`, `agentCostOf`, `ROLE_DEFAULTS`). The pacing is unchanged for now.
 - The reserve of the weekly window now covers its last `end_reserve_days` days (default 5) whatever the reset day; a reserve of 0 gives one even pace over the whole window. `orch-quota --reserve-days`, `--weekday-reserve` (read when `--reserve` is unset); `--json` adds `periods` and `limits.reserveDays`; periods renamed `first days` / `last days`.
 - Board: the week curve of the Usage tab follows the `periods` of `orch-quota` instead of cutting the window itself, and passes `end_reserve`, `end_reserve_days` and `weekday_reserve` to `orch-status`.

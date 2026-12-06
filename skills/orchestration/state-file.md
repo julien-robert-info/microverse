@@ -50,8 +50,8 @@ Example row, added under the header (never part of the skeleton):
   bullet. `Pending:` may prefix a pending bullet.
 - An answered question moves to one bullet starting with `Answered`:
   `- Answered: Q1 a, Q2 b (2026-01-01)`.
-- The block format of a question in the notes file is in
-  `agents/rick.md` of the plugin.
+- The block format of a question in the notes file is in `questions.md` (§ 3),
+  next to this file.
 
 ## Resume
 

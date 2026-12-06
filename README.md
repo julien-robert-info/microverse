@@ -113,6 +113,13 @@ Requests are understood by intent, in any language.
 | "I'm stopping soon" | agents commit their work, the state file gets a Resume section, the last message is "Ready to shut down" |
 | "resume", in a new conversation | relaunches interrupted missions from their branches |
 
+The orchestrator asks you only what you alone can settle: taste, what users
+of your product get, priorities, a risk to accept, an action only you can do.
+What the code, the notes, a past answer or a cheap measurement settles is
+decided without you and listed under "To confirm" in the next report; name
+one to reopen it. Each question starts with the concept in plain words and a
+real example, says what each option changes for you, and may carry a figure.
+
 On an announced stop, each running `morty` commits its work as `wip:`, each
 `rick` writes its notes, and the state file lists per mission the branch, the
 last commit and the next step. On an unannounced one, a `morty` has committed
