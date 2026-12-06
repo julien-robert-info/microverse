@@ -395,14 +395,7 @@ The hook never denies and never blocks.
 The hook counts each running agent, and the launch it is asked about, at the
 cost of its cell (`agentCostOf`), not at one cost for all. The launch comes from
 `tool_input`: `subagent_type` (after the `:`), `model` and `effort`, the
-role's defaults when missing (`launchCost`). A morty, running or planned, costs
-its own cost plus the share of a council review the calibration measured
-(`roles.council.n / roles.morty.n`, at most 1: a council is not guarded, its
-room is kept when its morty starts); a running council or rick costs its own
-cost only. An agent with no role of its own (another type, or one the live
-registry counts without a transcript) costs the dearest launch, a rick or a
-morty with its review (`launchCost` without a launch). The cost is at least
-1 point and is rounded only for display. The `ask` reason reads
+role's defaults when missing (`launchCost`). A morty, running or planned, costs its own cost plus the share of a council review the calibration measured (`min(1, roles.council.n / roles.morty.n)` times the council cost: a council is not guarded, its room is kept when its morty starts), except a morty that fell back to the default cost (15), which adds no share; a running council or rick costs its own cost only. A running agent of another type, or without a role, costs the dearest launch, a rick or a morty with its review (`launchCost` without a launch); the hook passes no live registry, so every agent it counts has a transcript. Only the cost of the launch has a floor of 1 point (it divides the room left); running costs are not floored. Costs are rounded only for display. The 1-point floor means an `--agent-cost` under 1 no longer gives exactly the old result (the cautious side; decided). The `ask` reason reads
 `Quota: <text>. 5h <used> % (<reading>), week <used> %, N running (~P points), ~C points for this launch. Confirm to launch anyway.`
 
 ## 6. Running agents
