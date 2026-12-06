@@ -153,7 +153,7 @@ test("--calibrate --json adds the calibration", () => {
   const acc = makeAccount();
   const { out } = json(["--file", both(0.2, 0.2), "--calibrate"], acc.project("proj-a"), acc.env);
   assert.ok(out.calibration);
-  assert.deepEqual(Object.keys(out.calibration).sort(), ["at", "change", "n5", "n7", "ratio5", "ratio7", "roles", "since", "source"]);
+  assert.deepEqual(Object.keys(out.calibration).sort(), ["at", "cells", "change", "n5", "n7", "ratio5", "ratio7", "roles", "since", "source"]);
   assert.equal(json(["--file", both(0.2, 0.2)], acc.project("proj-a"), acc.env).out.calibration, undefined);
 });
 
