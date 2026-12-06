@@ -340,14 +340,17 @@ const TAIL_BYTES = 64 * 1024;
 // them on old transcripts without the agent writing anything. The mtime is
 // only a cheap prefilter (when it is older than `since`, nothing is read and
 // it is returned as is) and the fallback of a transcript with no readable
-// timestamp (older formats, unreadable file).
-function lastActivity(file, mtime, since = null) {
+// timestamp (older formats, unreadable file). With `exact`, that fallback is
+// `null` instead: for a conversation the file time proves nothing (it is
+// rewritten while the conversation waits).
+function lastActivity(file, mtime, since = null, { exact = false } = {}) {
   if (since !== null && mtime < since) return mtime;
+  const fallback = exact ? null : mtime;
   let tail;
   try {
     tail = readTail(file, TAIL_BYTES);
   } catch {
-    return mtime;
+    return fallback;
   }
   // The last line may be partial, and so may the first of a tail cut mid-file:
   // a line that does not parse is skipped. CRLF leaves a "\r" that JSON.parse
@@ -368,7 +371,7 @@ function lastActivity(file, mtime, since = null) {
   // before its quotes and does not match).
   const m = [...tail.matchAll(/"timestamp":\s*"([^"]+)"/g)].at(-1);
   const ts = m ? Date.parse(m[1]) : NaN;
-  return Number.isNaN(ts) ? mtime : ts;
+  return Number.isNaN(ts) ? fallback : ts;
 }
 
 // The `finished` mark is written within a second of the transcript's last
@@ -395,12 +398,22 @@ const agentFinished = (info, activity) => info.finished && info.metaMtime !== nu
 // project.
 // `agents` lists the counted agents as { role, model, effort, others } (the
 // cell of `agentCell`; null fields for an anonymous one), for `runningCost`.
+// `conversations` counts the conversations of projects other than `currentSlug`
+// (the current one cannot tell which is the caller's) whose last recorded
+// timestamp is within the window; they are not agents, so not in `total`.
 function countRunning(files, { now = Date.now(), currentSlug = null, live = null } = {}) {
   let total = 0;
   let others = 0;
+  let conversations = 0;
   const agents = [];
   const liveSeen = [];
   for (const f of files) {
+    if (f.kind === "conversation") {
+      if (f.project.toLowerCase() === currentSlug || f.mtime < now - RUNNING_WINDOW) continue;
+      const activity = lastActivity(f.path, f.mtime, null, { exact: true });
+      if (activity !== null && activity >= now - RUNNING_WINDOW) conversations++;
+      continue;
+    }
     if (f.kind !== "agent") continue;
     const inLive = live && f.session === live.session;
     if (!inLive && f.mtime < now - RUNNING_WINDOW) continue;
@@ -426,7 +439,7 @@ function countRunning(files, { now = Date.now(), currentSlug = null, live = null
     }
     total += live.count;
   }
-  return { total, others, agents };
+  return { total, others, agents, conversations };
 }
 
 const CAL = { days: 14, fresh: 6 * HOUR, minCost: 1, minIntervals: 5, recent: 48 * HOUR, recentMin: 3, factor: 2, quantile: 0.25 };
@@ -679,6 +692,15 @@ function runningCost(agents, cal, launchDefault) {
   return sum;
 }
 
+// Points of the 5h counter an active conversation of another project may still
+// use (a session the orchestrator opened, or the user's own); one sample.
+const CONVERSATION_COST = 6;
+
+// What the running agents and conversations of a `countRunning` result may use,
+// not rounded: `runningCost` plus `CONVERSATION_COST` per conversation. Agents
+// of a conversation stay counted as agents.
+const runningTotalCost = (counted, cal, launchDefault) => runningCost(counted.agents, cal, launchDefault) + counted.conversations * CONVERSATION_COST;
+
 // Cost of the launch to come, `{ points, source, cell, runs }`, at least 1
 // point (it divides the room left). `launch` = { role, model, effort } (the
 // model as an alias or a full name, missing parts from `ROLE_DEFAULTS`), or
@@ -747,7 +769,7 @@ function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 =
     return {
       level: "no-room",
       more: 0,
-      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : ""}about ${Math.round(next)} for the next${reset5}`,
+      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : runningPoints > 0 ? `~${Math.round(runningPoints)} points kept for conversations in other projects and ` : ""}about ${Math.round(next)} for the next${reset5}`,
     };
   const total = Math.min(delta < -BEHIND ? 3 : 2, running + fits);
   const more = Math.max(0, total - running);
@@ -1209,5 +1231,5 @@ module.exports = {
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
-  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

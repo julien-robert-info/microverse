@@ -84,7 +84,11 @@ gives the number of running agents and `--agent-cost` replaces every cost;
 both are overrides, the Budget command passes neither. Without them,
 `orch-quota` counts the agents running on the whole account (subagent
 transcripts written in the last 10 minutes, in every project, `meeseeks` left
-out) so that orchestrators of several projects share one room, and learns the
+out) so that orchestrators of several projects share one room. The room left
+also keeps 6 points per active conversation of another project (a session opened
+for a mission in another repository, or one of yours: its last written
+timestamp is under 10 minutes old); its agents count as agents. `orch-quota`
+learns the
 cost of each cell from the past runs (ratio of 5h points per dollar times the
 median cost of the cell, else of its model, else of its role, else 15 points;
 `--calibrate` lists the cells with five runs). The calibration is kept in

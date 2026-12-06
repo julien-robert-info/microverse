@@ -75,7 +75,8 @@ function main() {
   const state = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
   if (!state) return;
 
-  const { total: running, agents } = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) });
+  const counted = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) });
+  const running = counted.total;
   const cal = lib.loadCalibration();
   // The launch to come is the one the call describes; `model` and `effort` the
   // caller left out are the role's defaults.
@@ -83,7 +84,7 @@ function main() {
   const launch = lib.launchCost(cal, { role: type, model, effort });
   // An agent without a cell of its own (another type)
   // costs the dearest launch, whatever this one is.
-  const runningPoints = lib.runningCost(agents, cal, lib.launchCost(cal, null).points);
+  const runningPoints = lib.runningTotalCost(counted, cal, lib.launchCost(cal, null).points);
   const { level, text } = lib.paceDecision({
     used7: state.used7,
     used5: state.used5,

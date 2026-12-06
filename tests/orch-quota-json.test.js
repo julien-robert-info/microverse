@@ -51,7 +51,7 @@ test("--json gives every field of the schema, with the source of each counter", 
   assert.deepEqual(Object.keys(out.pace), ["expected", "actual", "delta", "left"]);
   assert.equal(out.pace.actual, 42);
   assert.equal(out.pace.left, Math.max(0, out.period.target - 42));
-  assert.deepEqual(out.running, { total: 2, others: null, points: null });
+  assert.deepEqual(out.running, { total: 2, others: null, conversations: null, points: null });
   assert.deepEqual(out.agentCost, { points: 7, runs: null, cell: null, source: "given" });
   assert.deepEqual(Object.keys(out.advice), ["level", "more", "text"]);
   assert.ok(Array.isArray(out.warnings));

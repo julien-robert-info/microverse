@@ -60,7 +60,7 @@ first, then `mode`.
     { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 }
   ],
   "pace": { "expected": 40, "actual": 42, "delta": 2, "left": 56 },
-  "running": { "total": 2, "others": 1, "points": 18 },
+  "running": { "total": 2, "others": 1, "conversations": 0, "points": 18 },
   "agentCost": { "points": 7, "runs": 12, "cell": "morty/sonnet/medium", "source": "cell" },
   "advice": { "level": "launch", "more": 2, "text": "normal: up to 2 agents at once (morty on distinct zones, one per shared resource)" },
   "warnings": [],
@@ -95,7 +95,8 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `pace.left` | number, points left in the period, never negative | never absent | `orch-quota` |
 | `running.total` | integer, agents | never absent | see below |
 | `running.others` | integer, agents of other projects, or `null` | `null`: the count was given with `--running`, the other projects are unknown | `countRunning` |
-| `running.points` | integer, points of the 5 h counter the running agents may use, each at the cost of its own cell (5.2) | `null`: the count was given with `--running` (each is then counted at `agentCost.points`) | `runningCost` |
+| `running.conversations` | integer, conversations of other projects active within the last 10 minutes, or `null` | `null`: the count was given with `--running` | `countRunning` |
+| `running.points` | integer, points of the 5 h counter the running agents may use, each at the cost of its own cell (5.2), plus 6 per conversation of `running.conversations` | `null`: the count was given with `--running` (each is then counted at `agentCost.points`) | `runningTotalCost` |
 | `agentCost.points` | integer, at least 1, points of the 5 h counter the launch to come may use (the agent of `--launch`, else the dearest launch) | never absent | given (`--agent-cost`), else `launchCost` (4, 5.2), else 15 |
 | `agentCost.runs` | integer, or `null` | `null`: `given` or `default`; else the runs of the level taken | `launchCost` |
 | `agentCost.cell` | string, the level taken (`morty/sonnet/medium`, `morty/sonnet` or `rick`), or `null` | `null`: `given` or `default` | `launchCost` |
@@ -109,6 +110,15 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 not finished, meeseeks left out. It is counted over the whole account (all
 projects); `--running` replaces it, and `--live-session` with `--live-count`
 replaces the agents of that one session by the count given (both or neither).
+`running.conversations` counts the conversations of projects other than the
+current one (a session the orchestrator opened, or one of the user) whose last
+timestamp written in the transcript is within the last 10 minutes; the file
+time alone does not count, nor a conversation with no readable timestamp.
+Those of the current project are never counted. A conversation is not an
+agent: it is not in `running.total`, but each reserves 6 points of the 5 h
+counter in `running.points` (a measure on one sample). The agents of such a
+conversation stay counted as agents. The text line `Running:` ends with
+`, N conversation(s) in other projects` inside the parentheses when `N` is not 0.
 `--launch role[/model[/effort]]` names the agent about to be launched (`morty`,
 `rick/sonnet`, `morty/sonnet/high`; the plugin prefix `microverse:` is ignored).
 Without it, or with a value that names no `rick`, `morty` or `council`, the
@@ -409,3 +419,6 @@ role's defaults when missing (`launchCost`). A morty, running or planned, costs 
 
 `running` counts agents active within the last 10 minutes, not finished,
 meeseeks left out. How the activity is detected is not part of the contract.
+The room kept for them (`running.points`, and the `~P points` of the hook's
+reason) also includes 6 points per active conversation of another project,
+which the hook counts too; `running` itself does not change.

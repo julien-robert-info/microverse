@@ -73,7 +73,8 @@ test("T1 metered: exact keys, types and units of the reading", () => {
   assert.deepEqual(keys(out.pace), ["actual", "delta", "expected", "left"]);
   for (const k of ["actual", "delta", "expected"]) assert.ok(isInt(out.pace[k]), k);
   assert.ok(out.pace.left >= 0);
-  assert.deepEqual(keys(out.running), ["others", "points", "total"]);
+  assert.deepEqual(keys(out.running), ["conversations", "others", "points", "total"]);
+  assert.equal(out.running.conversations, 0);
   assert.ok(isInt(out.running.total) && isInt(out.running.others));
   assert.deepEqual(keys(out.agentCost), ["cell", "points", "runs", "source"]);
   assert.equal(out.agentCost.points, 15, "default cost without calibration");
@@ -96,7 +97,7 @@ test("T1 metered: exact keys, types and units of the reading", () => {
 
 test("T1 metered: a given count leaves the other projects unknown, null and not 0", () => {
   const { out } = metered(["--running", "2", "--agent-cost", "7"]);
-  assert.deepEqual(out.running, { total: 2, others: null, points: null });
+  assert.deepEqual(out.running, { total: 2, others: null, conversations: null, points: null });
   assert.deepEqual(out.agentCost, { points: 7, runs: null, cell: null, source: "given" });
 });
 
@@ -330,4 +331,11 @@ test("T8 every level paceDecision produces is a documented level, in the documen
   }
   assert.deepEqual([...seen].sort(), LEVELS.filter((l) => l !== "off").sort(), "the cases reach every level but off");
   for (const l of LEVELS) assert.ok(DOC.includes(`| \`${l}\` |`), `${l} is in the table of the document`);
+});
+
+test("T10 conversations: the field is documented, and typed as the output has it", () => {
+  assert.match(DOC, /\| `running\.conversations` \| integer[^|]*\| `null`: the count was given with `--running` \| `countRunning` \|/);
+  assert.match(DOC, /"running": \{ "total": 2, "others": 1, "conversations": 0, "points": 18 \}/);
+  const { out } = metered();
+  assert.ok(isInt(out.running.conversations));
 });

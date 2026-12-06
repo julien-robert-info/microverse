@@ -185,7 +185,7 @@ The scripts of `bin/` are on the Bash tool's PATH and can be run by hand from
 the repository root:
 
 ```bash
-orch-quota --target 98 --reserve 30   # pace advice; counts running agents, learns their cost
+orch-quota --target 98 --reserve 30   # pace advice; counts running agents and active conversations of other projects, learns their cost
 orch-quota --no-write --json          # read-only, one JSON object
 orch-status --agents --verbose        # what /microverse:status prints, in full
 orch-usage --since 2026-01-01         # tokens and API-equivalent cost per model
@@ -241,7 +241,7 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 In a project with a profile, `quota-guard` computes the `orch-quota` advice at
 each launch of a `morty` or `rick` and asks you to confirm when the week is at
 the target or 3 points under it, the 5-hour counter is at its limit, or no room
-is left for one more agent. It allows with a note when the weekly counter is
+is left for one more agent (an active conversation of another project keeps 6 points of the 5-hour counter). It allows with a note when the weekly counter is
 above the pacing line or the 5-hour reading is over 15 minutes old. In a
 non-interactive run (`claude -p`) the prompt cannot be answered, so the launch
 is denied with the reason. The hook only reads; with no weekly reading, or on

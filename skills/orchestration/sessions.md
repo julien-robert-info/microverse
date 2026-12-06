@@ -94,9 +94,8 @@ repository followed by "(other repository)". The form is in `state-file.md`.
 The parent never archives a session: archiving needs the user's agreement. It
 stops it (`stop_session`) only when the user asks, or when the budget says stop.
 
-Until `orch-quota` counts them, keep 6 points of the 5h counter per session
-working in another project: subtract them by hand from the room `orch-quota`
-leaves. Its agents are already counted.
+`orch-quota` and the quota guard already keep 6 points of the 5h counter per
+active session in another project, and count its agents: see `budget.md`.
 
 ## 9. CLI fallback
 
