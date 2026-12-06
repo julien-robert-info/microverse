@@ -6,7 +6,7 @@
 // and the context size. Reads only; it is the command behind /microverse:status.
 //
 // orch-status [<commit>] [--agents] [--verbose] [--base B] [--session id]
-//             [--target N] [--reserve N] [--five-hour N] [--file F] [--mode auto|off]
+//             [--target N] [--reserve N] [--reserve-days N] [--weekday-reserve N] [--five-hour N] [--file F] [--mode auto|off]
 //
 // --agents lists each agent run (by default only their count and cost);
 // --verbose adds the Pace, Running, Agent cost and Advice lines of orch-quota
@@ -57,7 +57,7 @@ const cwd = process.cwd();
 
 // Options shared by orch-report and orch-quota, when set to a real value.
 const common = [];
-for (const o of ["target", "reserve", "five-hour", "file", "mode"]) {
+for (const o of ["target", "reserve", "reserve-days", "weekday-reserve", "five-hour", "file", "mode"]) {
   if (typeof opts[o] === "string" && opts[o] !== "" && !opts[o].includes("${")) common.push(`--${o}`, opts[o]);
 }
 // Only orch-quota counts running agents.

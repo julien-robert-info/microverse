@@ -715,28 +715,56 @@ function mergeReadings({ extensionObs, statuslineObs, historyObs, now }) {
 const fmtDate = (ms) =>
   new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
+const QUOTA_DEFAULTS = { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 };
+
+// The quota limits from raw option values (string, `true` for a flag without
+// value, undefined). A value is set when it is a usable string and a finite
+// number: "0" is set (an even pace), "" or "${user_config.KEY}" are not. The
+// reserve falls back to the old `weekday_reserve` option while it is unset.
+function quotaLimits({ target, reserve, weekdayReserve, reserveDays, fiveHour }) {
+  const read = (v) => (setOption(v) && Number.isFinite(Number(v)) ? Number(v) : undefined);
+  const days = read(reserveDays) ?? QUOTA_DEFAULTS.reserveDays;
+  return {
+    target: read(target) ?? QUOTA_DEFAULTS.target,
+    reserve: read(reserve) ?? read(weekdayReserve) ?? QUOTA_DEFAULTS.reserve,
+    reserveDays: Math.min(6, Math.max(0, Math.floor(days))),
+    fiveHour: read(fiveHour) ?? QUOTA_DEFAULTS.fiveHour,
+  };
+}
+
+// The weekly window as contiguous periods: `reserve` points are kept for the
+// last `days` calendar days before the reset (the reset day included), from
+// 00:00 local time. Before them the target is lowered by the reserve. One
+// period when there is no reserve to keep. Pure: nothing depends on the time.
+function quotaPeriods({ resetAt, target, reserve, days }) {
+  const windowStart = resetAt - 7 * DAY;
+  const d = Math.min(6, Math.max(0, Math.floor(Number.isFinite(days) ? days : QUOTA_DEFAULTS.reserveDays)));
+  const whole = [{ name: "whole window", start: windowStart, end: resetAt, target }];
+  if (d === 0 || !(reserve > 0)) return whole;
+  // Calendar days, not 24 h steps: a clock change keeps the 00:00 boundary.
+  const day = new Date(resetAt - 1);
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - (d - 1));
+  const reserveStart = day.getTime();
+  if (reserveStart <= windowStart || reserveStart >= resetAt) return whole;
+  return [
+    { name: "first days", start: windowStart, end: reserveStart, target: Math.max(0, target - reserve) },
+    { name: "last days", start: reserveStart, end: resetAt, target },
+  ];
+}
+
 // Counters and pacing line from the merged readings; null without a current
-// weekly reading. The weekly window is split in two periods: the weekend
-// (window start to Monday 0:00 local time) up to target - reserve %, then the
-// weekdays up to the target.
-function quotaState({ week, f, w, now, target, reserve }) {
+// weekly reading. The window is split by quotaPeriods; the pace line is
+// linear inside the period that holds `now`.
+function quotaState({ week, f, w, now, target, reserve, reserveDays }) {
   if (!w) return null;
   const used7 = Math.round(w.usedFraction * 100);
   // Without a current five-hour window the counter is back to 0.
   const used5 = f ? Math.round(f.usedFraction * 100) : 0;
 
   const windowStart = w.resetAt - 7 * DAY;
-  const monday = new Date(windowStart);
-  monday.setHours(0, 0, 0, 0);
-  do monday.setDate(monday.getDate() + 1);
-  while (monday.getDay() !== 1);
-  const weekendEnd = monday.getTime();
-  const hasWeekend = weekendEnd - windowStart <= 3 * DAY;
-
-  let period;
-  if (hasWeekend && now < weekendEnd) period = { name: "weekend", start: windowStart, end: weekendEnd, target: target - reserve };
-  else if (hasWeekend) period = { name: "weekdays", start: weekendEnd, end: w.resetAt, target };
-  else period = { name: "whole window", start: windowStart, end: w.resetAt, target };
+  const periods = quotaPeriods({ resetAt: w.resetAt, target, reserve, days: reserveDays });
+  const period = periods.find((p) => p.end > now) ?? periods.at(-1);
 
   // Usage when the period began: the last reading of this window taken before
   // it, else 0 at the window start, else the first reading inside the period.
@@ -751,7 +779,7 @@ function quotaState({ week, f, w, now, target, reserve }) {
   const expected = startUsed + (period.target - startUsed) * elapsed;
   const delta = used7 - expected;
   const reset5 = f ? ` until the 5h counter resets (${fmtDate(f.resetAt)})` : "";
-  return { used5, used7, f, w, period, expected, delta, reset5 };
+  return { used5, used7, f, w, period, periods, expected, delta, reset5 };
 }
 
 // The 5h counter can rise fast: a reading older than this may be far off.
@@ -1032,7 +1060,7 @@ module.exports = {
   mainRoot, profileTrust, approveProfile, approvalLine, approvalAsk, describeCommands,
   sanitize, validBranch,
   listWorktrees, agentWorktrees,
-  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
+  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, learnedAgentCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,

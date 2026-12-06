@@ -30,15 +30,6 @@ const statusline = require("./statusline.js");
 const GUARDED = ["microverse:morty", "microverse:rick"];
 const AT_LIMIT = ["stop", "week-limit", "no-resume", "five-hour", "no-room"];
 
-// Empty, unexpanded (`${user_config.KEY}`) or not a number: the default. An
-// empty value must never become 0, which would put every launch at a limit.
-function option(name, fallback) {
-  const raw = process.env[`CLAUDE_PLUGIN_OPTION_${name}`];
-  if (!lib.setOption(raw)) return fallback;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : fallback;
-}
-
 function main() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   if (payload.tool_name !== "Agent" && payload.tool_name !== "Task") return;
@@ -52,9 +43,14 @@ function main() {
   const modeOption = process.env.CLAUDE_PLUGIN_OPTION_QUOTA_MODE;
   if (lib.setOption(modeOption) && modeOption.trim().toLowerCase() === "off") return;
 
-  const target = option("WEEK_TARGET", 98);
-  const reserve = option("WEEKDAY_RESERVE", 30);
-  const fiveLimit = option("FIVE_HOUR_LIMIT", 90);
+  const env = process.env;
+  const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
+    target: env.CLAUDE_PLUGIN_OPTION_WEEK_TARGET,
+    reserve: env.CLAUDE_PLUGIN_OPTION_END_RESERVE,
+    weekdayReserve: env.CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE,
+    reserveDays: env.CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS,
+    fiveHour: env.CLAUDE_PLUGIN_OPTION_FIVE_HOUR_LIMIT,
+  });
   const rawFile = process.env.CLAUDE_PLUGIN_OPTION_QUOTA_FILE;
   const file = lib.setOption(rawFile) ? rawFile : lib.defaultQuotaFile();
 
@@ -76,7 +72,7 @@ function main() {
   });
   if (decided.mode !== "metered") return;
   const { week, f, w } = lib.mergeReadings({ extensionObs, statuslineObs, historyObs, now });
-  const state = lib.quotaState({ week, f, w, now, target, reserve });
+  const state = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
   if (!state) return;
 
   const running = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) }).total;
