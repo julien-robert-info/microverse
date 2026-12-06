@@ -43,6 +43,13 @@ test("sessions.md names the parameters and limits that matter", () => {
   }
 });
 
+test("inbox.md exists, is named in SKILL.md and says how to acknowledge", () => {
+  assert.ok(existsSync(join(dir, "inbox.md")));
+  assert.ok(skill.includes("${CLAUDE_PLUGIN_ROOT}/skills/orchestration/inbox.md"));
+  const text = readFileSync(join(dir, "inbox.md"), "utf8");
+  for (const word of ["orch-inbox ack", "answer", "answered-questions.md", "never an agreement"]) assert.ok(text.includes(word), word);
+});
+
 test("SKILL.md keeps its numbered sections 1 to 8", () => {
   for (let n = 1; n <= 8; n++) {
     assert.match(skill, new RegExp(`^## ${n}\\. `, "m"), `## ${n}.`);

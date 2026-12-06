@@ -18,6 +18,7 @@
 const { existsSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { agentWorktrees, approvalAsk, mainRoot, profileTrust, sanitize, validBranch } = require("./orch-lib.js");
+const { pendingEvents, readEvents } = require("./inbox-lib.js");
 
 const FIELD_MAX = 100;
 
@@ -84,6 +85,10 @@ function main() {
   } catch {
     if (detailed) lines.splice(1);
   }
+  try {
+    const waiting = pendingEvents(readEvents().events, projectDir).length;
+    if (waiting) lines.push(`Inbox: ${waiting} pending event(s) for this project; the hook shows them at the next prompt.`);
+  } catch {}
   if (transcript) lines.push(transcript);
 
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } }));
