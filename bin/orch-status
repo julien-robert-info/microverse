@@ -152,7 +152,7 @@ function quotaLines(q, dir) {
     ...late,
     `Period: ${period.name} until ${fmtDate(period.end)}, ${hours(period.end - now)} left, target ${period.target} %`,
     `Pace: expected ${pace.expected} % by now, actual ${pace.actual} % (${pace.delta >= 0 ? "+" : ""}${pace.delta} points); ${pace.left} points left for the period`,
-    `Running: ${running.total} agent${running.total === 1 ? "" : "s"} (${running.others === null ? "given" : `~${running.points} points; ${running.others} in other projects`})`,
+    `Running: ${running.total} agent${running.total === 1 ? "" : "s"} (${running.others === null ? "given" : `~${running.points} points; ${running.others} in other projects${running.conversations ? `, ${running.conversations} conversation${running.conversations === 1 ? "" : "s"} in other projects` : ""}`})`,
     agentCost.cell
       ? `Agent cost: ~${agentCost.points} points of 5h for ${agentCost.cell} (${agentCost.source}, ${agentCost.runs} runs)`
       : `Agent cost: ${agentCost.points} points of 5h (${agentCost.source})`,

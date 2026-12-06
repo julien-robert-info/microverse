@@ -254,7 +254,7 @@ if (givenCost !== null) {
   agentCost = givenCost;
   costSource = "given";
   costLine = `Agent cost: ${agentCost} points of 5h (given)`;
-  runningPoints = running * givenCost;
+  runningPoints = running * givenCost + (detected ? detected.conversations * lib.CONVERSATION_COST : 0);
 } else {
   agentCost = launched.points;
   costSource = launched.source;
@@ -264,11 +264,12 @@ if (givenCost !== null) {
     launched.source === "default"
       ? `Agent cost: ${Math.round(agentCost)} points of 5h (default)`
       : `Agent cost: ~${Math.round(agentCost)} points of 5h for ${launched.cell} (${launched.source}, ${launched.runs} runs)`;
-  runningPoints = given ? running * agentCost : lib.runningCost(detected.agents, cal, worst);
+  runningPoints = given ? running * agentCost : lib.runningTotalCost(detected, cal, worst);
 }
+const conversations = detected ? detected.conversations : null;
 const runningLine = given
   ? `Running: ${running} agent${running === 1 ? "" : "s"} (given)`
-  : `Running: ${running} agent${running === 1 ? "" : "s"} (~${Math.round(runningPoints)} points; ${runningOthers} in other projects)`;
+  : `Running: ${running} agent${running === 1 ? "" : "s"} (~${Math.round(runningPoints)} points; ${runningOthers} in other projects${conversations ? `, ${conversations} conversation${conversations === 1 ? "" : "s"} in other projects` : ""})`;
 
 const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const fmt = lib.fmtDate;
@@ -301,7 +302,7 @@ if (json) {
     period: { name: period.name, start: period.start, end: period.end, target: period.target },
     periods: periods.map((p) => ({ name: p.name, start: p.start, end: p.end, target: p.target })),
     pace: { expected: Math.round(expected), actual: used7, delta: Math.round(delta), left },
-    running: { total: running, others: runningOthers, points: given ? null : Math.round(runningPoints) },
+    running: { total: running, others: runningOthers, conversations, points: given ? null : Math.round(runningPoints) },
     agentCost: { points: Math.max(1, Math.round(agentCost)), runs: costRuns, cell: costCell, source: costSource },
     advice,
     warnings: [...startNotes, ...calNotes, ...lateNotes].map((t) => lib.sanitize(t)),
