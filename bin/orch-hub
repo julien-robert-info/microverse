@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// The account's project registry (~/.claude/microverse/projects.json) and the
+// hub folder: the folder where the user opens the conversation that follows
+// all projects. The only writer of the registry.
+//
+// orch-hub init [--move]                    make the current folder the hub (marker file + registry)
+// orch-hub add <folder> [--name <n>]        register the project whose main worktree holds <folder>
+// orch-hub remove <name>                    unregister it; no project file is touched
+// orch-hub rank <name> <n>                  1 goes first; equal ranks are allowed
+// orch-hub pause <name> | resume <name>
+//                  [--via board|hub|cli] [--author user|hub|orchestrator]   also leave an event for "hub" in the inbox
+// orch-hub session <name> <local_id|none>   the conversation the hub last used for the project
+// orch-hub status [--json]                  every project's rank, trust, activity, agents, questions, inbox;
+//                                           only in the hub folder (exit 1 elsewhere)
+//
+// Exit 2, with nothing written, on any refusal. Contract: docs/hub-contract.md.
+"use strict";
+
+const { existsSync, realpathSync, statSync, unlinkSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { dirname, join, resolve } = require("node:path");
+const { fail, mainRoot, parseArgs } = require("../scripts/orch-lib.js");
+const { AUTHORS, VIAS, appendEvent } = require("../scripts/inbox-lib.js");
+const { NAME, SESSION, defaultName, hubStatus, isHub, isoSeconds, markerFile, readRegistry, samePath, statusText, writeRegistry } = require("../scripts/hub-lib.js");
+
+const opts = parseArgs(process.argv.slice(2), { flags: ["json", "move"] });
+const [command, ...args] = opts._;
+
+function only(allowed, positional) {
+  for (const k of Object.keys(opts)) if (k !== "_" && !allowed.includes(k)) fail(`unknown option: --${k}`);
+  if (args.length !== positional) fail(`${command} takes ${positional} argument(s)`);
+}
+
+function text(name) {
+  const v = opts[name];
+  if (v === undefined) return undefined;
+  if (typeof v !== "string") fail(`--${name} needs a value`);
+  return v;
+}
+
+// A registry that exists but cannot be read is never replaced.
+function load() {
+  const { registry, problem } = readRegistry();
+  if (!registry) fail(`the registry is not usable (${problem}); fix or remove it first`);
+  return registry;
+}
+
+function find(registry, name) {
+  const p = registry.projects.find((x) => x.name === name);
+  if (!p) fail(`no such project: ${name}`);
+  return p;
+}
+
+const hasProfile = (root) => existsSync(join(root, ".claude", "orchestration", "profile.json"));
+const real = (dir) => realpathSync.native(dir);
+
+function init() {
+  only(["move"], 0);
+  const here = real(process.cwd());
+  if (hasProfile(here)) fail("this folder has an orchestration profile: it is a project, not the hub");
+  const main = mainRoot(here);
+  if (main && hasProfile(main)) fail(`this folder is inside the project ${main}: the hub lives outside every project`);
+  const registry = load();
+  const old = registry.hub;
+  if (old && !samePath(old, here) && !opts.move) fail(`the hub is already ${old}; use --move to make this folder the hub`);
+  const marker = markerFile(here);
+  mkdirSync(dirname(marker), { recursive: true });
+  writeFileSync(marker, `${JSON.stringify({ v: 1 })}\n`);
+  registry.hub = here;
+  writeRegistry(registry);
+  // The old folder no longer is the hub (the registry decides); its marker goes too.
+  if (old && !samePath(old, here)) {
+    try {
+      if (JSON.parse(readFileSync(markerFile(old), "utf8")).v === 1) unlinkSync(markerFile(old));
+    } catch {}
+  }
+  console.log(`hub: ${here}`);
+}
+
+function add() {
+  only(["name"], 1);
+  const folder = resolve(args[0]);
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) fail(`no such folder: ${folder}`);
+  const main = mainRoot(folder);
+  if (!main || !existsSync(main)) fail(`no repository found for ${folder}`);
+  const root = real(main);
+  if (!hasProfile(root)) fail(`${root} has no .claude/orchestration/profile.json (run /microverse:init there first)`);
+  const name = text("name") ?? defaultName(root);
+  if (name === undefined || name === null) fail("no name can be made from the folder name: pass --name");
+  if (!NAME.test(name)) fail("--name must be 1 to 24 characters of a-z, 0-9 and -");
+  const registry = load();
+  if (registry.projects.some((p) => p.name === name)) fail(`the name ${name} is already used`);
+  const twin = registry.projects.find((p) => samePath(p.root, root));
+  if (twin) fail(`${root} is already registered as ${twin.name}`);
+  const rank = registry.projects.reduce((m, p) => Math.max(m, p.rank), 0) + 1;
+  registry.projects.push({ name, root, rank, paused: false, session: null, added: isoSeconds() });
+  writeRegistry(registry);
+  console.log(`${name}: rank ${rank}, ${root}`);
+}
+
+function remove() {
+  only([], 1);
+  const registry = load();
+  find(registry, args[0]);
+  registry.projects = registry.projects.filter((p) => p.name !== args[0]);
+  writeRegistry(registry);
+}
+
+// The registry first, so that the quota follows at once; then the trace for the
+// hub conversation. The event can fail on its own (the line is validated), and
+// is then reported, the registry change standing.
+function change(name, edit, kind, value) {
+  const via = text("via") ?? "cli";
+  const author = text("author") ?? "user";
+  if (!VIAS.includes(via)) fail(`--via must be one of ${VIAS.join(", ")}`);
+  if (!AUTHORS.includes(author)) fail(`--author must be one of ${AUTHORS.join(", ")}`);
+  const registry = load();
+  const p = find(registry, name);
+  edit(p);
+  writeRegistry(registry);
+  const fields = { kind, target: "hub", author, via };
+  if (value !== undefined) fields.value = value;
+  try {
+    appendEvent(fields);
+  } catch (e) {
+    fail(`${name} updated, but the inbox event was not written: ${e.message}`);
+  }
+}
+
+function rank() {
+  only(["via", "author"], 2);
+  if (!/^[1-9]\d{0,8}$/.test(args[1])) fail("rank must be an integer of at least 1");
+  const n = Number(args[1]);
+  change(args[0], (p) => (p.rank = n), "rank", n);
+}
+
+function pauseOrResume(paused) {
+  only(["via", "author"], 1);
+  change(args[0], (p) => (p.paused = paused), paused ? "pause" : "resume");
+}
+
+function session() {
+  only([], 2);
+  if (args[1] !== "none" && !SESSION.test(args[1])) fail("the session id must be local_… (letters, digits, hyphens) or none");
+  const registry = load();
+  find(registry, args[0]).session = args[1] === "none" ? null : args[1];
+  writeRegistry(registry);
+}
+
+// Exit 1, with an {error} object under --json, when this is not the hub.
+function status() {
+  only(["json"], 0);
+  const stop = (message) => {
+    if (opts.json) console.log(JSON.stringify({ v: 1, error: message }));
+    else console.error(message);
+    process.exitCode = 1;
+  };
+  const { registry, problem } = readRegistry();
+  if (!registry) return stop(`the registry is not usable (${problem})`);
+  if (!isHub(process.cwd(), registry)) return stop(`not the hub folder (the hub is ${registry.hub ?? "not set: run orch-hub init in it"})`);
+  const result = hubStatus(registry);
+  console.log(opts.json ? JSON.stringify(result) : statusText(result));
+}
+
+const commands = { init, add, remove, rank, pause: () => pauseOrResume(true), resume: () => pauseOrResume(false), session, status };
+if (!Object.hasOwn(commands, command)) fail("usage: orch-hub init|add|remove|rank|pause|resume|session|status (see the header of this script)");
+commands[command]();
