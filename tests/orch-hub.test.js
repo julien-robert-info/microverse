@@ -306,9 +306,19 @@ test("T9: the registry stays readable while 100 ranks rewrite it", async () => {
   let out = "";
   reader.stdout.on("data", (d) => (out += d));
   const done = new Promise((res) => reader.on("close", res));
-  for (let i = 1; i <= 100; i++) assert.equal(hub(home, folder, "rank", "alpha", String(i)).code, 0);
-  reader.stdin.end();
-  await done;
+  // The reader loops until its stdin closes: close it even when a rank fails,
+  // or the child keeps the test runner alive forever.
+  try {
+    for (let i = 1; i <= 100; i++) {
+      const r = hub(home, folder, "rank", "alpha", String(i));
+      assert.equal(r.code, 0, `rank ${i}: ${r.out}`);
+    }
+  } finally {
+    reader.stdin.end();
+    const kill = setTimeout(() => reader.kill(), 10000);
+    await done;
+    clearTimeout(kill);
+  }
   const { ok, bad } = JSON.parse(out);
   assert.equal(bad, 0);
   assert.ok(ok > 0);
