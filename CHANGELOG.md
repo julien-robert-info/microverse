@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hub: `orch-hub` keeps the account's project registry (`~/.claude/microverse/projects.json`: name, root, rank, paused, session) and marks a folder as the hub (`init`, `add`, `remove`, `rank`, `pause`, `resume`, `session`); `orch-hub status [--json]`, run in the hub folder, reads files only and gives each project's trust, last conversation activity, running agents, raw missions and questions sections and pending inbox events. Rank, pause and resume leave an event for the hub in the inbox. Nothing changes until `orch-hub init` is run. Contract in `docs/hub-contract.md`.
 - Inbox: `orch-inbox` (`add`, `ack`, `pending`, `list`) keeps the user's decisions (answers, ranks, pause, notes) in one append-only file, `~/.claude/microverse/inbox.jsonl`, with the schema of `docs/inbox-contract.md`. The `inbox-hook` `UserPromptSubmit` hook shows an orchestrator the events waiting for its project (approved profile only), `after-compact` counts them at the start of a conversation, and `skills/orchestration/inbox.md` says how to apply and acknowledge them.
 - Board: `/board` is registered at the start of every session, with or without a profile; with no profile it answers `No orchestration profile in this project. Run /microverse:init to set it up.` and opens nothing, and nothing else starts.
 - `board_autoopen` option (`desktop`, `always`, `off`; default `desktop`): where the Board pane opens by itself at the start of a session with a profile; `/board` always opens it.
