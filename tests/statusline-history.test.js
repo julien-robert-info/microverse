@@ -221,26 +221,18 @@ function quotaAccount() {
 const run = (fx, extra = []) => script("orch-quota", ["--file", fx.file, ...extra], fx.cwd, fx.acc.env);
 const lineOf = (r, prefix) => r.out.split("\n").find((l) => l.startsWith(prefix));
 
-// Latest Monday 00:00 local time not after `t`.
-function mondayBefore(t) {
-  const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  while (d.getDay() !== 1) d.setDate(d.getDate() - 1);
-  return d.getTime();
-}
-
-test("T8: the usage at the start of the weekday period comes from the history", (t) => {
+test("T8: the usage at the start of the weekday period comes from the history", () => {
   const now = Date.now();
-  const monday = mondayBefore(now);
-  // The window began Sunday 23:00 and has less than an hour left on Sundays 23:00-24:00 only.
-  // Late in the week the two expected paces are too close to tell apart (20 points x (1 - elapsed)).
-  if ((now - monday) / (7 * DAY - HOUR) > 0.8) return t.skip("late in the week");
+  // A reset two days ahead keeps `now` inside the reserve period on any day of
+  // the week, at 40-60 % of it: the two expected paces stay far apart.
+  const resetsAt = now + 2 * DAY;
+  const { target, reserve, reserveDays } = lib.QUOTA_DEFAULTS;
+  const period = lib.quotaPeriods({ resetAt: resetsAt, target, reserve, days: reserveDays }).find((p) => p.end > now);
+  assert.equal(period.name, "last days");
   const fx = quotaAccount();
-  const start = monday - HOUR;
-  const resetsAt = start + 7 * DAY;
   const home = fx.acc.home;
   writeHistory(home, [
-    { at: monday - 30 * MIN, type: "seven-day", used: 30, resetsAt },
+    { at: period.start - 30 * MIN, type: "seven-day", used: 30, resetsAt },
     { at: now - 2 * MIN, type: "seven-day", used: 50, resetsAt },
   ]);
   mkdirSync(sessionDir(home), { recursive: true });
@@ -249,11 +241,11 @@ test("T8: the usage at the start of the weekday period comes from the history", 
   assert.equal(r.code, 0, r.out);
   const m = /Pace: expected (\d+) % by now, actual 50 %/.exec(r.out);
   assert.ok(m, r.out);
-  const elapsed = (Date.now() - monday) / (resetsAt - monday);
-  const fromHistory = 30 + (98 - 30) * elapsed;
-  const fromSession = 50 + (98 - 50) * elapsed;
+  const elapsed = (Date.now() - period.start) / (period.end - period.start);
+  const fromHistory = 30 + (period.target - 30) * elapsed;
+  const fromSession = 50 + (period.target - 50) * elapsed;
   assert.ok(Math.abs(Number(m[1]) - fromHistory) <= 1.5, `${m[1]} vs ${fromHistory}`);
-  if (Math.abs(fromHistory - fromSession) > 4) assert.ok(Math.abs(Number(m[1]) - fromSession) > 1.5);
+  assert.ok(Math.abs(Number(m[1]) - fromSession) > 1.5, `${m[1]} vs ${fromSession}`);
 });
 
 test("T9: the counter age comes from the session file, not an older history line of the same value", () => {
