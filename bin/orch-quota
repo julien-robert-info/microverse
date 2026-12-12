@@ -311,7 +311,7 @@ if (json) {
     pace: { expected: Math.round(expected), actual: used7, delta: Math.round(delta), left },
     running: { total: running, others: runningOthers, conversations, points: given ? null : Math.round(runningPoints) },
     agentCost: { points: Math.max(1, Math.round(agentCost)), runs: costRuns, cell: costCell, source: costSource },
-    priority,
+    priority: priority && { ...priority, reserve: Math.round(priority.reserve) },
     advice,
     warnings: [...startNotes, ...calNotes, ...lateNotes].map((t) => lib.sanitize(t)),
     history,

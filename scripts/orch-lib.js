@@ -796,8 +796,8 @@ const FIVE_HOUR_COST = 15; // points of the five-hour counter one agent may use
 function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 = "", running = 0, agentCost = FIVE_HOUR_COST, runningPoints = running * agentCost, launchCost = agentCost, reserve = 0, paused = false }) {
   if (used7 >= target) return { level: "stop", more: 0, text: `stop: no more resuming agents (≥ ${target} %); keep the rest for end-of-week questions` };
   if (used7 >= target - AGENT_COST) return { level: "week-limit", more: 0, text: `no new agent (≥ ${target - AGENT_COST} %): finish, review and merge the running ones` };
-  if (paused) return { level: "paused", more: 0, text: "Paused by the hub: no new agent; finish the running ones." };
   if (used5 >= fiveLimit + FIVE_HOUR_RESUME) return { level: "no-resume", more: 0, text: `no more resuming agents${reset5}` };
+  if (paused) return { level: "paused", more: 0, text: "Paused by the hub: no new agent; finish the running ones." };
   if (used5 >= fiveLimit) return { level: "five-hour", more: 0, text: `no new agent${reset5}` };
   if (used7 >= period || delta > AHEAD) return { level: "smooth", more: 0, text: "smooth out: no new agent until the counter drops back under the line" };
   // Each running agent keeps its share of the room left under the five-hour

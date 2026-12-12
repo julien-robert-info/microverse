@@ -120,8 +120,10 @@ test("T5: the current project is paused: level paused; the weekly limit still co
   // Week at 97 % of a 98 % target: within 3 points, `week-limit` wins; at 99 %, `stop`.
   assert.equal(quotaJson([], registry, [], quotaFile({ week: 0.97 })).advice.level, "week-limit");
   assert.equal(quotaJson([], registry, [], quotaFile({ week: 0.99 })).advice.level, "stop");
-  // A 5h counter at its limit is also behind the pause.
-  assert.equal(quotaJson([], registry, [], quotaFile({ five: 0.95 })).advice.level, "paused");
+  // A pause never loosens the advice: 5 points over the 5h limit, resuming is
+  // already stopped; between the limit and that, the pause wins over `five-hour`.
+  assert.equal(quotaJson([], registry, [], quotaFile({ five: 0.95 })).advice.level, "no-resume");
+  assert.equal(quotaJson([], registry, [], quotaFile({ five: 0.92 })).advice.level, "paused");
 });
 
 test("T6: paceDecision: room for one agent without the reserve, none with it", () => {
@@ -193,7 +195,16 @@ test("T8: the hook asks when the reserve takes the room, and when the project is
   assert.match(asked.permissionDecisionReason, new RegExp(`${Math.round(WORST)} kept for higher-priority projects`));
   const paused = guard(10, [], [["proj-a", 1, true]]);
   assert.equal(paused.permissionDecision, "ask");
-  assert.match(paused.permissionDecisionReason, /Paused by the hub/);
+  assert.match(paused.permissionDecisionReason, /Paused by the hub: no new agent; finish the running ones\. 5h/);
+});
+
+test("T8b: orch-quota passes the reserve to the advice: same fixture as the hook", () => {
+  const file = () => quotaFile({ five: 0.6 });
+  const kept = quotaJson([["proj-b", MIN]], [["proj-a", 2], ["proj-b", 1]], [], file());
+  assert.equal(kept.advice.level, "no-room");
+  assert.equal(kept.priority.reserve, Math.round(WORST));
+  const free = quotaJson([["proj-b", MIN]], [["proj-a", 1], ["proj-b", 1]], [], file());
+  assert.equal(free.advice.level, "launch");
 });
 
 test("T9: the Priority line shows only with a reserve or a pause", () => {

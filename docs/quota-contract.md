@@ -123,8 +123,8 @@ conversation stay counted as agents. The text line `Running:` ends with
 `priority` comes from the account's hub registry (`~/.claude/microverse/projects.json`,
 `docs/hub-contract.md`), added to the object without changing `v`: `rank` is the
 project's rank (integer, at least 1; 1 goes first), `paused` its pause, `reserve`
-the points of the 5 h counter kept for projects of a better rank (number, 0 when
-paused), `ahead` the names of those projects, best rank first. A project of a better
+the points of the 5 h counter kept for projects of a better rank (integer, rounded
+like `running.points`; 0 when paused), `ahead` the names of those projects, best rank first. A project of a better
 rank counts only if it is not paused and a conversation of it wrote its last
 timestamp within the last 10 minutes (same rule as `running.conversations`); each
 one keeps the dearest launch (`launchCost` without a launch, at least 1 point), once.
@@ -400,8 +400,8 @@ The levels, in the order they are tested (the first that applies wins):
 |---|---|---|
 | `stop` | weekly counter at or above the target: no resuming either | 0 |
 | `week-limit` | within 3 points of the target: no new agent | 0 |
-| `paused` | the hub's registry marks this project paused: no new agent, the running ones finish and may be resumed | 0 |
 | `no-resume` | 5 h counter 5 points or more above its limit: no resuming | 0 |
+| `paused` | the hub's registry marks this project paused: no new agent, the running ones finish and may be resumed (only while there is a quota decision: with quota off, in mode `ask` or with no reading, the pause is not enforced) | 0 |
 | `five-hour` | 5 h counter at its limit: no new agent | 0 |
 | `smooth` | ahead of the pacing line by more than 5 points, or at the period target: no new agent | 0 |
 | `no-room` | the room left under the 5 h limit does not fit one more agent beside the running ones and the `priority.reserve` | 0 |
@@ -416,7 +416,7 @@ and always exits 0. Its answer is on stdout, as JSON under `hookSpecificOutput`
 (`hookEventName: "PreToolUse"`), one of:
 
 - `permissionDecision: "ask"` with `permissionDecisionReason` (a string): the
-  level is `stop`, `week-limit`, `paused`, `no-resume`, `five-hour` or `no-room`. The user
+  level is `stop`, `week-limit`, `no-resume`, `paused`, `five-hour` or `no-room`. The user
   confirms or refuses the launch.
 - `additionalContext` (a string): the level is `smooth`, and/or the five-hour
   reading is older than 15 minutes. The launch goes on, the model is told.
