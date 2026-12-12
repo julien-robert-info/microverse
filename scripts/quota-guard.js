@@ -28,7 +28,7 @@ const lib = require("./orch-lib.js");
 const statusline = require("./statusline.js");
 
 const GUARDED = ["microverse:morty", "microverse:rick"];
-const AT_LIMIT = ["stop", "week-limit", "no-resume", "five-hour", "no-room"];
+const AT_LIMIT = ["stop", "week-limit", "paused", "no-resume", "five-hour", "no-room"];
 
 function main() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
@@ -84,8 +84,14 @@ function main() {
   const launch = lib.launchCost(cal, { role: type, model, effort });
   // An agent without a cell of its own (another type)
   // costs the dearest launch, whatever this one is.
-  const runningPoints = lib.runningTotalCost(counted, cal, lib.launchCost(cal, null).points);
+  const worst = lib.launchCost(cal, null).points;
+  const runningPoints = lib.runningTotalCost(counted, cal, worst);
+  // The hub's priorities, as in orch-quota; a registry that cannot be read
+  // changes nothing here.
+  const { priority } = lib.projectPriority(lib.mainRoot(projectDir) ?? projectDir, counted.activeProjects, worst);
   const { level, text } = lib.paceDecision({
+    reserve: priority?.reserve ?? 0,
+    paused: priority?.paused ?? false,
     used7: state.used7,
     used5: state.used5,
     delta: state.delta,
@@ -104,7 +110,7 @@ function main() {
   if (AT_LIMIT.includes(level)) {
     const reading = f ? `reading ${Math.round((now - f.observedAt) / 60e3)} min old` : "no current reading";
     const reason =
-      `Quota: ${text}. 5h ${state.used5} % (${reading}), week ${state.used7} %, ${running} running (~${Math.round(runningPoints)} points), ~${Math.round(launch.points)} points for this launch. ` +
+      `Quota: ${text.replace(/\.$/, "")}. 5h ${state.used5} % (${reading}), week ${state.used7} %, ${running} running (~${Math.round(runningPoints)} points), ~${Math.round(launch.points)} points for this launch. ` +
       "Confirm to launch anyway.";
     out({ permissionDecision: "ask", permissionDecisionReason: reason.replace(/\s+/g, " ") });
     return;

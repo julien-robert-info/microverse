@@ -47,8 +47,9 @@ const isInt = (n) => Number.isInteger(n);
 test("T1 metered: exact keys, types and units of the reading", () => {
   const { code, out, now } = metered();
   assert.equal(code, 0);
-  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "history", "limits", "mode", "pace", "period", "periods", "project", "running", "v", "warnings"]);
+  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "history", "limits", "mode", "pace", "period", "periods", "priority", "project", "running", "v", "warnings"]);
   assert.equal(out.v, 1);
+  assert.equal(out.priority, null, "no registry: null");
   assert.equal(out.mode, "metered");
   assert.equal(typeof out.project, "string");
   assert.deepEqual(keys(out.counters), ["five", "week"]);

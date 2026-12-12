@@ -271,11 +271,18 @@ const runningLine = given
   ? `Running: ${running} agent${running === 1 ? "" : "s"} (given)`
   : `Running: ${running} agent${running === 1 ? "" : "s"} (~${Math.round(runningPoints)} points; ${runningOthers} in other projects${conversations ? `, ${conversations} conversation${conversations === 1 ? "" : "s"} in other projects` : ""})`;
 
+// The hub's priorities: a better-ranked project with an active conversation keeps
+// the room of one launch. Unknown projects (`--running` given) reserve nothing.
+const here = lib.mainRoot(process.cwd()) ?? process.cwd();
+const { priority, problem: priorityProblem } = lib.projectPriority(here, detected?.activeProjects ?? [], worst);
+if (priorityProblem) calNotes.push(priorityProblem);
+const priorityLine = lib.priorityLine(priority);
+
 const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
 
-const advice = lib.paceDecision({ used7, used5, delta, target, period: period.target, fiveLimit, reset5, running, runningPoints, launchCost: agentCost });
+const advice = lib.paceDecision({ used7, used5, delta, target, period: period.target, fiveLimit, reset5, running, runningPoints, launchCost: agentCost, reserve: priority?.reserve ?? 0, paused: priority?.paused ?? false });
 
 const age = now - Math.max(w.observedAt, f?.observedAt ?? 0);
 const src = (r) => `${r.source === "statusline" ? "status line" : "extension"}, ${lib.fmtAge(now - r.observedAt)} ago`;
@@ -304,6 +311,7 @@ if (json) {
     pace: { expected: Math.round(expected), actual: used7, delta: Math.round(delta), left },
     running: { total: running, others: runningOthers, conversations, points: given ? null : Math.round(runningPoints) },
     agentCost: { points: Math.max(1, Math.round(agentCost)), runs: costRuns, cell: costCell, source: costSource },
+    priority: priority && { ...priority, reserve: Math.round(priority.reserve) },
     advice,
     warnings: [...startNotes, ...calNotes, ...lateNotes].map((t) => lib.sanitize(t)),
     history,
@@ -333,4 +341,5 @@ console.log(`Period: ${period.name} until ${fmt(period.end)}, ${hours(period.end
 console.log(`Pace: expected ${Math.round(expected)} % by now, actual ${used7} % (${delta >= 0 ? "+" : ""}${Math.round(delta)} points); ${left} points left for the period`);
 console.log(runningLine);
 console.log(costLine);
+if (priorityLine) console.log(priorityLine);
 console.log(`Advice: ${advice.text}`);

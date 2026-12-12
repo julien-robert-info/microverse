@@ -87,7 +87,14 @@ transcripts written in the last 10 minutes, in every project, `meeseeks` left
 out) so that orchestrators of several projects share one room. The room left
 also keeps 6 points per active conversation of another project (a session opened
 for a mission in another repository, or one of yours: its last written
-timestamp is under 10 minutes old); its agents count as agents. `orch-quota`
+timestamp is under 10 minutes old); its agents count as agents. When a hub
+ranks the projects (`Priority:` line, `priority` in `--json`), the room also
+keeps one launch for each better-ranked project that has an active conversation,
+and a project the hub paused gets `Paused by the hub: no new agent; finish the
+running ones.` The pause comes after the week limits and the end of resuming
+(5 points over the 5h limit), so it never loosens the advice. It is not
+enforced when the quota is off or not measured (no decision is made then).
+`orch-quota`
 learns the
 cost of each cell from the past runs (ratio of 5h points per dollar times the
 median cost of the cell, else of its model, else of its role, else 15 points;
