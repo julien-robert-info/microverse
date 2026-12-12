@@ -2,6 +2,8 @@ import type { AgentInfo, EngineInterface, PluginOptions } from 'claude-code'
 
 import type {
   Heavy,
+  HubState,
+  HubStatus,
   Light,
   LightAgent,
   LightState,
@@ -14,6 +16,7 @@ import type {
 type Engine = EngineInterface
 
 export const PROFILE = '.claude/orchestration/profile.json'
+const HUB_MARKER = '.claude/orchestration/hub.json'
 const STATE_FILE = 'CLAUDE.local.md'
 // A session id is a folder name under the project: same test as quota.ts.
 const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/
@@ -96,6 +99,104 @@ export async function liveArgs($: Engine): Promise<string[]> {
 // into an imported function only when it is one.
 export function hasProfile($: Engine, root: string): Promise<boolean> {
   return $.fs.exists(at(root, PROFILE)).catch(() => false)
+}
+
+// Rule R-L2: the marker the hub folder carries. A profile wins over it: a
+// project is never read as the hub. Whether the registry names the folder is
+// checked by `orch-hub status` itself, whose error the view shows.
+export async function modeOf($: Engine, root: string): Promise<'project' | 'hub' | null> {
+  if (await hasProfile($, root)) {
+    return 'project'
+  }
+
+  const marker = at(root, HUB_MARKER)
+  if (!(await $.fs.exists(marker).catch(() => false))) {
+    return null
+  }
+  // The marker is `{"v":1}`: a file of another shape is not the hub's.
+  try {
+    return (JSON.parse(await $.fs.read(marker)) as { v?: unknown }).v === 1 ? 'hub' : null
+  } catch {
+    return null
+  }
+}
+
+const HUB_TIMEOUT_MS = 30_000
+const BLOCK_MAX = 16 * 1024
+
+// `orch-hub <args>` from the hub folder: no `optionArgs` or `liveArgs`, which
+// belong to orch-status. Throws the reason on a run that did not exit 0.
+export async function runHub(
+  $: Engine,
+  root: string,
+  args: string[],
+): Promise<{ exitCode: number; stdout: string }> {
+  return $.process.run(['node', `${$.plugin.root}/bin/orch-hub`, ...args], {
+    cwd: root,
+    timeoutMs: HUB_TIMEOUT_MS,
+  })
+}
+
+const isHubStatus = (json: unknown): json is HubStatus =>
+  typeof json === 'object' &&
+  json !== null &&
+  (json as { v?: unknown }).v === 1 &&
+  Array.isArray((json as { projects?: unknown }).projects)
+
+// One `orch-hub status --json` read: files only, no git. The previous good
+// value stays when this one fails and the reason is kept apart.
+export async function readHub($: Engine, root: string, previous: HubState | null): Promise<HubState> {
+  const base: HubState = previous ?? {
+    status: null,
+    readAt: null,
+    error: null,
+    open: null,
+    blocks: {},
+    refusal: null,
+  }
+  const fail = (line: string): HubState => ({ ...base, error: `orch-hub: ${line}` })
+  let out: { exitCode: number; stdout: string }
+  try {
+    out = await runHub($, root, ['status', '--json'])
+  } catch (error) {
+    return fail(reasonOf(error))
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(out.stdout.trim())
+  } catch {
+    return fail('unreadable output')
+  }
+  const message = (json as { error?: unknown } | null)?.error
+  if (typeof message === 'string') {
+    return fail(reasonOf(message))
+  }
+  if (!isHubStatus(json) || out.exitCode !== 0) {
+    return fail(isHubStatus(json) ? `exit ${out.exitCode}` : 'unreadable output')
+  }
+
+  return { ...base, status: json, readAt: await $.clock.now(), error: null }
+}
+
+// The raw block of a question, for the detail. The text is parsed by the
+// caller, as the project mode parses a notes file.
+export async function readHubBlock(
+  $: Engine,
+  root: string,
+  name: string,
+  id: string,
+): Promise<{ markdown: string | null; error: string | null }> {
+  try {
+    const out = await runHub($, root, ['question', name, id, '--json'])
+    const json = JSON.parse(out.stdout.trim()) as { block?: unknown; error?: unknown }
+    if (out.exitCode === 0 && typeof json.block === 'string') {
+      return { markdown: json.block.slice(0, BLOCK_MAX), error: null }
+    }
+
+    return { markdown: null, error: reasonOf(json.error ?? `exit ${out.exitCode}`) }
+  } catch (error) {
+    return { markdown: null, error: reasonOf(error) }
+  }
 }
 
 const sectionOf = (lines: string[], title: RegExp): string[] => {
