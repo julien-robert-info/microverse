@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Plugin icon: `.claude-plugin/icon.svg`, a car battery with a porthole onto a small inhabited planet.
+- Plugin icon: `.claude-plugin/icon.svg`, an isometric purple battery with a porthole onto a small inhabited planet.
 
 ## [0.7.0] - 2026-12-12
 
