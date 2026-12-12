@@ -47,18 +47,21 @@ function registryProblem(r) {
   return null;
 }
 
-// During a rename Windows can refuse an open for a few milliseconds.
+// While another process reads the file, Windows refuses a rename onto it (and
+// an open during a rename); under load this can last well over a second.
 const TRANSIENT = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RETRY_BUDGET_MS = 5000;
 function pause(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 function retrying(fn) {
-  for (let i = 0; ; i++) {
+  const deadline = Date.now() + RETRY_BUDGET_MS;
+  for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
     try {
       return fn();
     } catch (e) {
-      if (!TRANSIENT.has(e.code) || i >= 40) throw e;
-      pause(10);
+      if (!TRANSIENT.has(e.code) || Date.now() >= deadline) throw e;
+      pause(wait);
     }
   }
 }
