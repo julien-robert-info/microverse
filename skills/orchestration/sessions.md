@@ -101,3 +101,10 @@ active session in another project, and count its agents: see `budget.md`.
 
 Without `start_session`, ask the user to open a conversation in that folder and
 give them the prompt of § 3, filled in.
+
+## 10. Opened by a hub
+
+A conversation a microverse hub opened for the whole repository has no imposed
+mission: it applies the inbox events and reports in one line. The hub's
+prompts, detaching and the quota are in `skills/hub/SKILL.md`; the rules of §§
+1-9 do not change.

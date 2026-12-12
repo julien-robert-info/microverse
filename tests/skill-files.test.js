@@ -50,6 +50,27 @@ test("inbox.md exists, is named in SKILL.md and says how to acknowledge", () => 
   for (const word of ["orch-inbox ack", "answer", "answered-questions.md", "never an agreement"]) assert.ok(text.includes(word), word);
 });
 
+test("T7: the hub skill exists, names what it must and launches no agent", () => {
+  const file = join(ROOT, "skills", "hub", "SKILL.md");
+  assert.ok(existsSync(file));
+  const text = readFileSync(file, "utf8");
+  assert.match(text, /^---\nname: hub\n/);
+  for (const word of ["user_asked", "list_sessions", "orch-inbox", "orch-hub", "mcp__ccd_session_mgmt__detach_session", "ToolSearch", "SendMessage"]) {
+    assert.ok(text.includes(word), word);
+  }
+  assert.ok(!text.includes("Agent("), "no Agent( call");
+  assert.ok(!/[A-Za-z]:[\\/]Users|\/home\//.test(text), "no personal path");
+});
+
+test("sessions.md has a short section for sessions opened by a hub, pointing at the hub skill", () => {
+  const text = readFileSync(join(dir, "sessions.md"), "utf8");
+  const section = text.split(/^## 10\. Opened by a hub\n/m)[1];
+  assert.ok(section, "## 10. Opened by a hub");
+  assert.ok(section.trim().split("\n").length <= 5);
+  assert.ok(section.includes("skills/hub/SKILL.md"));
+  for (let n = 1; n <= 9; n++) assert.match(text, new RegExp(`^## ${n}\\. `, "m"));
+});
+
 test("SKILL.md keeps its numbered sections 1 to 8", () => {
   for (let n = 1; n <= 8; n++) {
     assert.match(skill, new RegExp(`^## ${n}\\. `, "m"), `## ${n}.`);
