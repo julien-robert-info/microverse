@@ -41,6 +41,16 @@ agent held back, and the quota guard stays silent. The reasons are
 `quota_mode=off` (the setting), `no quota windows, from get_usage` or `said by
 the user` (the `orch-reading --none` record), and `no counter source`.
 
+## Maximum agents
+
+`max_agents` (setting, `--max-agents`, default 2, at least 1) is a fixed ceiling
+on the agents running at once, all projects of the account together, with or
+without quota. The advice's `more` is the pacing's figure cut to
+`max_agents - running` (never below 0). When the ceiling alone makes it 0 the
+level stays and the text reads `at most N agents, k running`. With quota off
+the advice is `no quota: at most N agents (k running)` and `more` is the room
+left. An invalid value reads as 2, with a warning.
+
 ## The periods
 
 The weekly window starts at `resetAt` − 7 days. It splits into two periods:

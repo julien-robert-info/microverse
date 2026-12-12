@@ -69,6 +69,13 @@
       "description": "auto: pace agents on the 5-hour and weekly counters when a source exists; off: no pacing (API key, Bedrock, Vertex, gateway).",
       "default": "auto"
     },
+    "max_agents": {
+      "type": "number",
+      "title": "Maximum agents at once",
+      "description": "Fixed ceiling on the agents running at once, all projects of the account together, with or without quota pacing.",
+      "default": 2,
+      "min": 1
+    },
     "board_autoopen": {
       "type": "string",
       "title": "Board opens at start",

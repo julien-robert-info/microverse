@@ -154,13 +154,19 @@ integer %.
   "v": 1,
   "mode": "off",
   "reason": "quota_mode=off",
-  "advice": { "level": "off", "more": 0, "text": "no quota: no pacing" },
+  "running": { "total": 0, "others": 0, "conversations": 0, "points": null },
+  "maxAgents": 2,
+  "advice": { "level": "off", "more": 2, "text": "no quota: at most 2 agents (0 running)" },
   "warnings": ["Warning: quota_mode \"x\" unknown, read as auto."]
 }
 ```
 
+`maxAgents` (integer >= 1, the `max_agents` setting) is also in the metered
+form; `advice.more` never exceeds `max(0, maxAgents - running.total)`. In the
+off form `running` has the metered shape, `points` always `null`.
+
 Exit code 0, and no `error` key: off is a normal answer, not a failure.
-Absent: `counters`, `limits`, `period`, `periods`, `pace`, `running`, `agentCost`,
+Absent: `counters`, `limits`, `period`, `periods`, `pace`, `agentCost`,
 `history`. `warnings` is absent when there is none (unlike metered, where it is
 an empty array). `reason` is one of `quota_mode=off`, `no quota windows, from
 get_usage`, `no quota windows, said by the user`, `no counter source`. The text
