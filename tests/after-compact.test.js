@@ -246,3 +246,71 @@ test("a hostile commit subject and branch name reach the context cleaned and bou
     assert.ok(row.includes("…"));
   }
 });
+
+// A hub folder: its marker, and a registry in `home` that names it (or another
+// folder). No profile, no git.
+function hubIn(home, { registered = true } = {}) {
+  const dir = tmp();
+  mkdirSync(join(dir, ".claude", "orchestration"), { recursive: true });
+  writeFileSync(join(dir, ".claude", "orchestration", "hub.json"), '{"v":1}');
+  mkdirSync(join(home, ".claude", "microverse"), { recursive: true });
+  const hub = registered ? dir : join(tmp(), "elsewhere");
+  writeFileSync(join(home, ".claude", "microverse", "projects.json"), JSON.stringify({ v: 1, hub, projects: [] }));
+  return dir;
+}
+
+const runIn = (home, dir, source = "startup") =>
+  spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ session_id: "s1", cwd: dir, source }),
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: home, USERPROFILE: home },
+  });
+
+const HUB_LINE =
+  "This folder is the microverse hub: before replying, call the Skill tool with microverse:hub. CLAUDE.local.md is its state; run orch-hub status.";
+
+test("T1: a registered hub without git or profile gets the hub message on every source", () => {
+  const home = tmp();
+  const dir = hubIn(home);
+  for (const source of ["startup", "resume", "clear", "compact"]) {
+    const r = runIn(home, dir, source);
+    assert.equal(r.status, 0);
+    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.hookEventName, "SessionStart");
+    assert.equal(message(r), HUB_LINE);
+  }
+});
+
+test("T2: pending events of the hub add the Inbox line, those of a project do not", () => {
+  const home = tmp();
+  const dir = hubIn(home);
+  const add = (target) => {
+    const r = spawnSync(process.execPath, [join(ROOT, "bin", "orch-inbox"), "add", "--target", target, "--kind", "pause"], { encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: "" } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  };
+  add("hub");
+  add("hub");
+  add(join(tmp(), "project"));
+  assert.equal(message(runIn(home, dir)), `${HUB_LINE}\nInbox: 2 pending event(s) for the hub`);
+});
+
+test("T3: a marker without a registry naming the folder is silent", () => {
+  const home = tmp();
+  const dir = hubIn(home, { registered: false });
+  assert.equal(runIn(home, dir).stdout, "");
+  // No registry at all, and an unreadable one: silent too.
+  assert.equal(runIn(tmp(), dir).stdout, "");
+  writeFileSync(join(home, ".claude", "microverse", "projects.json"), "{broken");
+  assert.equal(runIn(home, dir).stdout, "");
+});
+
+test("T4: an ordinary project is told the same whether or not a hub is registered", () => {
+  const dir = tmp();
+  withProfile(dir);
+  const alone = run(dir, { source: "startup" });
+  const home = tmp();
+  hubIn(home);
+  approveProfile(home, dir);
+  const withHub = runIn(home, dir);
+  assert.equal(message(withHub), message(alone));
+  assert.ok(message(alone).startsWith(LOAD_SKILL));
+});
