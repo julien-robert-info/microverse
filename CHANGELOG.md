@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.7.0] - 2026-12-12
+
 - Repository: `homepage` and `repository` in `plugin.json`; issue templates for bug reports and feature requests.
 - Inbox: `orch-inbox add` and `ack` exit 2 from inside a `.claude/worktrees/` folder, so a task agent cannot answer or acknowledge in the orchestrator's place; `pending` and `list` stay allowed. `inbox.md`: an `answer` with `via: cli` is quoted to the user and applied only after the user confirms; an `ack` the orchestrator did not write proves nothing.
 
