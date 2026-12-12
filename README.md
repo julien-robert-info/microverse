@@ -172,6 +172,17 @@ sent for you) and agents have their own lists and detail views. The mod is
 inert in a project without `.claude/orchestration/profile.json`, except that it
 records the quota counters for `orch-quota` where no status line runs.
 
+In the hub folder (marked by `orch-hub init`, no profile) the pane shows a
+"Projets" view instead: every registered project by rank, with buttons to move
+it up or down and to pause or resume it, its activity and agent count, and its
+pending questions. A question opens on its block; its option buttons leave an
+answer in the account's inbox (`orch-inbox`), and the question reads « en
+attente d'application » until the project's orchestrator applies it. After
+changes the Board fills your input box once (`Boîte de réception : N
+événement(s) pour <projets>`) without sending it: you send it, and the hub
+conversation applies the events. It runs no `git` and never opens a
+conversation.
+
 ### Audio report
 
 Tell the orchestrator to turn the audio report on or off. The setting is the
