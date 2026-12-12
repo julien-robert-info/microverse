@@ -193,6 +193,9 @@ test("T8: the hook asks when the reserve takes the room, and when the project is
   const asked = guard(60, [["proj-b", MIN]], ranks);
   assert.equal(asked.permissionDecision, "ask");
   assert.match(asked.permissionDecisionReason, new RegExp(`${Math.round(WORST)} kept for higher-priority projects`));
+  // A text that ends without a period keeps its last character.
+  assert.match(asked.permissionDecisionReason, /for the next(?! 5h)/);
+  assert.doesNotMatch(asked.permissionDecisionReason, /for the nex\b/);
   const paused = guard(10, [], [["proj-a", 1, true]]);
   assert.equal(paused.permissionDecision, "ask");
   assert.match(paused.permissionDecisionReason, /Paused by the hub: no new agent; finish the running ones\. 5h/);
