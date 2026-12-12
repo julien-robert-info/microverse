@@ -434,9 +434,70 @@ export type BoardContext = {
   actions: BoardActions
 }
 
+// ---- Hub mode (E57 B5): `orch-hub status --json`, as docs/hub-contract.md gives it.
+
+export type HubProject = {
+  name: string
+  root: string
+  rank: number
+  paused: boolean
+  trust: string
+  // Milliseconds of the last conversation timestamp; null when none.
+  lastActivity: number | null
+  agents: number
+  // Null unless the profile is approved: no section is then read.
+  state: { exists: boolean; missions: string; questions: string; lastReport: string | null } | null
+  inbox: { pending: number; answers?: string[] }
+}
+
+export type HubStatus = {
+  v: 1
+  hub: string
+  projects: HubProject[]
+  inbox: { pending: { hub: number } }
+  warnings: string[]
+}
+
+// The block of a question, read on demand by `orch-hub question`; `error` when
+// the read was refused.
+export type HubBlock = { block: QuestionBlock | null; error: string | null }
+
+export type HubState = {
+  // Null until the first reading; `error` is the one of the last failed reading
+  // (the previous `status` stays on screen).
+  status: HubStatus | null
+  readAt: number | null
+  error: string | null
+  // Opened question detail.
+  open: { name: string; id: string } | null
+  blocks: Record<string, HubBlock>
+  // Why the last write was refused, shown at the foot of the list.
+  refusal: string | null
+}
+
+export type HubActions = {
+  refresh: () => unknown
+  // `rank` is the new one: 1 goes first.
+  setRank: (name: string, rank: number) => unknown
+  setPaused: (name: string, paused: boolean) => unknown
+  openQuestion: (name: string, id: string) => unknown
+  closeQuestion: () => unknown
+  answerOption: (name: string, id: string, letter: string) => unknown
+  answerFree: (name: string, id: string, text: string) => unknown
+}
+
+export type HubContext = {
+  ui: BoardUi
+  hub: HubState
+  now: number
+  columns: number
+  actions: HubActions
+}
+
 declare module 'claude-code' {
   interface PluginState {
     microverse: {
+      hub: Shaped<HubState>
       light: Shaped<Light | null>
       heavy: Shaped<Heavy | null>
       view: Shaped<View>

@@ -8,6 +8,8 @@ import type {
   BoardActions,
   CheckResult,
   Heavy,
+  HubActions,
+  HubState,
   Light,
   View,
 } from '../../types/board'
@@ -25,19 +27,30 @@ import {
   runningAgents,
   worktreeOf,
 } from './observe'
+import { renderProjects } from './projects'
 import { isDue, readQuota, sendQuota } from './quota'
 import {
   blockOf,
   fillAnswer,
   freeText,
   optionText,
+  parseBlocks,
   readBlockFiles,
   readQuestionsLight,
   recommendedTokens,
   sentKey,
   submittedIn,
 } from './questions'
-import { autoOpenOf, hasProfile, readHeavy, readLight, samePath } from './sensors'
+import {
+  autoOpenOf,
+  modeOf,
+  readHeavy,
+  readHub,
+  readHubBlock,
+  readLight,
+  runHub,
+  samePath,
+} from './sensors'
 
 // The engine lists what a module reads and writes from the atoms declared in
 // this file, with literal references. The shape tag changes with the shape of
@@ -70,11 +83,19 @@ const answerAtom = atom(
 const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}, {
   shape: 'activity-1',
 })
+// The hub's reading and the question open in its detail (E57 B5).
+const hubAtom = atom(
+  { plugin: 'microverse', key: 'hub' } as const,
+  { status: null, readAt: null, error: null, open: null, blocks: {}, refusal: null } as HubState,
+  { shape: 'hub-1' },
+)
 void [checksAtom, answerAtom, activityAtom]
 
 const PANE = 'microverse-board'
 const LIGHT_MS = 30_000
 const HEAVY_EVERY_MS = 120_000
+// Two writes this close share one fill of the prompt box.
+const FILL_DELAY_MS = 1_500
 
 // What one load of the module keeps between hooks. It lives in `register`'s
 // closure, not at module level: two sessions never share a timer or a lock.
@@ -91,6 +112,17 @@ type Run = {
   isFilling: boolean
   // The last `bodyColumns` logged.
   columns: number | undefined
+  // What the folder is, as of the last gate: a profile (project), the hub
+  // marker (hub) or neither.
+  mode: 'project' | 'hub' | null | undefined
+  isHubRunning: boolean
+  lastHubAt: number | undefined
+  // Writes of the Board not yet announced in the prompt box, and the text this
+  // load last put there.
+  batch: { count: number; names: string[] }
+  isFillDue: boolean
+  isFillTimer: boolean
+  filled: string | undefined
 }
 
 const reasonOf = (error: unknown) =>
@@ -446,10 +478,186 @@ const agentActions = (
     }),
 })
 
-// `/board` exists in every project, once per load; the gate of rule A4 follows:
-// with no profile nothing else is started, and a profile that disappears stops
-// the timer.
-const ensure = async ($: EngineInterface, run: Run): Promise<string | undefined> => {
+// ---- Hub mode (E57 B5) -----------------------------------------------------
+// One `orch-hub status --json` per slow refresh, files only: no git, no
+// orch-status. Writes go through `orch-hub` (rank, pause) and `orch-inbox`
+// (answers), always from the hub folder.
+
+const refreshHub = async ($: EngineInterface, run: Run, root: string, force: boolean) => {
+  // Taken before the first await, as in refreshHeavy.
+  if (run.isHubRunning) {
+    return
+  }
+  run.isHubRunning = true
+  try {
+    const now = await $.clock.now()
+    if (!force && run.lastHubAt !== undefined && now - run.lastHubAt < HEAVY_EVERY_MS) {
+      return
+    }
+    run.lastHubAt = now
+    const next = await readHub($, root, await read($, hubAtom))
+    // Only the reading moves: the open question and the blocks may have
+    // changed while the process ran.
+    await update($, hubAtom, (current: HubState) => ({
+      ...current,
+      status: next.status,
+      readAt: next.readAt,
+      error: next.error,
+    }))
+  } finally {
+    run.isHubRunning = false
+  }
+}
+
+const refuse = (reason: string | null) => (current: HubState) => ({ ...current, refusal: reason })
+
+// The one fill of the prompt box after writes: never sent, never over a draft.
+// A function declaration, so that the engine sees `$.prompt` here.
+async function fillInbox($: EngineInterface, run: Run) {
+  const { count, names } = run.batch
+  if (count === 0) {
+    return
+  }
+  const text = `Boîte de réception : ${count} événement(s) pour ${names.join(', ')}`
+  const box = (await $.prompt.read()).text
+  if (box.trim() !== '' && box.trim() !== run.filled?.trim()) {
+    await update($, hubAtom, refuse('Votre zone de saisie contient un brouillon : envoyez-le ou effacez-le, puis refaites une action.'))
+
+    return
+  }
+  const result = await $.prompt.fill({ text, mode: 'replace' })
+  if (result.isFilled) {
+    run.filled = text
+  } else {
+    await update($, hubAtom, refuse(`La zone de saisie n'a pas pris le texte (${result.refusal ?? 'inconnu'}).`))
+  }
+}
+
+// Counts one more event for `name`; the fill waits for the writes that follow
+// closely, so a series of clicks leaves one line.
+const announce = ($: EngineInterface, run: Run, name: string) => {
+  run.batch = {
+    count: run.batch.count + 1,
+    names: run.batch.names.includes(name) ? run.batch.names : [...run.batch.names, name],
+  }
+  run.isFillDue = true
+  // One timer per load, never cancelled: each tick makes at most one fill, for
+  // the writes since the last one.
+  if (!run.isFillTimer) {
+    run.isFillTimer = true
+    $.clock.every(FILL_DELAY_MS, () => {
+      if (run.isFillDue) {
+        run.isFillDue = false
+        void guarded($, 'fill', () => fillInbox($, run))
+      }
+    })
+  }
+}
+
+// A write of the Board: refused or failed, the reason stays at the foot of the
+// list and nothing is announced.
+async function hubWrite(
+  $: EngineInterface,
+  run: Run,
+  name: string,
+  command: (root: string) => Promise<{ exitCode: number; stdout: string }>,
+) {
+  const root = await $.session.root()
+  try {
+    const out = await command(root)
+    if (out.exitCode !== 0) {
+      await update($, hubAtom, refuse(reasonOf(out.stdout === '' ? `exit ${out.exitCode}` : out.stdout)))
+
+      return
+    }
+  } catch (error) {
+    await update($, hubAtom, refuse(reasonOf(error)))
+
+    return
+  }
+  await update($, hubAtom, refuse(null))
+  announce($, run, name)
+  await refreshHub($, run, root, true)
+}
+
+const hubActions = ($: EngineInterface, run: Run): HubActions => ({
+  refresh: () =>
+    guarded($, 'refresh', async () => {
+      await refreshHub($, run, await $.session.root(), true)
+    }),
+  setRank: (name, rank) =>
+    guarded($, 'rank', () =>
+      hubWrite($, run, name, root => runHub($, root, ['rank', name, String(rank), '--via', 'board'])),
+    ),
+  setPaused: (name, paused) =>
+    guarded($, 'pause', () =>
+      hubWrite($, run, name, root => runHub($, root, [paused ? 'pause' : 'resume', name, '--via', 'board'])),
+    ),
+  openQuestion: (name, id) =>
+    guarded($, 'question', async () => {
+      await update($, hubAtom, (current: HubState) => ({ ...current, open: { name, id }, refusal: null }))
+      const root = await $.session.root()
+      const { markdown, error } = await readHubBlock($, root, name, id)
+      const block = markdown === null ? undefined : parseBlocks(markdown).find(one => one.id === id)
+      await update($, hubAtom, (current: HubState) => ({
+        ...current,
+        blocks: {
+          ...current.blocks,
+          [`${name}:${id}`]: {
+            block: block ?? null,
+            error: markdown === null ? error : block === undefined ? 'bloc introuvable' : null,
+          },
+        },
+      }))
+    }),
+  closeQuestion: () =>
+    update($, hubAtom, (current: HubState) => ({ ...current, open: null, refusal: null })),
+  answerOption: (name, id, letter) =>
+    guarded($, 'answer', () => hubAnswer($, run, name, id, letter)),
+  answerFree: (name, id, text) =>
+    guarded($, 'answer', () => hubAnswer($, run, name, id, text.replace(/\s+/g, ' ').trim())),
+})
+
+// The answer is an event of the project's inbox; the project's orchestrator
+// applies it at its next turn. A second answer to a question already waiting is
+// refused here, not only hidden by the view.
+async function hubAnswer($: EngineInterface, run: Run, name: string, id: string, value: string) {
+  const project = (await read($, hubAtom)).status?.projects.find(one => one.name === name)
+  if (project === undefined || !/^Q\d+$/.test(id) || value === '') {
+    return
+  }
+  if (project.inbox.answers?.includes(id) === true) {
+    await update($, hubAtom, refuse(`${id} a déjà une réponse en attente d'application.`))
+
+    return
+  }
+  await hubWrite($, run, name, root =>
+    $.process.run(
+      [
+        'node',
+        `${$.plugin.root}/bin/orch-inbox`,
+        'add',
+        '--kind',
+        'answer',
+        '--via',
+        'board',
+        '--author',
+        'user',
+        '--target',
+        project.root,
+        '--question',
+        id,
+        `--value=${value}`,
+      ],
+      { cwd: root, timeoutMs: 30_000 },
+    ),
+  )
+}
+
+// `/board` exists in every folder, once per load; the gate of rule A4 follows:
+// with neither a profile nor the hub marker nothing else is started, and a
+// folder that loses both stops the timer. A profile wins over the marker.
+const gate = async ($: EngineInterface, run: Run) => {
   const root = await $.session.root()
   if (!run.isCommandRegistered) {
     await $.command.register({
@@ -459,23 +667,40 @@ const ensure = async ($: EngineInterface, run: Run): Promise<string | undefined>
     })
     run.isCommandRegistered = true
   }
-  if (!(await hasProfile($, root))) {
+  run.mode = await modeOf($, root)
+  if (run.mode === null) {
     stop(run)
 
-    return undefined
+    return { root, mode: null }
   }
   if (run.cancel === undefined) {
     run.cancel = $.clock.every(LIGHT_MS, () => {
       void guarded($, 'refresh', async () => {
-        const current = await ensure($, run)
-        if (current !== undefined && (await isPaneOpen($))) {
-          await refreshLight($, run, current)
+        const current = await gate($, run)
+        if (current.mode !== null && (await isPaneOpen($))) {
+          await (current.mode === 'project'
+            ? refreshLight($, run, current.root)
+            : refreshHub($, run, current.root, false))
         }
       })
     })
   }
 
-  return root
+  return { root, mode: run.mode }
+}
+
+// The root of a project folder, undefined in the hub or elsewhere.
+const ensure = async ($: EngineInterface, run: Run): Promise<string | undefined> => {
+  const current = await gate($, run)
+
+  return current.mode === 'project' ? current.root : undefined
+}
+
+// The root of the hub folder, undefined elsewhere.
+const ensureHub = async ($: EngineInterface, run: Run): Promise<string | undefined> => {
+  const current = await gate($, run)
+
+  return current.mode === 'hub' ? current.root : undefined
 }
 
 export const register: Register = (on, options) => {
@@ -487,6 +712,13 @@ export const register: Register = (on, options) => {
     lastHeavyAt: undefined,
     isFilling: false,
     columns: undefined,
+    mode: undefined,
+    isHubRunning: false,
+    lastHubAt: undefined,
+    batch: { count: 0, names: [] },
+    isFillDue: false,
+    isFillTimer: false,
+    filled: undefined,
   }
   const watch: Watch = { cancel: undefined, isRunning: false, checking: new Set() }
 
@@ -504,6 +736,19 @@ export const register: Register = (on, options) => {
       )
     })
     await guarded($, 'start', async () => {
+      const hub = await ensureHub($, run)
+      if (hub !== undefined) {
+        const autoOpen = autoOpenOf(options)
+        if (
+          autoOpen === 'always' ||
+          (autoOpen === 'desktop' && (await $.session.surfaces()).includes('desktop'))
+        ) {
+          await refreshHub($, run, hub, false)
+          await $.ui.open({ id: PANE, title: 'Board' })
+        }
+
+        return
+      }
       const root = await ensure($, run)
       if (root === undefined) {
         return
@@ -538,12 +783,14 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'board' }, async $ => {
     let opened = false
     await guarded($, 'command', async () => {
-      const root = await ensure($, run)
-      if (root === undefined) {
+      const current = await gate($, run)
+      if (current.mode === null) {
         return
       }
       await $.ui.open({ id: PANE, title: 'Board' })
-      await refreshLight($, run, root)
+      await (current.mode === 'project'
+        ? refreshLight($, run, current.root)
+        : refreshHub($, run, current.root, true))
       opened = true
     })
 
@@ -554,11 +801,14 @@ export const register: Register = (on, options) => {
   // sensor once (throttled).
   on('ui.open', { id: PANE }, async ($, e, next) => {
     const opened = await next(e)
+    // Reads nothing without a light reading, which the hub folder never has.
     void guarded($, 'agents', () => refreshAgents($, watch))
     void guarded($, 'open', async () => {
-      const root = await ensure($, run)
-      if (root !== undefined) {
-        await refreshHeavy($, run, options, root, false)
+      const current = await gate($, run)
+      if (current.mode === 'hub') {
+        await refreshHub($, run, current.root, false)
+      } else if (current.mode === 'project') {
+        await refreshHeavy($, run, options, current.root, false)
       }
     })
 
@@ -582,9 +832,11 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       void guarded($, 'quota', () => recordQuota($))
       void guarded($, 'turn', async () => {
-        const root = await ensure($, run)
-        if (root !== undefined) {
-          await refreshHeavy($, run, options, root, false)
+        const current = await gate($, run)
+        if (current.mode === 'project') {
+          await refreshHeavy($, run, options, current.root, false)
+        } else if (current.mode === 'hub' && (await isPaneOpen($))) {
+          await refreshHub($, run, current.root, false)
         }
       })
     }
@@ -597,6 +849,11 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     if (e.isMeta !== true && e.command === undefined) {
       await markSubmitted($, e.text)
+      // The line sent: the next writes start a new count.
+      if (run.filled !== undefined && typeof e.text === 'string' && e.text.trim() === run.filled.trim()) {
+        run.batch = { count: 0, names: [] }
+        run.filled = undefined
+      }
     }
 
     return next(e)
@@ -604,6 +861,16 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
+    if ((run.mode ?? (await modeOf($, await $.session.root()))) === 'hub') {
+      return renderProjects({
+        ui,
+        hub: await read($, hubAtom),
+        now: await $.clock.now(),
+        columns: e.props.bodyColumns,
+        actions: hubActions($, run),
+        look: lookFor(e.surface, await readTheme(() => $.config.list())),
+      })
+    }
     const [light, heavy, view, checks, answer, activity] = [
       await read($, lightAtom),
       await read($, heavyAtom),

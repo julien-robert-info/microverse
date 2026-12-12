@@ -36,15 +36,9 @@ export const sentKey = (id: string, stateStamp: string | null) => `${id}@${state
 // ---- State file (rule D-2) ------------------------------------------------
 
 // A bullet may continue on indented lines.
-const bulletsIn = (lines: string[]): string[] => {
-  const start = lines.findIndex(line => /^#{1,6}\s/.test(line) && /question/i.test(line))
-  if (start < 0) {
-    return []
-  }
-  const rest = lines.slice(start + 1)
-  const end = rest.findIndex(line => /^#{1,6}\s/.test(line))
+const bulletsOf = (section: string[]): string[] => {
   const bullets: string[] = []
-  for (const line of end < 0 ? rest : rest.slice(0, end)) {
+  for (const line of section) {
     if (/^[-*]\s/.test(line)) {
       bullets.push(line.slice(2).replace(/[`*]/g, '').trim())
     } else if (/^\s+\S/.test(line)) {
@@ -56,6 +50,17 @@ const bulletsIn = (lines: string[]): string[] => {
   }
 
   return bullets
+}
+
+const questionSection = (lines: string[]): string[] => {
+  const start = lines.findIndex(line => /^#{1,6}\s/.test(line) && /question/i.test(line))
+  if (start < 0) {
+    return []
+  }
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex(line => /^#{1,6}\s/.test(line))
+
+  return end < 0 ? rest : rest.slice(0, end)
 }
 
 const idsOf = (text: string) => [...new Set(text.match(/\bQ\d+\b/g) ?? [])]
@@ -88,12 +93,14 @@ const answersOf = (bullet: string): AnsweredQuestion[] => {
 
 // A bullet without `Q<n>` is a note. One that cites several questions lists
 // each of them, and an answer settles a question whatever bullet listed it.
-export const parseStateQuestions = (
-  text: string,
+// Pure on text, shared by both modes: `section` is the lines under the
+// questions heading (the hub gets them already cut out of the state file).
+export const parseQuestionSection = (
+  section: string[],
 ): { pending: PendingQuestion[]; answered: AnsweredQuestion[] } => {
   const answered = new Map<string, AnsweredQuestion>()
   const pending = new Map<string, PendingQuestion>()
-  for (const raw of bulletsIn(text.split(/\r?\n/))) {
+  for (const raw of bulletsOf(section)) {
     if (ANSWERED.test(raw)) {
       answersOf(raw).forEach(one => answered.set(one.id, one))
       continue
@@ -113,6 +120,11 @@ export const parseStateQuestions = (
     answered: [...answered.values()],
   }
 }
+
+export const parseStateQuestions = (
+  text: string,
+): { pending: PendingQuestion[]; answered: AnsweredQuestion[] } =>
+  parseQuestionSection(questionSection(text.split(/\r?\n/)))
 
 // ---- Question block (rule D-1) ---------------------------------------------
 
