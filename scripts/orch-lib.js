@@ -401,17 +401,22 @@ const agentFinished = (info, activity) => info.finished && info.metaMtime !== nu
 // `conversations` counts the conversations of projects other than `currentSlug`
 // (the current one cannot tell which is the caller's) whose last recorded
 // timestamp is within the window; they are not agents, so not in `total`.
+// `activeProjects` names those projects (folder names, lowercase, once each).
 function countRunning(files, { now = Date.now(), currentSlug = null, live = null } = {}) {
   let total = 0;
   let others = 0;
   let conversations = 0;
+  const activeProjects = new Set();
   const agents = [];
   const liveSeen = [];
   for (const f of files) {
     if (f.kind === "conversation") {
       if (f.project.toLowerCase() === currentSlug || f.mtime < now - RUNNING_WINDOW) continue;
       const activity = lastActivity(f.path, f.mtime, null, { exact: true });
-      if (activity !== null && activity >= now - RUNNING_WINDOW) conversations++;
+      if (activity !== null && activity >= now - RUNNING_WINDOW) {
+        conversations++;
+        activeProjects.add(f.project.toLowerCase());
+      }
       continue;
     }
     if (f.kind !== "agent") continue;
@@ -439,7 +444,7 @@ function countRunning(files, { now = Date.now(), currentSlug = null, live = null
     }
     total += live.count;
   }
-  return { total, others, agents, conversations };
+  return { total, others, agents, conversations, activeProjects: [...activeProjects] };
 }
 
 const CAL = { days: 14, fresh: 6 * HOUR, minCost: 1, minIntervals: 5, recent: 48 * HOUR, recentMin: 3, factor: 2, quantile: 0.25 };
@@ -740,13 +745,46 @@ function saveCalibration(cal) {
   writeFileSync(file, JSON.stringify(cal, null, 2));
 }
 
+// Where the current project stands in the hub's registry, `{ priority, problem }`.
+// `priority` is `{ rank, paused, reserve, ahead }` or null (no registry, an
+// unreadable one, or a project that is not in it); `problem` says why a registry
+// that exists could not be used. `root` is the project's main worktree and
+// `active` the `activeProjects` of `countRunning`. A project that is not paused
+// keeps `worst` points (the dearest launch) for each project of a better rank,
+// not paused, that has an active conversation: the ones that write now, not the
+// ones that merely exist. An equal rank reserves nothing.
+function projectPriority(root, active, worst) {
+  // Required here: hub-lib requires this file.
+  const hub = require("./hub-lib.js");
+  const { registry, problem } = hub.readRegistry();
+  if (!registry) return { priority: null, problem: `Priorities ignored: registry ${problem}` };
+  const me = registry.projects.find((p) => hub.samePath(p.root, root));
+  if (!me) return { priority: null, problem: null };
+  if (me.paused) return { priority: { rank: me.rank, paused: true, reserve: 0, ahead: [] }, problem: null };
+  const ahead = registry.projects
+    .filter((p) => p !== me && !p.paused && p.rank < me.rank && active.includes(projectSlug(p.root)))
+    .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name))
+    .map((p) => p.name);
+  return { priority: { rank: me.rank, paused: false, reserve: ahead.length * worst, ahead }, problem: null };
+}
+
+// The line of `orch-quota` for a priority, or null when there is nothing to say.
+function priorityLine(priority) {
+  if (!priority) return null;
+  if (priority.paused) return `Priority: rank ${priority.rank}; paused by the hub`;
+  if (!(priority.reserve > 0)) return null;
+  return `Priority: rank ${priority.rank}; ${Math.round(priority.reserve)} points kept for ${priority.ahead.join(", ")}`;
+}
+
 // Pacing advice for launching agents: the first rule that applies. `delta`
 // is the weekly counter minus the pacing line, in points; `period` is the
 // current period's target. An agent here is a morty (with its council review)
 // or a rick; `running` of them are already working. `running` counts the
 // places, `runningPoints` (not rounded) what they may still use of the 5h
 // counter and `launchCost` what the next one may use; they default to
-// `running * agentCost` and `agentCost`.
+// `running * agentCost` and `agentCost`. `reserve` (points, from
+// `projectPriority`) is kept on top of `runningPoints` for the projects of a
+// better rank; `paused` is the hub's pause of this project.
 const AHEAD = 5; // points above the pacing line before advising to slow down
 const BEHIND = 10; // points below it before advising to speed up
 const AGENT_COST = 3; // weekly points an agent may still use once launched
@@ -755,21 +793,22 @@ const FIVE_HOUR_COST = 15; // points of the five-hour counter one agent may use
 
 // The level names the branch taken, so that callers decide from it and never
 // from the text.
-function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 = "", running = 0, agentCost = FIVE_HOUR_COST, runningPoints = running * agentCost, launchCost = agentCost }) {
+function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 = "", running = 0, agentCost = FIVE_HOUR_COST, runningPoints = running * agentCost, launchCost = agentCost, reserve = 0, paused = false }) {
   if (used7 >= target) return { level: "stop", more: 0, text: `stop: no more resuming agents (≥ ${target} %); keep the rest for end-of-week questions` };
   if (used7 >= target - AGENT_COST) return { level: "week-limit", more: 0, text: `no new agent (≥ ${target - AGENT_COST} %): finish, review and merge the running ones` };
+  if (paused) return { level: "paused", more: 0, text: "Paused by the hub: no new agent; finish the running ones." };
   if (used5 >= fiveLimit + FIVE_HOUR_RESUME) return { level: "no-resume", more: 0, text: `no more resuming agents${reset5}` };
   if (used5 >= fiveLimit) return { level: "five-hour", more: 0, text: `no new agent${reset5}` };
   if (used7 >= period || delta > AHEAD) return { level: "smooth", more: 0, text: "smooth out: no new agent until the counter drops back under the line" };
   // Each running agent keeps its share of the room left under the five-hour
   // limit: a launch that does not fit would hit the limit and stop them all.
   const next = Math.max(1, launchCost);
-  const fits = Math.floor((fiveLimit - used5 - runningPoints) / next);
+  const fits = Math.floor((fiveLimit - used5 - runningPoints - reserve) / next);
   if (fits < 1)
     return {
       level: "no-room",
       more: 0,
-      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : runningPoints > 0 ? `~${Math.round(runningPoints)} points kept for conversations in other projects and ` : ""}about ${Math.round(next)} for the next${reset5}`,
+      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : runningPoints > 0 ? `~${Math.round(runningPoints)} points kept for conversations in other projects and ` : ""}${reserve > 0 ? `${Math.round(reserve)} kept for higher-priority projects and ` : ""}about ${Math.round(next)} for the next${reset5}`,
     };
   const total = Math.min(delta < -BEHIND ? 3 : 2, running + fits);
   const more = Math.max(0, total - running);
@@ -1228,7 +1267,7 @@ module.exports = {
   mainRoot, profileTrust, approveProfile, approvalLine, approvalAsk, describeCommands,
   sanitize, validBranch,
   listWorktrees, agentWorktrees,
-  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision,
+  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,

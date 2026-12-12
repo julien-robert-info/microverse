@@ -37,7 +37,7 @@
 
 const { existsSync, readFileSync } = require("node:fs");
 const { basename, join } = require("node:path");
-const { agentWorktrees, failAsJson, fail, fmtAge, fmtDate, git, listWorktrees, parseArgs, run, sanitize, validBranch } = require("../scripts/orch-lib.js");
+const { agentWorktrees, failAsJson, fail, fmtAge, fmtDate, git, listWorktrees, parseArgs, priorityLine, run, sanitize, validBranch } = require("../scripts/orch-lib.js");
 const { siblingJson } = require("../scripts/sibling-json.js");
 
 // git status in the agents' worktrees would refresh and rewrite their index,
@@ -156,8 +156,9 @@ function quotaLines(q, dir) {
     agentCost.cell
       ? `Agent cost: ~${agentCost.points} points of 5h for ${agentCost.cell} (${agentCost.source}, ${agentCost.runs} runs)`
       : `Agent cost: ${agentCost.points} points of 5h (${agentCost.source})`,
+    priorityLine(q.priority),
     `Advice: ${advice.text}`,
-  ];
+  ].filter((l) => l !== null);
   return res.filter((l) => opts.verbose || !/^(Pace|Running|Agent cost|Advice):/.test(l));
 }
 
