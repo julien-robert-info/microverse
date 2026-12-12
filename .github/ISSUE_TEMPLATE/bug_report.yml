@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in the plugin does not work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the problem. Use synthetic values, never personal data.
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      description: The `version` of `.claude-plugin/plugin.json`, or the commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where Claude Code runs
+      options:
+        - Terminal (CLI)
+        - Desktop app
+        - IDE extension
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+  - type: textarea
+    id: doctor
+    attributes:
+      label: orch-doctor output
+      description: Output of `orch-doctor` run from the project root, if it applies.
+      render: text

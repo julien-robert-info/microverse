@@ -5,6 +5,8 @@
   "author": {
     "name": "Julien Robert"
   },
+  "homepage": "https://github.com/julien-robert-info/microverse#readme",
+  "repository": "https://github.com/julien-robert-info/microverse",
   "license": "MIT",
   "types": "./types/board.d.ts",
   "keywords": [
