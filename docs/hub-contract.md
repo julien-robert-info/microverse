@@ -57,9 +57,14 @@ A reader ignores fields it does not know and refuses a `v` it does not know.
 | `rank <name> <n>`, `pause <name>`, `resume <name>` `[--via board\|hub\|cli] [--author user\|hub\|orchestrator]` | write the registry, then append an event of target `hub` to the inbox as the trace (`docs/inbox-contract.md`). Defaults: via `cli`, author `user` |
 | `session <name> <local_id\|none>` | sets the conversation last used for the project |
 | `status [--json]` | the status of every project; only in the hub folder |
+| `question <name> Q<n> --json` | `{"v":1,"block":"<raw>"}`: the block (`### Q<n>` up to the next heading of the same level or above, 8 KiB at most, cleaned like `state`) of the notes file that the project's pending bullet of `Q<n>` cites as `(<path>.md)`. Only in the hub folder, for an approved project. Read-only |
 
 Exit code 2, with nothing written, for a refusal (unknown project, option or
-value, invalid id or rank, unreadable registry). `status` exits 1 with
+value, invalid id or rank, unreadable registry). `question` refuses, with
+`{"v":1,"error":"…"}`, a `Q<n>` that is not pending, a bullet that cites no
+`.md` file, a block missing or found twice, and a path that is absolute or
+that leaves the project's root (`..`, or a link out of it; the real paths are
+compared). `status` exits 1 with
 `{"v":1,"error":"…"}` under `--json` when the current folder is not the hub or
 the registry is not usable.
 
@@ -79,6 +84,7 @@ project. Projects are sorted by rank.
 | `agents` | agents of the project working now, counted as `orch-quota` counts them (`meeseeks` left out) |
 | `state` | `null` unless `trust` is `approved`. Else `exists`, and from `CLAUDE.local.md`: the raw text of the `## Missions` and `## Questions` sections (up to the next level 1 or 2 heading), each cut at 8 KiB, and the first line that says "last report" or "dernier rapport" (400 characters at most, `null` without). Text is cleaned of control and hidden characters |
 | `inbox.pending` | pending events of the project's `root`; the top-level `inbox.pending.hub` counts those of target `hub` |
+| `inbox.answers` | the `Q<n>` of the pending `answer` events of the project's `root`, without duplicates: the answers sent and not yet acknowledged. The Board marks these questions "waiting to be applied". Added by `bin/orch-hub status` itself, so `hubStatus` is unchanged; the field is an addition, `v` stays `1` |
 | `warnings` | strings: unreadable inbox lines, a missing `root`, two projects sharing a transcript folder |
 
 The text form prints one line per project:

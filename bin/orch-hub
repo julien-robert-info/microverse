@@ -12,15 +12,17 @@
 // orch-hub session <name> <local_id|none>   the conversation the hub last used for the project
 // orch-hub status [--json]                  every project's rank, trust, activity, agents, questions, inbox;
 //                                           only in the hub folder (exit 1 elsewhere)
+// orch-hub question <name> Q<n> --json      {v:1, block}: the raw notes block the project's bullet of Q<n> cites;
+//                                           only in the hub folder, a path outside the project is refused
 //
 // Exit 2, with nothing written, on any refusal. Contract: docs/hub-contract.md.
 "use strict";
 
 const { existsSync, realpathSync, statSync, unlinkSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
-const { dirname, join, resolve } = require("node:path");
-const { fail, mainRoot, parseArgs } = require("../scripts/orch-lib.js");
-const { AUTHORS, VIAS, appendEvent } = require("../scripts/inbox-lib.js");
-const { NAME, SESSION, defaultName, hubStatus, isHub, isoSeconds, markerFile, readRegistry, samePath, statusText, writeRegistry } = require("../scripts/hub-lib.js");
+const { dirname, isAbsolute, join, relative, resolve } = require("node:path");
+const { fail, failAsJson, mainRoot, parseArgs, profileTrust, sanitize } = require("../scripts/orch-lib.js");
+const { AUTHORS, VIAS, appendEvent, pendingEvents, readEvents } = require("../scripts/inbox-lib.js");
+const { NAME, SESSION, defaultName, hubStatus, isHub, isoSeconds, markerFile, readRegistry, readState, samePath, statusText, writeRegistry } = require("../scripts/hub-lib.js");
 
 const opts = parseArgs(process.argv.slice(2), { flags: ["json", "move"] });
 const [command, ...args] = opts._;
@@ -146,6 +148,84 @@ function session() {
   writeRegistry(registry);
 }
 
+const BLOCK_MAX = 8 * 1024;
+const NOTES_MAX = 4 * 1024 * 1024;
+
+// A path of the project, resolved against its root: the state file is text a
+// conversation wrote, so `..`, an absolute path or a link out of the root is
+// refused, the real folder being the one compared.
+function insideRoot(root, rel) {
+  const inside = (base, file) => {
+    const r = relative(base, file);
+    return r !== "" && !r.startsWith("..") && !isAbsolute(r);
+  };
+  const base = real(root);
+  if (isAbsolute(rel) || !inside(base, resolve(base, rel))) fail(`${rel} is outside ${root}`);
+  let file;
+  try {
+    file = real(resolve(base, rel));
+  } catch {
+    fail(`no such file: ${rel}`);
+  }
+  if (!inside(base, file)) fail(`${rel} is outside ${root}`);
+  if (!statSync(file).isFile() || statSync(file).size > NOTES_MAX) fail(`${rel} is not a readable notes file`);
+  return file;
+}
+
+// The block `### Q<n>` of the notes file that the question's bullet cites, up to
+// the next heading of the same level or above; a fenced figure may hold `#` lines.
+function blockOf(text, id) {
+  const lines = text.split(/\r?\n/);
+  const heads = [];
+  let fence = false;
+  lines.forEach((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const h = fence ? null : /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) heads.push({ at: i, level: h[1].length, title: h[2] });
+  });
+  const own = heads.filter((h) => h.level >= 2 && h.level <= 4 && new RegExp(`^${id}(?!\\d)`).test(h.title));
+  if (own.length === 0) fail(`no block of ${id} in the notes file`);
+  if (own.length > 1) fail(`${id} has several blocks in the notes file`);
+  const next = heads.find((h) => h.at > own[0].at && h.level <= own[0].level);
+  return lines.slice(own[0].at, next ? next.at : lines.length).join("\n");
+}
+
+// orch-hub question <name> Q<n> --json: the raw block of the notes file that the
+// bullet of the project's questions section cites. Exit 2 on any refusal.
+function question() {
+  if (opts.json) failAsJson();
+  only(["json"], 2);
+  const id = args[1];
+  if (!/^Q\d{1,5}$/.test(id)) fail("the question must be Q<n>");
+  const { registry, problem } = readRegistry();
+  if (!registry) fail(`the registry is not usable (${problem})`);
+  if (!isHub(process.cwd(), registry)) fail("not the hub folder");
+  const p = find(registry, args[0]);
+  if (profileTrust(p.root).state !== "approved") fail(`${p.name} has no approved profile`);
+  const bullet = readState(p.root)
+    .questions.split("\n")
+    .reduce((found, line, i, all) => {
+      if (found !== null || !/^\s*[-*+]\s/.test(line) || !new RegExp(`\\b${id}\\b`).test(line)) return found;
+      if (/^[-*+]\s+(?:répondu|answered)/i.test(line.trim())) return found;
+      const rest = all.slice(i + 1);
+      const end = rest.findIndex((l) => !/^\s+\S/.test(l));
+      return [line, ...(end < 0 ? rest : rest.slice(0, end))].join(" ");
+    }, null);
+  if (bullet === null) fail(`${id} is not a pending question of ${p.name}`);
+  const cited = /\(([^()\s]+\.md)\)/.exec(bullet)?.[1];
+  if (!cited) fail(`the bullet of ${id} cites no notes file`);
+  const block = sanitizeBlock(blockOf(readFileSync(insideRoot(p.root, cited), "utf8").replace(/^﻿/, ""), id));
+  console.log(JSON.stringify({ v: 1, block }));
+}
+
+// Tabs and control characters out, cut at the contract's section size.
+function sanitizeBlock(block) {
+  const s = sanitize(block);
+  let out = s.slice(0, BLOCK_MAX);
+  while (Buffer.byteLength(out) > BLOCK_MAX) out = out.slice(0, -1);
+  return out;
+}
+
 // Exit 1, with an {error} object under --json, when this is not the hub.
 function status() {
   only(["json"], 0);
@@ -158,9 +238,15 @@ function status() {
   if (!registry) return stop(`the registry is not usable (${problem})`);
   if (!isHub(process.cwd(), registry)) return stop(`not the hub folder (the hub is ${registry.hub ?? "not set: run orch-hub init in it"})`);
   const result = hubStatus(registry);
+  // Which questions already have an answer waiting in the inbox: the Board
+  // marks them until the project's orchestrator moves them to Answered.
+  const { events } = readEvents();
+  for (const p of result.projects) {
+    p.inbox.answers = [...new Set(pendingEvents(events, p.root).filter((e) => e.kind === "answer" && e.question).map((e) => e.question))];
+  }
   console.log(opts.json ? JSON.stringify(result) : statusText(result));
 }
 
-const commands = { init, add, remove, rank, pause: () => pauseOrResume(true), resume: () => pauseOrResume(false), session, status };
-if (!Object.hasOwn(commands, command)) fail("usage: orch-hub init|add|remove|rank|pause|resume|session|status (see the header of this script)");
+const commands = { init, add, remove, rank, pause: () => pauseOrResume(true), resume: () => pauseOrResume(false), session, status, question };
+if (!Object.hasOwn(commands, command)) fail("usage: orch-hub init|add|remove|rank|pause|resume|session|status|question (see the header of this script)");
 commands[command]();

@@ -232,7 +232,7 @@ test("T7: status --json gives the contract: sections, trust, activity, agents, i
   assert.deepEqual([pa.name, pa.rank, pa.paused, pa.session, pa.trust], ["alpha", 1, false, null, "approved"]);
   assert.ok(Math.abs(Date.now() - pa.lastActivity - 2 * 60e3) < 30e3, `lastActivity ${pa.lastActivity}`);
   assert.equal(pa.agents, 1, "the meeseeks is not counted");
-  assert.deepEqual(pa.inbox, { pending: 1 });
+  assert.deepEqual(pa.inbox, { pending: 1, answers: ["Q7"] });
   assert.deepEqual(pa.state, {
     exists: true,
     missions: "| Id | Branch | State |\n|---|---|---|\n| M1 | feat/x | running |",
@@ -242,7 +242,7 @@ test("T7: status --json gives the contract: sections, trust, activity, agents, i
 
   assert.deepEqual([pb.name, pb.rank, pb.trust, pb.state, pb.agents], ["beta", 2, "unapproved", null, 0]);
   assert.ok(Math.abs(Date.now() - pb.lastActivity - 12 * 60e3) < 30e3, "the stamp, not the file time");
-  assert.deepEqual(pb.inbox, { pending: 0 });
+  assert.deepEqual(pb.inbox, { pending: 0, answers: [] });
 
   const t = hub(home, folder, "status");
   assert.equal(t.code, 0);
@@ -264,6 +264,70 @@ test("status: a section is cut at 8 KiB, a project without state file or transcr
   const m = s.projects[0].state.missions;
   assert.ok(Buffer.byteLength(m) <= 8192 && Buffer.byteLength(m) > 8000);
   assert.doesNotMatch(m, /\ufffd/);
+});
+
+const QUESTION_NOTES = ["# Notes", "", "### Q7. Pick one", "Context line.", "", "- **a.** Keep : stays", "- **b.** Drop : goes", "", "```", "# not a heading", "```", "", "### Q70. Other", "text"].join("\n");
+
+function questionSetup() {
+  const { home, folder } = setup();
+  const a = repo(home).dir;
+  assert.equal(hub(home, folder, "add", a, "--name", "alpha").code, 0);
+  mkdirSync(join(a, "notes"), { recursive: true });
+  writeFileSync(join(a, "notes", "x.md"), QUESTION_NOTES);
+  return { home, folder, a };
+}
+
+test("B5-T5: question gives the raw block cited by the bullet, up to the next heading", () => {
+  const { home, folder, a } = questionSetup();
+  writeFileSync(join(a, "CLAUDE.local.md"), "## Questions\n- Q7 (notes/x.md) : pick one\n- Answered: Q1 a\n");
+  const r = hub(home, folder, "question", "alpha", "Q7", "--json");
+  assert.equal(r.code, 0, r.out);
+  const out = JSON.parse(r.out);
+  assert.equal(out.v, 1);
+  assert.equal(out.block, ["### Q7. Pick one", "Context line.", "", "- **a.** Keep : stays", "- **b.** Drop : goes", "", "```", "# not a heading", "```", ""].join("\n"));
+  // Not pending, not in the file, bad id: refused.
+  for (const bad of [["alpha", "Q1"], ["alpha", "Q8"], ["alpha", "7"], ["nobody", "Q7"]]) {
+    const b = hub(home, folder, "question", ...bad, "--json");
+    assert.equal(b.code, 2, bad.join(" "));
+    assert.ok(JSON.parse(b.out).error);
+  }
+});
+
+test("B5-T5: question refuses a path that leaves the project, even to a real file", () => {
+  const { home, folder, a } = questionSetup();
+  writeFileSync(join(a, "..", "x.md"), QUESTION_NOTES);
+  writeFileSync(join(a, "CLAUDE.local.md"), "## Questions\n- Q7 (../x.md) : pick one\n");
+  const r = hub(home, folder, "question", "alpha", "Q7", "--json");
+  assert.equal(r.code, 2);
+  assert.match(JSON.parse(r.out).error, /outside/);
+  writeFileSync(join(a, "CLAUDE.local.md"), `## Questions\n- Q7 (${join(a, "notes", "x.md").replace(/\\/g, "/")}) : pick one\n`);
+  const abs = hub(home, folder, "question", "alpha", "Q7", "--json");
+  assert.equal(abs.code, 2);
+  assert.match(JSON.parse(abs.out).error, /outside/);
+});
+
+test("B5-T5: question is refused outside the hub and for an unapproved project", () => {
+  const { home, folder, a } = questionSetup();
+  writeFileSync(join(a, "CLAUDE.local.md"), "## Questions\n- Q7 (notes/x.md) : pick one\n");
+  assert.equal(hub(home, a, "question", "alpha", "Q7", "--json").code, 2);
+  const other = repo(home, { approve: false }).dir;
+  assert.equal(hub(home, folder, "add", other, "--name", "beta").code, 0);
+  mkdirSync(join(other, "notes"), { recursive: true });
+  writeFileSync(join(other, "notes", "x.md"), QUESTION_NOTES);
+  writeFileSync(join(other, "CLAUDE.local.md"), "## Questions\n- Q7 (notes/x.md) : pick one\n");
+  assert.equal(hub(home, folder, "question", "beta", "Q7", "--json").code, 2);
+});
+
+test("B5: status lists the questions that have an answer waiting in the inbox, per project", () => {
+  const { home, folder, a } = questionSetup();
+  assert.equal(inbox(home, "add", "--kind", "answer", "--target", a, "--question", "Q7", "--value", "a").code, 0);
+  assert.equal(inbox(home, "add", "--kind", "answer", "--target", "hub", "--question", "Q9", "--value", "a").code, 0);
+  let s = JSON.parse(hub(home, folder, "status", "--json").out);
+  assert.deepEqual(s.projects[0].inbox, { pending: 1, answers: ["Q7"] });
+  const [event] = inboxEvents(home).filter((e) => e.question === "Q7");
+  assert.equal(inbox(home, "ack", event.id, "--target", a).code, 0);
+  s = JSON.parse(hub(home, folder, "status", "--json").out);
+  assert.deepEqual(s.projects[0].inbox, { pending: 0, answers: [] });
 });
 
 test("T8: session validates the id", () => {
