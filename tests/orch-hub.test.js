@@ -297,10 +297,12 @@ test("T9: the registry stays readable while 100 ranks rewrite it", async () => {
     const { readRegistry } = require(${JSON.stringify(join(ROOT, "scripts", "hub-lib.js"))});
     let ok = 0, bad = 0, stop = false;
     process.stdin.on("data", () => {}).on("end", () => { stop = true; });
+    // A reader that never lets go of the file starves the rename on Windows:
+    // read once every few milliseconds, still far more often than real readers.
     (function tick() {
-      for (let i = 0; i < 50; i++) { const r = readRegistry(); if (r.registry && r.registry.projects.length === 1) ok++; else bad++; }
+      const r = readRegistry(); if (r.registry && r.registry.projects.length === 1) ok++; else bad++;
       if (stop) { console.log(JSON.stringify({ ok, bad })); return; }
-      setImmediate(tick);
+      setTimeout(tick, 5);
     })();`;
   const reader = spawn(process.execPath, ["-e", code], { env: { ...process.env, ...envOf(home) }, stdio: ["pipe", "pipe", "inherit"] });
   let out = "";

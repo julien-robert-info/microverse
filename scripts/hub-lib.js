@@ -48,9 +48,11 @@ function registryProblem(r) {
 }
 
 // While another process reads the file, Windows refuses a rename onto it (and
-// an open during a rename); under load this can last well over a second.
+// an open during a rename). Each read can also start an antivirus scan that
+// holds the file, so frequent readers can delay a rename for several seconds:
+// the budget follows graceful-fs, which retries such renames for up to 60 s.
 const TRANSIENT = new Set(["EPERM", "EBUSY", "EACCES"]);
-const RETRY_BUDGET_MS = 5000;
+const RETRY_BUDGET_MS = 60000;
 function pause(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
