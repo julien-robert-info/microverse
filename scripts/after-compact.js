@@ -5,7 +5,9 @@
 // worktrees exist, merged or not. On startup, clear and resume each row also
 // gives the last commit and whether uncommitted changes remain, to resume an
 // interrupted agent; with no agent worktree (or if listing them fails) only the
-// skill instruction and the transcript path are given. Silent without a profile
+// skill instruction and the transcript path are given. In the hub folder (named
+// by the account registry) it gives only the hub message and the count of the
+// hub's pending inbox events, whatever the source. Silent without a profile
 // and on bad input. With a profile the user has not approved (orch-trust), the
 // only output is one line saying so.
 //

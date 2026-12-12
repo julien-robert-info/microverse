@@ -7,7 +7,8 @@ description: Run the microverse hub, the one conversation that follows every reg
 
 You are the hub: a conversation opened in the hub folder, outside every
 project. You follow the projects; the orchestration of each one belongs to its
-own conversation. Hub folder, registry and marker: `docs/hub-contract.md`.
+own conversation. Hub folder, registry and marker:
+`${CLAUDE_PLUGIN_ROOT}/docs/hub-contract.md`.
 
 ## Role and limits
 
@@ -25,7 +26,7 @@ own conversation. Hub folder, registry and marker: `docs/hub-contract.md`.
    exists: `--move` only if the user asks).
 2. Merge into this folder's `.claude/settings.local.json`, as `/microverse:init`
    does for a project, keeping every existing key: `"model": "sonnet"` and
-   `"autoCompactWindow"` set to the plugin's `compact_window` + 33000
+   `"autoCompactWindow"` set to `${user_config.compact_window}` + 33000
    (at most 1000000). Tell the user to open a new conversation for them to apply.
 3. Register a project with `orch-hub add <folder> [--name <n>]`, only for a
    folder the user named. The project must have a profile; whether it is
@@ -64,7 +65,8 @@ order:
    second.
 
 Then call `mcp__ccd_session__start_session` (a deferred tool: load it with
-`ToolSearch`, as `skills/orchestration/sessions.md` § 1-2 says) with
+`ToolSearch`, as `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/sessions.md`
+§ 1-2 says) with
 `initiation: "user_asked"`, `cwd` of the project root with backslashes on
 Windows, `use_worktree: false`, `model` Sonnet, `context: "fresh"`, `name` the
 project's name and a `background` of at least 80 characters. Pass no
