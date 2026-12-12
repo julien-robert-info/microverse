@@ -1,7 +1,8 @@
 // UserPromptSubmit hook: tells the orchestrating conversation to save its state
 // when its context nears the auto-compaction window, flags a window that seems
 // not to be configured, and warns when the project's CLAUDE.local.md grows.
-// Active only in a project with an orchestration profile; silent otherwise and
+// Active only in a project with an orchestration profile, or in the hub folder
+// (named by the account registry, no profile needed); silent otherwise and
 // on any error, so it never slows or blocks a prompt.
 //
 // The context size is that of the last request, read from the last 512 KB of
@@ -14,6 +15,7 @@ const { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } = require
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { COMPACT_OFFSET, lastContext, readTail } = require("./orch-lib.js");
+const { isHub, readRegistry } = require("./hub-lib.js");
 
 const DEFAULT_WINDOW = 150e3;
 const MIN_WINDOW = 100e3;
@@ -29,7 +31,13 @@ function main() {
   // the prompt: a warning given now would be lost yet marked as given.
   if (typeof payload.prompt === "string" && payload.prompt.trim().startsWith("/microverse:status")) return;
   const projectDir = process.env.CLAUDE_PROJECT_DIR || payload.cwd;
-  if (!projectDir || !existsSync(join(projectDir, ".claude", "orchestration", "profile.json"))) return;
+  if (!projectDir) return;
+  // The hub has no profile but has the same state file and context to guard.
+  let hub = false;
+  try {
+    hub = isHub(projectDir, readRegistry().registry);
+  } catch {}
+  if (!hub && !existsSync(join(projectDir, ".claude", "orchestration", "profile.json"))) return;
 
   const session = String(payload.session_id ?? "").replace(/[^A-Za-z0-9_-]/g, "");
   if (!session) return;

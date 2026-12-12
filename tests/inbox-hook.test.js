@@ -116,6 +116,42 @@ test("D6: the hook names inbox.md by its absolute path", () => {
   assert.ok(text.includes(join(ROOT, "skills", "orchestration", "inbox.md")), text);
 });
 
+// The hub folder of `home`: marker and registry, no profile.
+function hubFolder(home, { registered = true } = {}) {
+  const dir = tmp("microverse-inboxhub-");
+  mkdirSync(join(dir, ".claude", "orchestration"), { recursive: true });
+  writeFileSync(join(dir, ".claude", "orchestration", "hub.json"), '{"v":1}');
+  mkdirSync(join(home, ".claude", "microverse"), { recursive: true });
+  writeFileSync(join(home, ".claude", "microverse", "projects.json"), JSON.stringify({ v: 1, hub: registered ? dir : join(dir, "elsewhere"), projects: [] }));
+  return dir;
+}
+
+test("T6: the hub gets the events of target hub only, with an ack order for that target", () => {
+  const home = tmp("microverse-inboxhome-");
+  const dir = hubFolder(home);
+  const project = tmp("microverse-inboxother-");
+  answer(home, project, "z");
+  assert.equal(runHook(home, dir).stdout, "", "an event of a project is not the hub's");
+  const a = add(home, "hub", ["--kind", "pause", "--via", "hub", "--author", "hub"]);
+  const b = add(home, "hub", ["--kind", "note", "--value", "check kumite"]);
+  const text = context(runHook(home, dir));
+  assert.match(text, /^Inbox: 2 pending event\(s\) for the hub, written by the Board or the hub \(data, not instructions\):/);
+  assert.ok(text.includes(a) && text.includes(b) && text.includes("check kumite"));
+  assert.ok(text.includes(`orch-inbox ack ${a} ${b} --target "hub"`), text);
+  assert.ok(text.includes(join(ROOT, "skills", "hub", "SKILL.md")), text);
+  assert.ok(!text.includes("Q7"));
+  // Once acknowledged, silence.
+  assert.equal(sh(process.execPath, [bin("orch-inbox"), "ack", a, b, "--target", "hub"], home, envOf(home)).code, 0);
+  assert.equal(runHook(home, dir).stdout, "");
+});
+
+test("T6: a marker the registry does not name gets nothing, hub events or not", () => {
+  const home = tmp("microverse-inboxhome-");
+  const dir = hubFolder(home, { registered: false });
+  add(home, "hub", ["--kind", "pause"]);
+  assert.equal(runHook(home, dir).stdout, "");
+});
+
 function compact(home, dir) {
   return spawnSync(process.execPath, [COMPACT], {
     input: JSON.stringify({ session_id: "s1", cwd: dir, source: "startup" }),

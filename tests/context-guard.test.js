@@ -256,3 +256,36 @@ test("the byte limit counts bytes, not characters", () => {
   writeMd(ctx, content);
   assert.match(message(run(ctx, {})), /is 6201 bytes/);
 });
+
+// The hub: a folder with no profile, whose marker the account registry names
+// (or, with `registered: false`, another folder).
+function hubSetup({ registered = true } = {}) {
+  const ctx = setup({ profile: false });
+  const home = join(ctx.project, "home");
+  mkdirSync(join(ctx.project, ".claude", "orchestration"), { recursive: true });
+  writeFileSync(join(ctx.project, ".claude", "orchestration", "hub.json"), '{"v":1}');
+  mkdirSync(join(home, ".claude", "microverse"), { recursive: true });
+  const hub = registered ? ctx.project : join(ctx.project, "elsewhere");
+  writeFileSync(join(home, ".claude", "microverse", "projects.json"), JSON.stringify({ v: 1, hub, projects: [] }));
+  ctx.env = { HOME: home, USERPROFILE: home };
+  return ctx;
+}
+
+test("T5: in the hub, CLAUDE.local.md warns above 60 lines and the compaction warning is given", () => {
+  const ctx = hubSetup();
+  transcript(ctx, 1000);
+  const lines = (n) => `${Array.from({ length: n }, (_, i) => `line ${i}`).join("\n")}\n`;
+  writeMd(ctx, lines(60));
+  assert.equal(run(ctx, {}).stdout, "");
+  writeMd(ctx, lines(61));
+  assert.match(message(run(ctx, {})), /CLAUDE\.local\.md has 61 lines/);
+  transcript(ctx, 135000, "m2");
+  assert.equal(message(run(ctx, {})), APPROACH(135, 150));
+});
+
+test("T5: a marker the registry does not name leaves the guard silent", () => {
+  const ctx = hubSetup({ registered: false });
+  transcript(ctx, 135000);
+  writeMd(ctx, `${"a".repeat(7000)}\n`);
+  assert.equal(run(ctx, {}).stdout, "");
+});
