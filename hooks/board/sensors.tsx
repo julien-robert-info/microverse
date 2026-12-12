@@ -130,11 +130,11 @@ const bulletsOf = (section: string[]): string[] => {
 
 // Rule D-2: a `Q<n>` in a bullet that is not an answer waits; one in an answer
 // bullet is settled, even if an earlier bullet still lists it.
-export const readQuestions = (lines: string[]): string[] => {
+export const pendingIn = (section: string[]): string[] => {
   const ids = (text: string) => text.match(/\bQ\d+\b/g) ?? []
   const pending: string[] = []
   const answered = new Set<string>()
-  for (const bullet of bulletsOf(sectionOf(lines, /question/i))) {
+  for (const bullet of bulletsOf(section)) {
     // "Répondu", "Répondue(s)", "Répondus" and "Answered", whatever follows.
     if (/^(répondu(?:e|s|es)?|answered)(?![\p{L}])/iu.test(bullet)) {
       ids(bullet).forEach(id => answered.add(id))
@@ -145,6 +145,11 @@ export const readQuestions = (lines: string[]): string[] => {
 
   return [...new Set(pending)].filter(id => !answered.has(id))
 }
+
+// The project mode finds the section in the whole file; the hub already gets
+// the section alone, without its heading, and calls pendingIn directly.
+export const readQuestions = (lines: string[]): string[] =>
+  pendingIn(sectionOf(lines, /question/i))
 
 // Same test as bin/orch-doctor and the microverse-speak plugin.
 const isAudioOn = (lines: string[]) =>
