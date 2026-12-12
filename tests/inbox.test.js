@@ -144,7 +144,7 @@ test("T6: two hundred parallel adds give 200 readable lines with distinct ids", 
   const env = { ...process.env, ...envOf(home) };
   const one = (n) =>
     new Promise((resolve) => {
-      const c = spawn(process.execPath, [bin("orch-inbox"), "add", "--kind", "note", "--target", A, "--value", `note ${n}`], { env });
+      const c = spawn(process.execPath, [bin("orch-inbox"), "add", "--kind", "note", "--target", A, "--value", `note ${n}`], { env, cwd: home });
       c.on("close", resolve);
     });
   const codes = await Promise.all(Array.from({ length: 200 }, (_, n) => one(n)));
@@ -200,4 +200,44 @@ test("the real inbox is not touched by these tests", () => {
   writeFileSync(join(home, "marker"), "x");
   answer(home, A);
   assert.ok(existsSync(fileOf(home)));
+});
+
+// A task agent's cwd: a worktree folder of some repository.
+const worktreeCwd = () => {
+  const d = join(realpathSync.native(mkdtempSync(join(tmpdir(), "microverse-wt-"))), ".claude", "worktrees", "x");
+  mkdirSync(d, { recursive: true });
+  return d;
+};
+const inboxIn = (home, cwd, ...args) => sh(process.execPath, [bin("orch-inbox"), ...args], cwd, envOf(home));
+
+test("T1 (writers): add from a worktree folder exits 2 and appends nothing", () => {
+  const home = newHome();
+  const r = inboxIn(home, worktreeCwd(), "add", "--kind", "answer", "--target", A, "--question", "Q1", "--value", "a");
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /worktrees/);
+  assert.equal(existsSync(fileOf(home)), false);
+});
+
+test("T2 (writers): ack from a worktree folder exits 2 and writes no ack", () => {
+  const home = newHome();
+  const id = answer(home, A);
+  const r = inboxIn(home, worktreeCwd(), "ack", id, "--target", A);
+  assert.equal(r.code, 2, r.out);
+  assert.equal(lines(home).length, 1);
+});
+
+test("T3 (writers): pending and list from a worktree folder stay allowed", () => {
+  const home = newHome();
+  answer(home, A);
+  const cwd = worktreeCwd();
+  assert.equal(inboxIn(home, cwd, "pending", "--target", A).code, 0);
+  assert.equal(inboxIn(home, cwd, "list").code, 0);
+});
+
+test("T4 (writers): add and ack from a plain folder still work", () => {
+  const home = newHome();
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "microverse-root-")));
+  const add = inboxIn(home, cwd, "add", "--kind", "note", "--target", A, "--value", "n");
+  assert.equal(add.code, 0, add.out);
+  assert.equal(inboxIn(home, cwd, "ack", add.out.trim(), "--target", A).code, 0);
 });

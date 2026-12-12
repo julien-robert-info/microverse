@@ -284,7 +284,7 @@ test("T2: pending events of the hub add the Inbox line, those of a project do no
   const home = tmp();
   const dir = hubIn(home);
   const add = (target) => {
-    const r = spawnSync(process.execPath, [join(ROOT, "bin", "orch-inbox"), "add", "--target", target, "--kind", "pause"], { encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: "" } });
+    const r = spawnSync(process.execPath, [join(ROOT, "bin", "orch-inbox"), "add", "--target", target, "--kind", "pause"], { encoding: "utf8", cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: "" } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
   };
   add("hub");
