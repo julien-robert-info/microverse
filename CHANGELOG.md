@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Plugin icon: `.claude-plugin/icon.svg`, a battery holding a small universe.
 ## [0.7.0] - 2026-12-12
 
 - Repository: `homepage` and `repository` in `plugin.json`; issue templates for bug reports and feature requests.
