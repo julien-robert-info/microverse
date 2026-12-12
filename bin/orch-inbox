@@ -13,6 +13,7 @@
 // Contract: docs/inbox-contract.md.
 "use strict";
 
+const { realpathSync } = require("node:fs");
 const { isAbsolute } = require("node:path");
 const { fail, parseArgs, sanitize } = require("../scripts/orch-lib.js");
 const { appendEvent, normTarget, pendingEvents, readEvents } = require("../scripts/inbox-lib.js");
@@ -46,6 +47,24 @@ function target() {
   return t;
 }
 
+// A task agent runs in a worktree and shares the account's inbox: it must not
+// answer a question or acknowledge an event in the orchestrator's place.
+// Realpath, so a symlinked or differently cased cwd cannot slip past.
+function refuseInWorktree() {
+  let cwd;
+  try {
+    cwd = realpathSync.native(process.cwd());
+  } catch {
+    cwd = process.cwd();
+  }
+  const parts = cwd.split(/[\\/]+/).map((p) => (process.platform === "win32" ? p.toLowerCase() : p));
+  for (let i = 0; i + 1 < parts.length; i++) {
+    if (parts[i] === ".claude" && parts[i + 1] === "worktrees") {
+      fail("orch-inbox add and ack are for the orchestrator: refused from inside a .claude/worktrees/ folder");
+    }
+  }
+}
+
 function print(events, skipped) {
   if (opts.json) return console.log(JSON.stringify({ v: 1, events, skipped }));
   for (const e of events) {
@@ -62,6 +81,8 @@ function write(fields) {
     fail(e.message);
   }
 }
+
+if (command === "add" || command === "ack") refuseInWorktree();
 
 if (command === "add") {
   only(["kind", "target", "question", "value", "author", "via"]);

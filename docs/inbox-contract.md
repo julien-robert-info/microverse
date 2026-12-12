@@ -65,6 +65,11 @@ characters; a `target` that is neither `hub` nor an absolute path; a line over
 4 KiB; and, for `ack`, an id that is unknown, already acknowledged, given
 twice, or of another target (no ack is written if any id is refused).
 
+`add` and `ack` also exit 2, with nothing written, when the current directory
+(realpath, case-insensitive on Windows) is inside a `.claude/worktrees/` folder
+of any repository: a task agent cannot answer or acknowledge in the
+orchestrator's place. `pending` and `list` stay allowed there.
+
 ## Hook
 
 `UserPromptSubmit` `inbox-hook.js` (5 s). Its target is `CLAUDE_PROJECT_DIR`,
