@@ -54,7 +54,9 @@ function main() {
   const parsed = /^\s*\d+\s*$/.test(raw ?? "") ? parseInt(raw, 10) : NaN;
   const window = parsed >= MIN_WINDOW && parsed <= MAX_WINDOW ? parsed : DEFAULT_WINDOW;
 
-  if (!state.settingsWarned) {
+  // The hub gets neither settings message: both point to /microverse:init,
+  // which would write a profile into the hub folder.
+  if (!hub && !state.settingsWarned) {
     let configured;
     try {
       configured = JSON.parse(readFileSync(join(projectDir, ".claude", "settings.local.json"), "utf8")).autoCompactWindow;
@@ -76,7 +78,7 @@ function main() {
       // Compaction should have happened already; the approach warning is moot.
       if (!state.windowMissingWarned) {
         state.windowMissingWarned = true;
-        messages.push(`context ${k}K is past the auto-compaction window ${window / 1e3}K: autoCompactWindow is probably not set in .claude/settings.local.json (run /microverse:init), or run /compact`);
+        if (!hub) messages.push(`context ${k}K is past the auto-compaction window ${window / 1e3}K: autoCompactWindow is probably not set in .claude/settings.local.json (run /microverse:init), or run /compact`);
       }
       state.compactWarned = true;
     } else if (last.tokens >= window - MARGIN) {

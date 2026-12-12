@@ -283,6 +283,20 @@ test("T5: in the hub, CLAUDE.local.md warns above 60 lines and the compaction wa
   assert.equal(message(run(ctx, {})), APPROACH(135, 150));
 });
 
+test("T5: the hub gets no message that sends it to /microverse:init", () => {
+  const ctx = hubSetup();
+  mkdirSync(join(ctx.project, ".claude"), { recursive: true });
+  writeFileSync(join(ctx.project, ".claude", "settings.local.json"), JSON.stringify({ autoCompactWindow: 100000 }));
+  transcript(ctx, 200000);
+  assert.equal(run(ctx, {}).stdout, "");
+  // The same folder as an ordinary project does get them.
+  const plain = setup();
+  mkdirSync(join(plain.project, ".claude"), { recursive: true });
+  writeFileSync(join(plain.project, ".claude", "settings.local.json"), JSON.stringify({ autoCompactWindow: 100000 }));
+  transcript(plain, 200000);
+  assert.match(message(run(plain, {})), /autoCompactWindow 100000/);
+});
+
 test("T5: a marker the registry does not name leaves the guard silent", () => {
   const ctx = hubSetup({ registered: false });
   transcript(ctx, 135000);
