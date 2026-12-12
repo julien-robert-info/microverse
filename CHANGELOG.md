@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Plugin icon: `.claude-plugin/icon.svg`, a battery holding a small universe.
+- Plugin icon: `.claude-plugin/icon.svg`, a car battery with a porthole onto a small inhabited planet.
 
 ## [0.7.0] - 2026-12-12
 
