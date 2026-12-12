@@ -45,14 +45,16 @@ test("T1: quota_mode=off is off whatever the readings, in text and JSON", () => 
   const fx = account({ readings: current(now - MIN) });
   const t = quota(fx, ["--mode", "off"]);
   assert.equal(t.code, 0, t.out);
-  assert.equal(t.out.trim(), "Quota: off (quota_mode=off)\nAdvice: no quota: no pacing");
+  assert.equal(t.out.trim(), "Quota: off (quota_mode=off)\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)");
   const { code, out } = asJson(fx, ["--mode", "off"]);
   assert.equal(code, 0);
   assert.deepEqual(out, {
     v: 1,
     mode: "off",
     reason: "quota_mode=off",
-    advice: { level: "off", text: "no quota: no pacing", more: 0 },
+    running: { total: 0, others: null, conversations: null, points: null },
+    maxAgents: 2,
+    advice: { level: "off", text: "no quota: at most 2 agents (0 running)", more: 2 },
   });
   // The option also arrives through the environment when --mode is empty or unexpanded.
   for (const flag of ["", "${user_config.quota_mode}"]) assert.match(quota(fx, ["--mode", flag], { CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "off" }).out, /^Quota: off \(quota_mode=off\)$/m);
@@ -63,7 +65,7 @@ test("T2: a marker newer than every reading is off, with the source it names", (
     const fx = account({ readings: current(now - 10 * MIN), extension: stale(), marker: { at: now - MIN, source } });
     const t = quota(fx);
     assert.equal(t.code, 0, t.out);
-    assert.equal(t.out.trim(), `Quota: off (no quota windows, ${text})\nAdvice: no quota: no pacing`);
+    assert.equal(t.out.trim(), `Quota: off (no quota windows, ${text})\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)`);
     const { out } = asJson(fx);
     assert.equal(out.mode, "off");
     assert.equal(out.reason, `no quota windows, ${text}`);
@@ -157,7 +159,7 @@ test("T6: no source at all is off (no counter source), nothing written", () => {
   const fx = account();
   const t = quota(fx);
   assert.equal(t.code, 0, t.out);
-  assert.equal(t.out.trim(), "Quota: off (no counter source)\nAdvice: no quota: no pacing");
+  assert.equal(t.out.trim(), "Quota: off (no counter source)\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)");
   const { out } = asJson(fx);
   assert.equal(out.mode, "off");
   assert.equal(out.reason, "no counter source");

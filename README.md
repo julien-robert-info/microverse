@@ -279,6 +279,7 @@ Plugin settings (`/config`):
 | `five_hour_limit` | 90 | beyond it, no new agent until the 5-hour counter resets; 5 points higher, no more resuming (%) |
 | `compact_window` | 150000 | context size (tokens, 100000 to 1000000) at which Claude Code compacts the orchestrating conversation; `/microverse:init` writes it + 33000 as `autoCompactWindow`, because Claude Code compacts about 33K below that setting |
 | `quota_mode` | auto | `auto`: pace agents when a counter source exists; `off`: no pacing. Any other value is read as `auto` |
+| `max_agents` | 2 | fixed ceiling on the agents running at once, all projects of the account together, with or without quota pacing (1 or more); `orch-quota --max-agents` |
 | `board_autoopen` | desktop | where the Board pane opens by itself at the start of a session, in a project with a profile: `desktop`: on the desktop app only; `always`: on every surface (in a terminal it opens inline in the transcript); `off`: never, `/board` still opens it. Any other value is read as `desktop` |
 | `quota_file` | none | readings file, if the extension is not at its default location |
 | `trace_dir` | none | folder where hooks and `agent-check` record launches, stops, checks and merges as JSON; empty: nothing is recorded |

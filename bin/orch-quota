@@ -10,14 +10,20 @@
 // extension while it has a reading under 48 hours old, else that history.
 //
 // orch-quota [--target 98] [--reserve 30] [--reserve-days 5] [--weekday-reserve N]
-//             [--five-hour 90] [--running 0] [--agent-cost 15] [--launch morty/sonnet/medium] [--file <path>] [--mode auto|off] [--no-write] [--json]
+//             [--five-hour 90] [--running 0] [--agent-cost 15] [--launch morty/sonnet/medium] [--file <path>] [--mode auto|off] [--max-agents 2] [--no-write] [--json]
 //
 // --mode (else CLAUDE_PLUGIN_OPTION_QUOTA_MODE, else auto) is the quota_mode
 // setting. off, a `orch-reading --none` marker newer than every reading, or no
 // source at all (no extension file at the default location, no status line
 // reading, no history), print "Quota: off (<reason>)" and exit 0: no counters, no pacing.
-// JSON then carries mode "off", reason and advice, with no counters and no
-// `error` key; otherwise it carries mode "metered".
+// JSON then carries mode "off", reason, advice, running and maxAgents, with no
+// counters and no `error` key; otherwise it carries mode "metered".
+//
+// --max-agents <n> (else CLAUDE_PLUGIN_OPTION_MAX_AGENTS, else 2) is the
+// max_agents setting: a fixed ceiling on the agents running at once, in both
+// modes, counted over all projects of the account. A value that is not an
+// integer >= 1 is read as 2, with a warning. The advice's `more` never exceeds
+// max(0, max_agents - running); with quota off it is exactly that.
 //
 // --json prints one JSON object on one line instead of the text, with the same
 // figures (dates in milliseconds, percentages as integers): counters, limits,
@@ -97,6 +103,36 @@ const startNotes = [];
 const calNotes = [];
 const lateNotes = [];
 
+// max_agents: the option, else the environment, else 2; never an error.
+const DEFAULT_MAX_AGENTS = 2;
+let maxAgents = DEFAULT_MAX_AGENTS;
+{
+  const raw = lib.setOption(opts["max-agents"]) ? opts["max-agents"] : process.env.CLAUDE_PLUGIN_OPTION_MAX_AGENTS;
+  if (lib.setOption(raw)) {
+    const n = /^\s*\d+\s*$/.test(String(raw)) ? Number(raw) : NaN;
+    if (Number.isSafeInteger(n) && n >= 1) maxAgents = n;
+    else startNotes.push(`max_agents "${lib.sanitize(String(raw))}" is not an integer of 1 or more: using ${DEFAULT_MAX_AGENTS}.`);
+  }
+}
+
+// Agents running now, counted once (it reads the transcripts): given, else
+// detected over the whole account. Other projects' agents are unknown when given.
+let filesCache = null;
+const getFiles = () => (filesCache ??= lib.walkTranscripts());
+let agentsCache = null;
+const getAgents = () => {
+  if (agentsCache) return agentsCache;
+  // Both live options or neither: a half-valid pair falls back to the 10 minutes rule.
+  const liveCount = num(opts["live-count"], null);
+  const live =
+    typeof opts["live-session"] === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(opts["live-session"]) && Number.isInteger(liveCount) && liveCount >= 0 && liveCount <= 100
+      ? { session: opts["live-session"], count: liveCount }
+      : null;
+  const given = num(opts.running, null);
+  const detected = given === null ? lib.countRunning(getFiles(), { now, currentSlug: lib.projectSlug(lib.mainRoot(process.cwd()) ?? process.cwd()), live }) : null;
+  return (agentsCache = { running: given ?? detected.total, others: detected ? detected.others : null, given: given !== null, detected });
+};
+
 // Keeps the installed copy of the status line script current; never fatal.
 if (write) {
   try {
@@ -151,18 +187,23 @@ const claudeObs = observations.filter((o) => (o.provider ?? "claude") === "claud
 const unreadable = existsSync(file) ? Boolean(fileProblem) || !claudeObs.length : lib.setOption(opts.file);
 if (decided.mode === "off" && !(decided.reason === "no-source" && unreadable)) {
   prune();
+  const ag = getAgents();
+  const offAdvice = { level: "off", text: `no quota: at most ${maxAgents} agents (${ag.running} running)`, more: Math.max(0, maxAgents - ag.running) };
   if (json) {
     const text = REASON[decided.reason];
     emit({
       mode: "off",
       reason: text,
-      advice: { level: "off", text: "no quota: no pacing", more: 0 },
+      running: { total: ag.running, others: ag.others, conversations: ag.detected ? ag.detected.conversations : null, points: null },
+      maxAgents,
+      advice: offAdvice,
       ...(startNotes.length && { warnings: startNotes.map((t) => lib.sanitize(t)) }),
     });
   } else {
     for (const l of startNotes) console.log(l);
     console.log(`Quota: off (${REASON[decided.reason]})`);
-    console.log("Advice: no quota: no pacing");
+    console.log(`Max agents: ${maxAgents}`);
+    console.log(`Advice: ${offAdvice.text}`);
   }
   return;
 }
@@ -188,23 +229,8 @@ if (!w) {
 prune();
 
 // Agents running and cost of one agent: given, else detected / learned.
-const files = lib.walkTranscripts();
-// Both live options or neither: a half-valid pair falls back to the 10 minutes rule.
-const liveCount = num(opts["live-count"], null);
-const live =
-  typeof opts["live-session"] === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(opts["live-session"]) && Number.isInteger(liveCount) && liveCount >= 0 && liveCount <= 100
-    ? { session: opts["live-session"], count: liveCount }
-    : null;
-// Other projects' agents are unknown when the count is given.
-let runningOthers = null;
-let running = num(opts.running, null);
-const given = running !== null;
-let detected = null;
-if (!given) {
-  detected = lib.countRunning(files, { now, currentSlug: lib.projectSlug(lib.mainRoot(process.cwd()) ?? process.cwd()), live });
-  running = detected.total;
-  runningOthers = detected.others;
-}
+const files = getFiles();
+const { running, others: runningOthers, given, detected } = getAgents();
 
 // Calibration source: interleaving two sources one point apart would create
 // intervals that do not exist, so one is chosen. The extension is the finer one
@@ -282,7 +308,13 @@ const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaStat
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
 
-const advice = lib.paceDecision({ used7, used5, delta, target, period: period.target, fiveLimit, reset5, running, runningPoints, launchCost: agentCost, reserve: priority?.reserve ?? 0, paused: priority?.paused ?? false });
+const paced = lib.paceDecision({ used7, used5, delta, target, period: period.target, fiveLimit, reset5, running, runningPoints, launchCost: agentCost, reserve: priority?.reserve ?? 0, paused: priority?.paused ?? false });
+// The fixed ceiling on top of the pacing: the level stays, `more` shrinks.
+const roomLeft = Math.max(0, maxAgents - running);
+const advice =
+  paced.more > roomLeft
+    ? { ...paced, more: roomLeft, text: roomLeft === 0 ? `at most ${maxAgents} agents, ${running} running` : `${paced.text}; at most ${maxAgents} agents, ${running} running` }
+    : paced;
 
 const age = now - Math.max(w.observedAt, f?.observedAt ?? 0);
 const src = (r) => `${r.source === "statusline" ? "status line" : "extension"}, ${lib.fmtAge(now - r.observedAt)} ago`;
@@ -312,6 +344,7 @@ if (json) {
     running: { total: running, others: runningOthers, conversations, points: given ? null : Math.round(runningPoints) },
     agentCost: { points: Math.max(1, Math.round(agentCost)), runs: costRuns, cell: costCell, source: costSource },
     priority: priority && { ...priority, reserve: Math.round(priority.reserve) },
+    maxAgents,
     advice,
     warnings: [...startNotes, ...calNotes, ...lateNotes].map((t) => lib.sanitize(t)),
     history,
@@ -342,4 +375,5 @@ console.log(`Pace: expected ${Math.round(expected)} % by now, actual ${used7} % 
 console.log(runningLine);
 console.log(costLine);
 if (priorityLine) console.log(priorityLine);
+console.log(`Max agents: ${maxAgents}`);
 console.log(`Advice: ${advice.text}`);

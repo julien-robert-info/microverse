@@ -89,19 +89,19 @@ any other launch, and a launch with no `model`):
   `orch-reading --five-hour <pct> --five-hour-resets <iso> --week <pct> --week-resets <iso>`
   when it returns counters, or `orch-reading --none` when it returns none
   (`not_applicable`: the plan has no quota windows); elsewhere skip this. Then
-  `orch-quota --mode '${user_config.quota_mode}' --target ${user_config.week_target} --reserve '${user_config.end_reserve}' --reserve-days '${user_config.end_reserve_days}' --weekday-reserve '${user_config.weekday_reserve}' --five-hour ${user_config.five_hour_limit} --file '${user_config.quota_file}'`
+  `orch-quota --mode '${user_config.quota_mode}' --target ${user_config.week_target} --reserve '${user_config.end_reserve}' --reserve-days '${user_config.end_reserve_days}' --weekday-reserve '${user_config.weekday_reserve}' --five-hour ${user_config.five_hour_limit} --max-agents '${user_config.max_agents}' --file '${user_config.quota_file}'`
   (single quotes: an unset option stays literal and double quotes would make
   bash fail on it; write an apostrophe inside a value as `'\''`). Add `--launch morty` (or `--launch rick/sonnet`, `role[/model[/effort]]`)
   before a launch, so that its cost is the one of that agent. Do not pass
   `--running` or `--agent-cost`: without them it counts the agents running on
   the whole account, each at its own learned cost, which several orchestrators
   need to share one room; they only override that. When it says `Quota: off`, there is no pacing and nothing to ask: launch
-  without a rhythm. If the user says their plan has no limits, run
+  up to the advice's agent count. If the user says their plan has no limits, run
   `orch-reading --none --source user`. Otherwise follow its advice (speed up,
   normal, smooth out, no new agent, stop); details and the no-file case in
   `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/budget.md`.
 - **Parallelism**: as many agents (`morty` or `rick`) as the advice allows,
-  `morty` on distinct code zones and never two on the same `shared` resource
+  never more than `max_agents` (the advice counts it), `morty` on distinct code zones and never two on the same `shared` resource
   of the profile (schema, local database…). A task that takes a shared resource
   reserves it in the state file. A `rick` touches no code: it runs beside a
   `morty`, preparing the next mission.
