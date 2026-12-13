@@ -220,6 +220,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-report` | series report in Markdown; `--json` |
 | `orch-status` | plain-text overview behind `/microverse:status` |
 | `orch-doctor` | environment checks behind `/microverse:doctor` |
+| `orch-config` | shows the plugin options as the scripts read them (`--json`, `--project <dir>`): files in order local > project > user settings, source of each value, invalid values noted and read as unset; read-only |
 | `orch-trust` | shows and approves the project profile; `--status` exits 0 when approved or without profile, `--commands setup\|checks` prints the approved commands, `--project <dir>` |
 | `orch-inbox` | the account's inbox `~/.claude/microverse/inbox.jsonl`, append only: `add`, `ack <id>…`, `pending`, `list` (`--target <root>\|hub`, `--json`); contract in [docs/inbox-contract.md](docs/inbox-contract.md) |
 | `orch-hub` | the account's project registry `~/.claude/microverse/projects.json` and the hub folder: `init [--move]`, `add <folder>`, `remove`, `rank <name> <n>`, `pause`, `resume`, `session`, `status [--json]` (run in the hub folder); contract in [docs/hub-contract.md](docs/hub-contract.md) |

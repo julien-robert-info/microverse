@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New `orch-config [--json] [--project <dir>]` and `scripts/options.js` (`readOptions`): one reader of the plugin options for scripts, from `pluginConfigs` (`microverse@*`) in `.claude/settings.local.json`, `.claude/settings.json`, then `~/.claude/settings.json`, first valid value wins. Defaults and bounds come from `plugin.json`; an absent, empty, templated (`${`), non-numeric, out-of-bounds or not-listed value is read as unset with a note naming the file; an unreadable file counts as absent. The end-of-window reserve follows `end_reserve`, then `weekday_reserve`, then 30, and says which. Groups `quota`, `context`, `board`, `trace`; `project` reports `model`, `advisorModel`, `autoCompactWindow` and `compactMismatch`. Nothing consumes it yet.
+
 - Organisation as data: optional `.claude/orchestration/organisation.json` (`name`, `models`, `review`), read from the main worktree root. `models.<role>` replaces that role's allowed models in `agent-model-guard` (aliases `haiku`, `sonnet`, `opus`); an empty list refuses the launch with the organisation's name; an unreadable or invalid file is ignored (defaults, never a block). `review` is `risky` (default), `always` or `never`. `orch-status` shows the organisation in its header (`--json`: `organisation`), `orch-doctor` gets an `organisation` control (invalid: `fix`; models beyond the defaults: `warn`). New `loadOrganisation` in `orch-lib` returns `{ organisation, error }`. Detail in `skills/orchestration/organisation.md`.
 
 ## [0.8.0] - 2026-12-13

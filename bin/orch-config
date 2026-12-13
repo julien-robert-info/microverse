@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+"use strict";
+
+// Shows the plugin's options as the scripts read them: the same reader as the
+// scripts the model runs through Bash (scripts/options.js). Read-only.
+//
+//   orch-config [--json] [--project <dir>]
+//
+// Files read, first value that is valid wins: <project>/.claude/settings.local.json,
+// <project>/.claude/settings.json, ~/.claude/settings.json (key `pluginConfigs`,
+// name starting with `microverse@`). Without --json: one line per option, by
+// group. Exit 0, 2 on a usage error.
+
+const { resolve } = require("node:path");
+const lib = require("../scripts/orch-lib.js");
+const { readOptions } = require("../scripts/options.js");
+
+const USAGE = "usage: orch-config [--json] [--project <dir>]";
+const opts = lib.parseArgs(process.argv.slice(2), { flags: ["json"] });
+const known = new Set(["_", "json", "project"]);
+if (opts._.length || Object.keys(opts).some((k) => !known.has(k)) || opts.project === true) lib.fail(USAGE);
+
+const project = resolve(typeof opts.project === "string" ? opts.project : process.cwd());
+const result = readOptions({ project });
+
+if (opts.json === true) {
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+} else {
+  const lines = [];
+  for (const [group, names] of Object.entries(result.groups)) {
+    lines.push(`${group}:`);
+    for (const name of names) {
+      const o = result.options[name];
+      const shown = o.value === null ? "(not set)" : String(o.value);
+      lines.push(`  ${name.padEnd(17)} ${shown.padEnd(10)} ${o.source}${o.file ? ` (${o.file})` : ""}`);
+    }
+  }
+  const p = result.project;
+  lines.push("project:");
+  lines.push(`  model ${p.model ?? "(not set)"}, advisorModel ${p.advisorModel ?? "(not set)"}, autoCompactWindow ${p.autoCompactWindow ?? "(not set)"}${p.compactMismatch ? " (does not match compact_window + 33000: run /microverse:init)" : ""}`);
+  for (const n of result.notes) lines.push(`note: ${n}`);
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
