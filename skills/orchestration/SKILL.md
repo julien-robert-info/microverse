@@ -51,6 +51,7 @@ any other launch, and a launch with no `model`):
 | `meeseeks` | `haiku` | one question, or measurement recipes run literally |
 | `meeseeks` | `sonnet` | a code map for a `rick` |
 
+- If `orch-status` shows an organisation, its review policy and models replace the defaults of this section (see `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/organisation.md`).
 - The model of the orchestrating conversation comes from the project's
   settings (`/microverse:init`). Changing it
   inside a conversation rewrites the whole cache: don't. Design that needs

@@ -86,6 +86,75 @@ function loadProfile(root) {
   }
 }
 
+// Models each role may be launched with by default; the agent-model-guard hook
+// enforces them and an organisation file may replace a role's list.
+const ALLOWED_MODELS = {
+  rick: ["opus", "sonnet"],
+  morty: ["sonnet"],
+  council: ["opus"],
+  meeseeks: ["haiku", "sonnet"],
+};
+const MODEL_ALIASES = ["haiku", "sonnet", "opus"];
+const REVIEW_POLICIES = ["risky", "always", "never"];
+
+// The optional organisation of a project: `.claude/orchestration/organisation.json`
+// under `root` (the main worktree root, so that a worktree reads the file of
+// `main`). Returns { organisation, error }: organisation is null when the file
+// is absent (error null) or invalid (error says why), so a caller that must
+// fail closed tests `error` and one that must never block ignores it.
+// Keys: name (text), models (role -> aliases), review (risky|always|never).
+// Anything else is an error, not silently ignored.
+function loadOrganisation(root) {
+  const file = join(root, ".claude", "orchestration", "organisation.json");
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    return e && e.code === "ENOENT" ? { organisation: null, error: null } : { organisation: null, error: `unreadable organisation file (${file}): ${e && e.message}` };
+  }
+  const bad = (why) => ({ organisation: null, error: `invalid organisation file (${file}): ${why}` });
+  let data;
+  try {
+    data = JSON.parse(text.replace(/^﻿/, ""));
+  } catch (e) {
+    return bad(e.message);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return bad("not an object");
+  for (const k of Object.keys(data)) if (!["name", "models", "review"].includes(k)) return bad(`unknown key "${k}"`);
+  if (data.name !== undefined && (typeof data.name !== "string" || !data.name.trim())) return bad("name must be a non-empty text");
+  const review = data.review === undefined ? "risky" : data.review;
+  if (!REVIEW_POLICIES.includes(review)) return bad(`review must be one of ${REVIEW_POLICIES.join(", ")}`);
+  const models = {};
+  if (data.models !== undefined) {
+    if (!data.models || typeof data.models !== "object" || Array.isArray(data.models)) return bad("models must be an object");
+    for (const [role, list] of Object.entries(data.models)) {
+      if (!Object.hasOwn(ALLOWED_MODELS, role)) return bad(`unknown role "${role}" in models`);
+      if (!Array.isArray(list) || list.some((m) => !MODEL_ALIASES.includes(m))) return bad(`models.${role} must be a list of ${MODEL_ALIASES.join(", ")}`);
+      models[role] = [...new Set(list)];
+    }
+  }
+  return { organisation: { name: data.name === undefined ? "organisation" : data.name.trim(), models, review }, error: null };
+}
+
+// Models allowed for `role` under `organisation` (null for none).
+function allowedModels(role, organisation) {
+  if (organisation && Object.hasOwn(organisation.models, role)) return organisation.models[role];
+  return ALLOWED_MODELS[role];
+}
+
+// One line for orch-status: policy and the roles an organisation disables or
+// changes. `error` set means the file is ignored.
+function organisationLine({ organisation, error }) {
+  if (error) return `organisation file invalid, defaults apply: ${error}`;
+  if (!organisation) return null;
+  const parts = [`review ${organisation.review}`];
+  for (const [role, list] of Object.entries(organisation.models)) {
+    if (!list.length) parts.push(`${role} disabled`);
+    else if (list.join() !== ALLOWED_MODELS[role].join()) parts.push(`${role} ${list.join("/")}`);
+  }
+  return `organisation ${organisation.name}: ${parts.join(", ")}`;
+}
+
 function defaultBase(root) {
   for (const b of ["main", "master"]) {
     if (git(["rev-parse", "--verify", "--quiet", `refs/heads/${b}`], root).code === 0) return b;
@@ -1268,7 +1337,7 @@ module.exports = {
   sanitize, validBranch,
   listWorktrees, agentWorktrees,
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
-  COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
+  COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

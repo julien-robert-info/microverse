@@ -26,7 +26,7 @@ const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");
-const { fail, git, mainRoot, parseArgs, profileTrust, sanitize } = lib;
+const { ALLOWED_MODELS, fail, git, loadOrganisation, mainRoot, parseArgs, profileTrust, sanitize } = lib;
 
 const USAGE = "usage: orch-doctor [--json] [--project <dir>] [--transcript <file>] [--mode <quota_mode>] [--from-hook]";
 const GIT_MIN = [2, 38];
@@ -144,6 +144,19 @@ function checkProfile() {
     return add("servers", "warn", `pattern too short: ${short.map((p) => `"${p}"`).join(", ")}`, "Pattern too short: the SubagentStop hook may stop unrelated processes");
   }
   add("servers", "ok", patterns.length ? patterns.join(", ") : "no pattern");
+}
+
+// The organisation file is optional: no record without it. An invalid file is
+// ignored by the hook (defaults apply), which is why it is a `fix`. A model
+// outside a role's defaults runs nothing by itself but costs more: a `warn`.
+function checkOrganisation() {
+  const { organisation, error } = loadOrganisation(mainRoot(project) ?? project);
+  if (error) return add("organisation", "fix", sanitize(error, 300), "Correct .claude/orchestration/organisation.json or delete it: until then the defaults apply");
+  if (!organisation) return;
+  const widened = Object.entries(organisation.models).flatMap(([role, list]) => list.filter((m) => !ALLOWED_MODELS[role].includes(m)).map((m) => `${role}: ${m}`));
+  const name = sanitize(organisation.name, 80);
+  if (widened.length) return add("organisation", "warn", `${name}: models beyond the defaults (${widened.join(", ")})`, "Intended? These launches cost more than the defaults of the orchestration skill");
+  add("organisation", "ok", `${name}: review ${organisation.review}`);
 }
 
 // The three settings files Claude Code reads, without duplicates (the project
@@ -316,6 +329,7 @@ checkNode(tested);
 checkClaudeCode(tested);
 checkGit();
 checkProfile();
+checkOrganisation();
 checkHooks();
 checkCounters();
 checkAudioPlugin();
