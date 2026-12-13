@@ -22,6 +22,7 @@ import {
 import { renderMissionDetail, renderMissions } from './missions'
 import { renderQuestionDetail, renderQuestions } from './questions'
 import { ageNote, asOf, readingOf, runningOf, type Reading } from './quota'
+import { renderSettings } from './settings'
 import { PALETTE, TONE } from './tokens'
 import { renderUsage } from './usage'
 
@@ -178,6 +179,7 @@ export const renderCockpit = (context: CockpitContext) => {
     items: [
       { id: 'cockpit', label: 'Cockpit' },
       { id: 'usage', label: 'Usage' },
+      { id: 'settings', label: 'Settings' },
     ],
     active: view.tab,
     onSelect: id => actions.setTab(id as typeof view.tab),
@@ -343,7 +345,12 @@ export const renderCockpit = (context: CockpitContext) => {
       {renderQuestions(mainContext)}
     </Box>
   )
-  const body = view.tab === 'usage' ? renderUsage(mainContext) : cockpit
+  const body =
+    view.tab === 'usage'
+      ? renderUsage(mainContext)
+      : view.tab === 'settings'
+        ? renderSettings(mainContext)
+        : cockpit
 
   const drawer =
     detail === null ? null : detail.kind === 'mission' ? (

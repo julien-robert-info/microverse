@@ -10,7 +10,10 @@ import type {
   Heavy,
   HubActions,
   HubState,
+  EngineRow,
   Light,
+  OrchConfig,
+  SettingsState,
   View,
 } from '../../types/board'
 import { safeBranch } from './brief'
@@ -28,6 +31,7 @@ import {
   worktreeOf,
 } from './observe'
 import { renderProjects } from './projects'
+import { EDITABLE, footAfterWrite, isWritable, validateValue } from './settings'
 import { isDue, readQuota, sendQuota } from './quota'
 import {
   blockOf,
@@ -83,13 +87,20 @@ const answerAtom = atom(
 const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}, {
   shape: 'activity-1',
 })
+// The Settings tab: the last `orch-config` reading, the value waiting for
+// Apply and the line at the foot. Kept here because a write reloads the module.
+const settingsAtom = atom(
+  { plugin: 'microverse', key: 'settings' } as const,
+  {} as SettingsState,
+  { shape: 'settings-1' },
+)
 // The hub's reading and the question open in its detail (E57 B5).
 const hubAtom = atom(
   { plugin: 'microverse', key: 'hub' } as const,
   { status: null, readAt: null, error: null, open: null, blocks: {}, refusal: null } as HubState,
   { shape: 'hub-1' },
 )
-void [checksAtom, answerAtom, activityAtom]
+void [checksAtom, answerAtom, activityAtom, settingsAtom]
 
 const PANE = 'microverse-board'
 const LIGHT_MS = 30_000
@@ -278,6 +289,98 @@ async function markSubmitted($: EngineInterface, text: unknown) {
   } catch (error) {
     $.ui.log(`board: submit failed: ${reasonOf(error)}`, { to: 'debug' })
   }
+}
+
+// `orch-config --json`: the options as the scripts read them. A failed read
+// keeps the previous reading and says why.
+async function readSettings($: EngineInterface, root: string): Promise<OrchConfig | undefined> {
+  let config: OrchConfig
+  try {
+    const out = await $.process.run(
+      ['node', `${$.plugin.root}/bin/orch-config`, '--json', '--project', root],
+      { cwd: root, timeoutMs: 30_000 },
+    )
+    config = JSON.parse(out.stdout.trim()) as OrchConfig
+    if (out.exitCode !== 0 || typeof config?.options !== 'object' || typeof config?.groups !== 'object') {
+      throw new Error(out.exitCode === 0 ? 'unreadable output' : `exit ${out.exitCode}`)
+    }
+  } catch (error) {
+    await update($, settingsAtom, (current: SettingsState) => ({
+      ...current,
+      error: `orch-config: ${reasonOf(error)}`,
+    }))
+
+    return undefined
+  }
+  const at = await $.clock.now()
+  await update($, settingsAtom, (current: SettingsState) => {
+    const { error: _error, ...rest } = current
+
+    return { ...rest, config, at }
+  })
+
+  return config
+}
+
+// The plugin's rows of `/config`, or null when the engine will not list them.
+async function engineRowsOf($: EngineInterface): Promise<EngineRow[] | null> {
+  try {
+    return (await $.config.list()).map(row => ({
+      key: row.key,
+      value: row.value,
+      isLocked: row.isLocked,
+    }))
+  } catch {
+    return null
+  }
+}
+
+// First step of a change: the value is checked and kept, nothing is written.
+async function settingsDraft($: EngineInterface, key: string, raw: string) {
+  const option = (await read($, settingsAtom)).config?.options[key]
+  if (option === undefined || !EDITABLE.includes(key)) {
+    return
+  }
+  const checked = validateValue(key, option, raw)
+  await update($, settingsAtom, (current: SettingsState) => {
+    const { draft: _draft, foot: _foot, ...rest } = current
+
+    return 'why' in checked ? { ...rest, foot: checked.why } : { ...rest, draft: { key, value: checked.value } }
+  })
+}
+
+// Second step: the one write path is `$.config.set`, as `/config` does it. A
+// refusal, a throw or a lock leaves the value as it was and says why.
+async function settingsApply($: EngineInterface) {
+  const { draft, locked } = await read($, settingsAtom)
+  const finish = (foot: string, lock = false) =>
+    update($, settingsAtom, (current: SettingsState) => {
+      const { draft: _draft, ...rest } = current
+
+      return { ...rest, foot, ...(lock && draft !== undefined ? { locked: [...(locked ?? []), draft.key] } : {}) }
+    })
+  if (draft === undefined) {
+    return
+  }
+  if (!isWritable(draft.key, await engineRowsOf($), locked)) {
+    await finish(`${draft.key}: change it with /config`)
+
+    return
+  }
+  try {
+    const result = await $.config.set({ key: `microverse.${draft.key}`, value: draft.value })
+    if (result.deny !== undefined) {
+      await finish(`refused: ${result.deny}`)
+
+      return
+    }
+  } catch (error) {
+    await finish(`${draft.key}: change it with /config (${reasonOf(error)})`, true)
+
+    return
+  }
+  const fresh = await readSettings($, await $.session.root())
+  await finish(footAfterWrite(draft.key, draft.value, fresh?.options[draft.key]))
 }
 
 const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
@@ -871,13 +974,14 @@ export const register: Register = (on, options) => {
         look: lookFor(e.surface, await readTheme(() => $.config.list())),
       })
     }
-    const [light, heavy, view, checks, answer, activity] = [
+    const [light, heavy, view, checks, answer, activity, settings] = [
       await read($, lightAtom),
       await read($, heavyAtom),
       await read($, viewAtom),
       await read($, checksAtom),
       await read($, answerAtom),
       await read($, activityAtom),
+      await read($, settingsAtom),
     ]
     const actions: BoardActions = {
       refresh: () =>
@@ -887,10 +991,19 @@ export const register: Register = (on, options) => {
             await Promise.all([
               refreshLight($, run, root),
               refreshHeavy($, run, options, root, true),
+              ...(view.tab === 'settings' ? [readSettings($, root)] : []),
             ])
           }
         }),
-      setTab: tab => update($, viewAtom, (current: View) => ({ ...current, tab })),
+      setTab: tab =>
+        guarded($, 'tab', async () => {
+          await update($, viewAtom, (current: View) => ({ ...current, tab }))
+          if (tab === 'settings') {
+            await readSettings($, await $.session.root())
+          }
+        }),
+      settingsDraft: (key, raw) => guarded($, 'settings', () => settingsDraft($, key, raw)),
+      settingsApply: () => guarded($, 'settings', () => settingsApply($)),
       closeDetail: () => update($, viewAtom, (current: View) => ({ ...current, detail: null })),
       openDetail: (kind, id) =>
         update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id } })),
@@ -930,7 +1043,16 @@ export const register: Register = (on, options) => {
 
     return renderCockpit({
       ui,
-      board: { light, heavy, view, checks, answer, activity: activity as Record<string, Activity> },
+      board: {
+        light,
+        heavy,
+        view,
+        checks,
+        answer,
+        activity: activity as Record<string, Activity>,
+        settings,
+        engineRows: view.tab === 'settings' ? await engineRowsOf($) : undefined,
+      },
       columns: e.props.bodyColumns,
       actions,
       look: lookFor(e.surface, await readTheme(() => $.config.list())),
