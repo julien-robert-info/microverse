@@ -251,6 +251,7 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | `UserPromptSubmit` `context-guard` | warns when the context nears or passes the auto-compaction window, when `autoCompactWindow` looks wrong, or when `CLAUDE.local.md` exceeds 60 lines or 6 KB |
 | `UserPromptSubmit` `inbox-hook` | in a project with an approved profile, shows the inbox events waiting for it (10 at most) and tells the orchestrator to apply and acknowledge them; silent otherwise |
 | `SessionStart` `after-compact` (`compact\|startup\|resume\|clear`) | in a project with a profile, loads the orchestration skill and lists the agent worktrees; silent without a profile |
+| `Stop` `state-guard` | in the main worktree of a project with a profile and a `CLAUDE.local.md`, refuses once to end the turn when the last merge commit (newer than the file) or an agent worktree branch is absent from the file; silent otherwise |
 | `SubagentStop` `stop-agent-servers` | stops the servers a finished agent left running (`servers` patterns) |
 | `board` mod (`hooks/board/`) | the Board pane |
 | `user/CLAUDE.md` | writing rules to import into `~/.claude/CLAUDE.md` |

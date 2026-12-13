@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hook `Stop` `state-guard`: at the end of a turn in the main worktree of a project with a profile and a `CLAUDE.local.md`, refuses once (never twice in a turn) when the short SHA of the last merge commit, if newer than the file, or the branch of an agent worktree is absent from it. Checks SHAs and branch names only, so it cannot see a sentence that became false. `SKILL.md` § 3 step 6 also asks to re-read the Resume line.
+
 - Quota: new setting `max_agents` (default 2, `orch-quota --max-agents`, else `CLAUDE_PLUGIN_OPTION_MAX_AGENTS`), a fixed ceiling on the agents running at once, all projects together. The advice's `more` is cut to `max_agents - running`; with quota off it is that room (it was 0) and the advice reads `no quota: at most N agents (k running)`. `orch-quota` prints a `Max agents` line; `--json` adds `maxAgents` in both modes and `running` in mode off. An invalid value reads as 2, with a warning.
 
 - Plugin icon: `.claude-plugin/icon.svg`, an isometric purple battery with a porthole onto a small inhabited planet.
