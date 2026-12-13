@@ -12,9 +12,9 @@ const skill = (name) => readFileSync(join(ROOT, "skills", name, "SKILL.md"), "ut
 // before the model writes the command: with single quotes around the value, an
 // apostrophe in it closes the quote early unless the model is told to escape it.
 test("every skill that quotes a substituted value tells how to write an apostrophe", () => {
-  for (const name of ["status", "orchestration"]) {
-    const text = skill(name);
-    assert.match(text, /'\$\{user_config\.quota_file\}'/, name);
-    assert.ok(text.includes("`'\\''`"), `${name}: no apostrophe rule`);
-  }
+  const status = skill("status");
+  assert.ok(status.includes("'$ARGUMENTS'"));
+  assert.ok(status.includes("`'\\''`"), "status: no apostrophe rule");
+  // The scripts read the options themselves: no skill quotes one.
+  for (const name of ["status", "orchestration"]) assert.equal(/'\$\{user_config\./.test(skill(name)), false, name);
 });

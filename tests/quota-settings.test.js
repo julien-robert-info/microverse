@@ -27,12 +27,9 @@ test("E37 T4: end_reserve_days is bounded to 0-6 days, the range quotaLimits kee
   assert.deepEqual([options.end_reserve_days.min, options.end_reserve_days.max], [0, 6]);
 });
 
-test("E37 T4: both skills pass the three reserve options in single quotes, none unquoted", () => {
+test("E39b R3: no skill passes the quota options, the scripts read them", () => {
   for (const file of [["orchestration", "SKILL.md"], ["status", "SKILL.md"]]) {
     const text = skill(...file);
-    for (const k of ["end_reserve", "end_reserve_days", "weekday_reserve"]) {
-      assert.ok(text.includes(`'\${user_config.${k}}'`), `${file.join("/")} ${k}`);
-    }
-    assert.equal(/(^|[^'])\$\{user_config\.(end_reserve|end_reserve_days|weekday_reserve)\}/.test(text), false, file.join("/"));
+    assert.equal(/user_config\.(week_target|end_reserve|end_reserve_days|weekday_reserve|five_hour_limit|quota_mode|quota_file|max_agents)\b/.test(text), false, file.join("/"));
   }
 });

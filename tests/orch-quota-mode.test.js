@@ -8,6 +8,7 @@ const { join } = require("node:path");
 const { ROOT, makeAccount, makeRepo, script } = require("./helpers.js");
 const lib = require("../scripts/orch-lib.js");
 
+const OPTIONS_LINE = /^Options: .*\n/m;
 const HOUR = 3600e3;
 const MIN = 60e3;
 const now = Date.now();
@@ -45,7 +46,7 @@ test("T1: quota_mode=off is off whatever the readings, in text and JSON", () => 
   const fx = account({ readings: current(now - MIN) });
   const t = quota(fx, ["--mode", "off"]);
   assert.equal(t.code, 0, t.out);
-  assert.equal(t.out.trim(), "Quota: off (quota_mode=off)\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)");
+  assert.equal(t.out.replace(OPTIONS_LINE, "").trim(), "Quota: off (quota_mode=off)\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)");
   const { code, out } = asJson(fx, ["--mode", "off"]);
   assert.equal(code, 0);
   assert.deepEqual(out, {
@@ -54,6 +55,7 @@ test("T1: quota_mode=off is off whatever the readings, in text and JSON", () => 
     reason: "quota_mode=off",
     running: { total: 0, others: null, conversations: null, points: null },
     maxAgents: 2,
+    optionSources: { week_target: "default", end_reserve: "default", end_reserve_days: "default", five_hour_limit: "default", quota_file: "default", max_agents: "default", quota_mode: "flag" },
     advice: { level: "off", text: "no quota: at most 2 agents (0 running)", more: 2 },
   });
   // The option also arrives through the environment when --mode is empty or unexpanded.
@@ -65,7 +67,7 @@ test("T2: a marker newer than every reading is off, with the source it names", (
     const fx = account({ readings: current(now - 10 * MIN), extension: stale(), marker: { at: now - MIN, source } });
     const t = quota(fx);
     assert.equal(t.code, 0, t.out);
-    assert.equal(t.out.trim(), `Quota: off (no quota windows, ${text})\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)`);
+    assert.equal(t.out.replace(OPTIONS_LINE, "").trim(), `Quota: off (no quota windows, ${text})\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)`);
     const { out } = asJson(fx);
     assert.equal(out.mode, "off");
     assert.equal(out.reason, `no quota windows, ${text}`);
@@ -159,7 +161,7 @@ test("T6: no source at all is off (no counter source), nothing written", () => {
   const fx = account();
   const t = quota(fx);
   assert.equal(t.code, 0, t.out);
-  assert.equal(t.out.trim(), "Quota: off (no counter source)\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)");
+  assert.equal(t.out.replace(OPTIONS_LINE, "").trim(), "Quota: off (no counter source)\nMax agents: 2\nAdvice: no quota: at most 2 agents (0 running)");
   const { out } = asJson(fx);
   assert.equal(out.mode, "off");
   assert.equal(out.reason, "no counter source");
@@ -265,13 +267,13 @@ test("T11: orch-status next to an off orch-quota exits 0 and reports off", () =>
   assert.doesNotMatch(j.out, /TypeError|Cannot read/);
 });
 
-test("T12: the Budget step runs get_usage, then orch-reading, then orch-quota with --mode", () => {
+test("T12: the Budget step runs get_usage, then orch-reading, then orch-quota", () => {
   const skill = readFileSync(join(ROOT, "skills", "orchestration", "SKILL.md"), "utf8");
-  assert.ok(skill.includes("orch-quota --mode '${user_config.quota_mode}'"));
+  assert.ok(skill.includes("`orch-quota` (it reads the plugin options itself"));
   const budget = skill.slice(skill.indexOf("- **Budget**"));
   const at = (s) => budget.indexOf(s);
   assert.ok(at("get_usage") >= 0 && at("get_usage") < at("orch-reading --five-hour"));
   assert.ok(at("orch-reading --five-hour") < at("orch-reading --none`"));
-  assert.ok(at("orch-reading --none`") < at("orch-quota --mode"));
-  assert.ok(at("orch-reading --none --source user") > at("orch-quota --mode"));
+  assert.ok(at("orch-reading --none`") < at("`orch-quota`"));
+  assert.ok(at("orch-reading --none --source user") > at("`orch-quota`"));
 });

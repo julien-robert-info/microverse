@@ -12,14 +12,18 @@
 // orch-quota [--target 98] [--reserve 30] [--reserve-days 5] [--weekday-reserve N]
 //             [--five-hour 90] [--running 0] [--agent-cost 15] [--launch morty/sonnet/medium] [--file <path>] [--mode auto|off] [--max-agents 2] [--no-write] [--json]
 //
-// --mode (else CLAUDE_PLUGIN_OPTION_QUOTA_MODE, else auto) is the quota_mode
+// Every option below: its flag, else CLAUDE_PLUGIN_OPTION_<NAME>, else the
+// settings files (scripts/options.js), else the default of plugin.json. The
+// source of each is printed (`Options:`) and is `optionSources` in --json.
+//
+// --mode is the quota_mode
 // setting. off, a `orch-reading --none` marker newer than every reading, or no
 // source at all (no extension file at the default location, no status line
 // reading, no history), print "Quota: off (<reason>)" and exit 0: no counters, no pacing.
 // JSON then carries mode "off", reason, advice, running and maxAgents, with no
 // counters and no `error` key; otherwise it carries mode "metered".
 //
-// --max-agents <n> (else CLAUDE_PLUGIN_OPTION_MAX_AGENTS, else 2) is the
+// --max-agents <n> is the
 // max_agents setting: a fixed ceiling on the agents running at once, in both
 // modes, counted over all projects of the account. A value that is not an
 // integer >= 1 is read as 2, with a warning. The advice's `more` never exceeds
@@ -68,6 +72,7 @@
 const { existsSync, readFileSync } = require("node:fs");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");
+const { readOptions, resolveOption } = require("../scripts/options.js");
 const { parseArgs } = lib;
 
 const HOUR = 3600e3;
@@ -78,18 +83,43 @@ const json = Boolean(opts.json);
 const write = !opts["no-write"];
 // An empty value is unset: Number("") is 0, which would stop every launch.
 const num = (v, d) => (v === undefined || v === true || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
-const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
-  target: opts.target,
-  reserve: opts.reserve,
-  weekdayReserve: opts["weekday-reserve"],
-  reserveDays: opts["reserve-days"],
-  fiveHour: opts["five-hour"],
-});
-
-// An unset plugin option can reach us as an empty string or as the literal
-// `${user_config.quota_file}`: both mean "use the default location".
-const file = lib.setOption(opts.file) ? opts.file : lib.defaultQuotaFile();
 const now = Date.now();
+const startNotes = [];
+
+// Each option: its flag, else CLAUDE_PLUGIN_OPTION_*, else the settings files
+// (as the engine resolves them), else the default of plugin.json. An unset
+// option can reach us as an empty string or as a literal `${user_config.x}`:
+// both count as not given. `optionSources` says where each value came from.
+const here = lib.mainRoot(process.cwd()) ?? process.cwd();
+let read = { options: {}, notes: [] };
+try {
+  read = readOptions({ project: here });
+} catch (e) {
+  startNotes.push(`Options not read from the settings files: ${e.message}`);
+}
+const env = (name) => process.env[`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`];
+const optionSources = {};
+const option = (name, flag, more = {}) => {
+  const r = resolveOption(name, { flag, env: env(name), read, ...more });
+  optionSources[name] = r.source;
+  startNotes.push(...r.notes);
+  return r.value;
+};
+// quotaLimits reads strings, as the flags and the environment give them.
+const str = (v) => (v === null || v === undefined ? undefined : String(v));
+const target0 = option("week_target", opts.target);
+// end_reserve, then its old name: a flag beats the environment, which beats the files.
+const reserve0 = option("end_reserve", [opts.reserve, opts["weekday-reserve"]], { env: [env("end_reserve"), env("weekday_reserve")] });
+const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
+  target: str(target0),
+  reserve: str(reserve0),
+  reserveDays: str(option("end_reserve_days", opts["reserve-days"])),
+  fiveHour: str(option("five_hour_limit", opts["five-hour"])),
+});
+startNotes.push(...read.notes);
+
+const quotaFile = option("quota_file", opts.file);
+const file = lib.setOption(quotaFile) ? quotaFile : lib.defaultQuotaFile();
 
 // The result is built as one object, then printed as text or as JSON. The
 // notes below are the warnings, in the order the text prints them.
@@ -99,19 +129,21 @@ const failed = (lines) => {
   else for (const l of lines) console.log(l);
   process.exitCode = 1;
 };
-const startNotes = [];
 const calNotes = [];
 const lateNotes = [];
 
-// max_agents: the option, else the environment, else 2; never an error.
-const DEFAULT_MAX_AGENTS = 2;
+// max_agents: the option, the environment or the settings; never an error.
+const DEFAULT_MAX_AGENTS = read.options.max_agents?.spec.default ?? 2;
 let maxAgents = DEFAULT_MAX_AGENTS;
 {
-  const raw = lib.setOption(opts["max-agents"]) ? opts["max-agents"] : process.env.CLAUDE_PLUGIN_OPTION_MAX_AGENTS;
-  if (lib.setOption(raw)) {
+  const raw = option("max_agents", opts["max-agents"]);
+  if (optionSources.max_agents !== "default") {
     const n = /^\s*\d+\s*$/.test(String(raw)) ? Number(raw) : NaN;
     if (Number.isSafeInteger(n) && n >= 1) maxAgents = n;
-    else startNotes.push(`max_agents "${lib.sanitize(String(raw))}" is not an integer of 1 or more: using ${DEFAULT_MAX_AGENTS}.`);
+    else {
+      optionSources.max_agents = "default";
+      startNotes.push(`max_agents "${lib.sanitize(String(raw))}" is not an integer of 1 or more: using ${DEFAULT_MAX_AGENTS}.`);
+    }
   }
 }
 
@@ -167,7 +199,8 @@ const prune = () => {
 };
 
 // quota_mode: off, or no source at all, means no pacing and no counters asked.
-const modeOption = lib.setOption(opts.mode) ? opts.mode : process.env.CLAUDE_PLUGIN_OPTION_QUOTA_MODE;
+const modeOption = option("quota_mode", opts.mode);
+const optionsLine = `Options: ${Object.entries(optionSources).map(([k, v]) => `${k} ${v}`).join(", ")}`;
 const decided = lib.quotaMode({
   option: modeOption,
   marker: lib.readQuotaMarker(),
@@ -184,7 +217,7 @@ const REASON = {
 // Not "no source", the counters may exist: a file that is unreadable or holds no
 // Claude observation, and an explicit path (--file) that is absent.
 const claudeObs = observations.filter((o) => (o.provider ?? "claude") === "claude");
-const unreadable = existsSync(file) ? Boolean(fileProblem) || !claudeObs.length : lib.setOption(opts.file);
+const unreadable = existsSync(file) ? Boolean(fileProblem) || !claudeObs.length : optionSources.quota_file !== "default";
 if (decided.mode === "off" && !(decided.reason === "no-source" && unreadable)) {
   prune();
   const ag = getAgents();
@@ -196,12 +229,14 @@ if (decided.mode === "off" && !(decided.reason === "no-source" && unreadable)) {
       reason: text,
       running: { total: ag.running, others: ag.others, conversations: ag.detected ? ag.detected.conversations : null, points: null },
       maxAgents,
+      optionSources,
       advice: offAdvice,
       ...(startNotes.length && { warnings: startNotes.map((t) => lib.sanitize(t)) }),
     });
   } else {
     for (const l of startNotes) console.log(l);
     console.log(`Quota: off (${REASON[decided.reason]})`);
+    console.log(optionsLine);
     console.log(`Max agents: ${maxAgents}`);
     console.log(`Advice: ${offAdvice.text}`);
   }
@@ -299,7 +334,6 @@ const runningLine = given
 
 // The hub's priorities: a better-ranked project with an active conversation keeps
 // the room of one launch. Unknown projects (`--running` given) reserve nothing.
-const here = lib.mainRoot(process.cwd()) ?? process.cwd();
 const { priority, problem: priorityProblem } = lib.projectPriority(here, detected?.activeProjects ?? [], worst);
 if (priorityProblem) calNotes.push(priorityProblem);
 const priorityLine = lib.priorityLine(priority);
@@ -345,6 +379,7 @@ if (json) {
     agentCost: { points: Math.max(1, Math.round(agentCost)), runs: costRuns, cell: costCell, source: costSource },
     priority: priority && { ...priority, reserve: Math.round(priority.reserve) },
     maxAgents,
+    optionSources,
     advice,
     warnings: [...startNotes, ...calNotes, ...lateNotes].map((t) => lib.sanitize(t)),
     history,
@@ -375,5 +410,6 @@ console.log(`Pace: expected ${Math.round(expected)} % by now, actual ${used7} % 
 console.log(runningLine);
 console.log(costLine);
 if (priorityLine) console.log(priorityLine);
+console.log(optionsLine);
 console.log(`Max agents: ${maxAgents}`);
 console.log(`Advice: ${advice.text}`);

@@ -86,7 +86,7 @@ test("a counter read from the status line says so", () => {
 test("without any source: off on one line, exit code 0, with no error key", () => {
   const { code, out, raw } = json([], process.cwd(), { APPDATA: mkdtempSync(join(tmpdir(), "microverse-appdata-")) });
   assert.equal(code, 0);
-  assert.deepEqual(Object.keys(out), ["v", "mode", "reason", "running", "maxAgents", "advice"]);
+  assert.deepEqual(Object.keys(out), ["v", "mode", "reason", "running", "maxAgents", "optionSources", "advice"]);
   assert.equal(out.v, 1);
   assert.equal(out.mode, "off");
   assert.equal(out.reason, "no counter source");

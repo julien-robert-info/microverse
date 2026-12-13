@@ -150,4 +150,31 @@ function readOptions({ home = homedir(), project = process.cwd(), manifest = loa
   return { options: out, groups, project: projectInfo, notes };
 }
 
-module.exports = { readOptions, GROUPS, CHOICES, COMPACT_MARGIN };
+const isSet = (v) => (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.trim() !== "" && !v.includes("${"));
+
+// One option for a script: the first set flag, else the first set environment
+// value, else what readOptions found (file or default). `flag` and `env` take a
+// value or a list in priority order (end_reserve, then its old name). A flag or
+// an environment value is taken as given, as the scripts always did, except
+// that a number must be numeric; bounds and choices stay with the caller.
+// `read` is the result of readOptions, read once by the caller.
+// Returns { value, source: 'flag'|'env'|'local'|'project'|'user'|'weekday_reserve'|'default', notes }.
+function resolveOption(name, { flag, env, read = readOptions() } = {}) {
+  const entry = read.options[name];
+  const numeric = entry?.spec.type === "number";
+  const notes = [];
+  const candidates = [
+    ...[flag].flat().map((raw) => ({ raw, source: "flag" })),
+    ...[env].flat().map((raw) => ({ raw, source: "env" })),
+  ];
+  for (const { raw, source } of candidates) {
+    if (!isSet(raw)) continue;
+    if (!numeric) return { value: raw, source, notes };
+    const n = typeof raw === "number" ? raw : Number(raw);
+    if (Number.isFinite(n)) return { value: n, source, notes };
+    notes.push(`${name} ${JSON.stringify(String(raw))} is not a number (${source}), ignored`);
+  }
+  return { value: entry?.value ?? null, source: entry?.source ?? "default", notes };
+}
+
+module.exports = { readOptions, resolveOption, GROUPS, CHOICES, COMPACT_MARGIN };
