@@ -29,12 +29,12 @@ test("the orchestration skill names the plugin's skill and the trace line", () =
   assert.ok(text.includes("`Audio report: on`"));
 });
 
-test("the manifest has no speak_ option and hooks.json no Stop hook", () => {
+test("the manifest has no speak_ option and hooks.json no audio hook", () => {
   const manifest = readFileSync(join(ROOT, ".claude-plugin", "plugin.json"), "utf8");
   assert.ok(!manifest.includes("speak_"));
   assert.deepEqual(Object.keys(JSON.parse(manifest).userConfig).filter((k) => k.startsWith("speak")), []);
   const hooks = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")).hooks;
-  assert.ok(!("Stop" in hooks));
+  assert.ok(!JSON.stringify(hooks.Stop ?? []).includes("audio"));
 });
 
 test("the audio files are gone", () => {

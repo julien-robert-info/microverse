@@ -176,7 +176,7 @@ tool, never from PowerShell or cmd.exe.
 5. `agent-cleanup <branch>`: refuses while a process runs in the worktree or the
    branch is not merged.
 6. **State file**: the mission's line, merged commit, released reservation,
-   pending questions. Read `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/state-file.md`
+   pending questions, and re-read the Resume line: drop what is done. Read `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/state-file.md`
    before creating or restructuring the file: the Board reads fixed English
    tokens in it, whatever the user's language.
 7. **Chain**: by default the series runs on its own (§ 7): after a merge, the

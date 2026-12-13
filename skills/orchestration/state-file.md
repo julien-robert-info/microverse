@@ -71,3 +71,7 @@ this repository).
 The `## Resume` heading holds free text to restart from. `orch-status` shows the
 sections whose title starts with missions, questions, resume or reprise. Keep
 the whole state file under 60 lines and 6 KB: `context-guard` warns past either.
+
+## What state-guard checks
+
+The `Stop` hook `state-guard` refuses once to end a turn in the main worktree when the file lacks the 7-character SHA of the last merge commit (only if that merge is newer than the file) or the branch name of an agent worktree under `.claude/worktrees/`. It compares SHAs and branch names, not text, so it works in any language. It cannot see a sentence that became false (a Resume line that still says an agent runs): re-read that line yourself.
