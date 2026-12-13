@@ -90,9 +90,8 @@ any other launch, and a launch with no `model`):
   `orch-reading --five-hour <pct> --five-hour-resets <iso> --week <pct> --week-resets <iso>`
   when it returns counters, or `orch-reading --none` when it returns none
   (`not_applicable`: the plan has no quota windows); elsewhere skip this. Then
-  `orch-quota --mode '${user_config.quota_mode}' --target ${user_config.week_target} --reserve '${user_config.end_reserve}' --reserve-days '${user_config.end_reserve_days}' --weekday-reserve '${user_config.weekday_reserve}' --five-hour ${user_config.five_hour_limit} --max-agents '${user_config.max_agents}' --file '${user_config.quota_file}'`
-  (single quotes: an unset option stays literal and double quotes would make
-  bash fail on it; write an apostrophe inside a value as `'\''`). Add `--launch morty` (or `--launch rick/sonnet`, `role[/model[/effort]]`)
+  `orch-quota` (it reads the plugin options itself and prints where each came from on its `Options:` line).
+  Add `--launch morty` (or `--launch rick/sonnet`, `role[/model[/effort]]`)
   before a launch, so that its cost is the one of that agent. Do not pass
   `--running` or `--agent-cost`: without them it counts the agents running on
   the whole account, each at its own learned cost, which several orchestrators

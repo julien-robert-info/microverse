@@ -199,7 +199,7 @@ The scripts of `bin/` are on the Bash tool's PATH and can be run by hand from
 the repository root:
 
 ```bash
-orch-quota --target 98 --reserve 30   # pace advice; counts running agents and active conversations of other projects, learns their cost
+orch-quota                            # pace advice, options read from your settings (flags such as --target 98 --reserve 30 override them); counts running agents and active conversations of other projects, learns their cost
 orch-quota --no-write --json          # read-only, one JSON object
 orch-status --agents --verbose        # what /microverse:status prints, in full
 orch-usage --since 2026-01-01         # tokens and API-equivalent cost per model
@@ -285,6 +285,8 @@ Plugin settings (`/config`):
 | `board_autoopen` | desktop | where the Board pane opens by itself at the start of a session, in a project with a profile: `desktop`: on the desktop app only; `always`: on every surface (in a terminal it opens inline in the transcript); `off`: never, `/board` still opens it. Any other value is read as `desktop` |
 | `quota_file` | none | readings file, if the extension is not at its default location |
 | `trace_dir` | none | folder where hooks and `agent-check` record launches, stops, checks and merges as JSON; empty: nothing is recorded |
+
+`orch-quota`, `orch-status` and `orch-report` read these options themselves: a flag wins, then `CLAUDE_PLUGIN_OPTION_*`, then the settings files (`orch-config` shows them), then the default. `orch-quota` prints where each value came from (`Options:` line, `optionSources` in `--json`: `flag`, `env`, `local`, `project`, `user`, `weekday_reserve` or `default`).
 
 Two common choices: one even pace over the whole window, set `end_reserve` to 0; no limit at all, set `quota_mode` to `off` (no counter is read, no advice, no launch is held).
 

@@ -47,7 +47,7 @@ const isInt = (n) => Number.isInteger(n);
 test("T1 metered: exact keys, types and units of the reading", () => {
   const { code, out, now } = metered();
   assert.equal(code, 0);
-  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "history", "limits", "maxAgents", "mode", "pace", "period", "periods", "priority", "project", "running", "v", "warnings"]);
+  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "history", "limits", "maxAgents", "mode", "optionSources", "pace", "period", "periods", "priority", "project", "running", "v", "warnings"]);
   assert.equal(out.v, 1);
   assert.equal(out.priority, null, "no registry: null");
   assert.equal(out.mode, "metered");
@@ -126,7 +126,7 @@ test("T2 off: exact keys, no error, exit 0", () => {
   const r = script("orch-quota", ["--json", "--mode", "off", "--no-write"], acc.project("proj-a"), acc.env);
   assert.equal(r.code, 0);
   const out = JSON.parse(r.out.trim());
-  assert.deepEqual(keys(out), ["advice", "maxAgents", "mode", "reason", "running", "v"]);
+  assert.deepEqual(keys(out), ["advice", "maxAgents", "mode", "optionSources", "reason", "running", "v"]);
   assert.ok(!("error" in out));
   assert.equal(out.v, 1);
   assert.equal(out.mode, "off");
@@ -140,7 +140,7 @@ test("T2 off: the quota_mode option gives the same form as --mode", () => {
   const acc = makeAccount();
   const r = script("orch-quota", ["--json", "--no-write"], acc.project("proj-a"), { ...acc.env, CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "off" });
   assert.equal(r.code, 0);
-  assert.deepEqual(keys(JSON.parse(r.out.trim())), ["advice", "maxAgents", "mode", "reason", "running", "v"]);
+  assert.deepEqual(keys(JSON.parse(r.out.trim())), ["advice", "maxAgents", "mode", "optionSources", "reason", "running", "v"]);
 });
 
 test("T3 error: no source gives { v, error } and exit 1", () => {
