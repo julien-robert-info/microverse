@@ -228,11 +228,58 @@ export type Heavy = {
 export type DetailKind = 'mission' | 'question' | 'agent'
 
 export type View = {
-  tab: 'cockpit' | 'usage'
+  tab: 'cockpit' | 'usage' | 'settings'
   detail: { kind: DetailKind; id: string } | null
   // Keys of the folds flipped from their default.
   toggled: string[]
 }
+
+// `orch-config --json`: the plugin options as the scripts read them.
+export type OrchSpec = {
+  type: 'number' | 'string' | 'file'
+  min?: number
+  max?: number
+  default?: number | string
+  // The choices of a text field.
+  options?: string[]
+}
+
+export type OrchOption = {
+  value: number | string | null
+  // `user`, `project`, `local`, `default` or `weekday_reserve` (the old name
+  // of `end_reserve`, which supplied the value).
+  source: string
+  file?: string
+  spec: OrchSpec
+  group: string
+}
+
+export type OrchConfig = {
+  options: Record<string, OrchOption>
+  groups: Record<string, string[]>
+  project: {
+    model: string | null
+    advisorModel: string | null
+    autoCompactWindow: number | null
+    compactMismatch: boolean
+  }
+  notes: string[]
+}
+
+// What the Settings tab keeps. `foot` lives here, not in the module: a
+// successful write reloads the module. `locked` lists the options whose
+// `$.config.set` threw, shown read-only from then on.
+export type SettingsState = {
+  config?: OrchConfig
+  at?: number
+  error?: string
+  draft?: { key: string; value: string | number }
+  foot?: string
+  locked?: string[]
+}
+
+// The part of a `$.config.list()` row the tab compares and checks.
+export type EngineRow = { key: string; value: unknown; isLocked: boolean }
 
 // One check of `agent-check --json` (schema B4).
 export type CheckItem = {
@@ -387,6 +434,10 @@ export type BoardData = {
   answer: AnswerState
   // By agent id.
   activity: Record<string, Activity>
+  // The Settings tab, absent in a render that has none to show.
+  settings?: SettingsState
+  // `$.config.list()` rows of the plugin, read at render; null when unreadable.
+  engineRows?: EngineRow[] | null
 }
 
 // The components `$.ui.resolve(e)` hands a render. Written out because the file
@@ -423,6 +474,11 @@ export type BoardActions = {
   // agent-check on a branch.
   openAgent: (id: string) => unknown
   runCheck: (branch: string) => unknown
+  // Settings tab, first step: validates what was picked or typed and keeps it
+  // as the draft; nothing is written.
+  settingsDraft: (key: string, raw: string) => unknown
+  // Second step: writes the draft through `$.config.set`.
+  settingsApply: () => unknown
 }
 
 // What every section renderer of the Cockpit receives.
@@ -505,6 +561,7 @@ declare module 'claude-code' {
       quotaSent: Shaped<QuotaSent | null>
       answer: Shaped<AnswerState>
       activity: Shaped<Record<string, Activity>>
+      settings: Shaped<SettingsState>
     }
   }
 }
