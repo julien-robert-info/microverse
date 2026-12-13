@@ -6,8 +6,6 @@
 
 - Quota: new setting `max_agents` (default 2, `orch-quota --max-agents`, else `CLAUDE_PLUGIN_OPTION_MAX_AGENTS`), a fixed ceiling on the agents running at once, all projects together. The advice's `more` is cut to `max_agents - running`; with quota off it is that room (it was 0) and the advice reads `no quota: at most N agents (k running)`. `orch-quota` prints a `Max agents` line; `--json` adds `maxAgents` in both modes and `running` in mode off. An invalid value reads as 2, with a warning.
 
-- Plugin icon: `.claude-plugin/icon.svg`, an isometric purple battery with a porthole onto a small inhabited planet.
-
 ## [0.7.0] - 2026-12-12
 
 - Repository: `homepage` and `repository` in `plugin.json`; issue templates for bug reports and feature requests.
