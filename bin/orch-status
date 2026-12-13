@@ -37,7 +37,7 @@
 
 const { existsSync, readFileSync } = require("node:fs");
 const { basename, join } = require("node:path");
-const { agentWorktrees, failAsJson, fail, fmtAge, fmtDate, git, listWorktrees, parseArgs, priorityLine, run, sanitize, validBranch } = require("../scripts/orch-lib.js");
+const { agentWorktrees, failAsJson, fail, fmtAge, fmtDate, git, listWorktrees, loadOrganisation, organisationLine, parseArgs, priorityLine, run, sanitize, validBranch } = require("../scripts/orch-lib.js");
 const { siblingJson } = require("../scripts/sibling-json.js");
 
 // git status in the agents' worktrees would refresh and rewrite their index,
@@ -348,6 +348,11 @@ function main() {
     data.base = { name: base, tip };
     header.push(`microverse status: ${name} · ${base} ${tip}`);
   } else header.push(`microverse status: ${name} · base unknown (neither main nor master; pass --base)`);
+
+  const org = loadOrganisation(dir);
+  const orgLine = organisationLine(org);
+  if (orgLine) header.push(orgLine);
+  data.organisation = org.error ? { error: org.error } : org.organisation;
 
   const stateFile = join(dir, "CLAUDE.local.md");
   let state = null;

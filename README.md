@@ -152,7 +152,7 @@ is written.
 prints one line per control, `ok`, `warn` or `fix`, with the action for the
 last two: `node`, `claude-code` (against the versions in `testedWith` of
 `package.json`), `git`, `profile` (present, valid, approved), `servers`,
-`hooks` (`disableAllHooks`), `counters` and, with the audio report on,
+`hooks` (`disableAllHooks`), `organisation` (only when the file exists: invalid is `fix`, models beyond the defaults `warn`), `counters` and, with the audio report on,
 `audio-plugin` (the `microverse-speak` plugin is enabled).
 `fix` means the plugin will not
 work as intended until corrected. With `--json` the exit code is 1 when a
@@ -243,7 +243,7 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | agent `morty` (Sonnet) | implements a brief in its worktree |
 | agent `council` (Opus) | reviews a risky diff, returns a verdict and one line per defect; writes only its review file |
 | agent `meeseeks` (Haiku, or Sonnet for a code map) | answers one question with facts and evidence; writes only the new file its prompt names |
-| `PreToolUse` `agent-model-guard` (`Agent\|Task`) | denies a launch of a `microverse:` agent with no model or one its role does not allow |
+| `PreToolUse` `agent-model-guard` (`Agent\|Task`) | denies a launch of a `microverse:` agent with no model or one its role does not allow (or that the project's `organisation.json` disables) |
 | `PreToolUse` `quota-guard` (`Agent\|Task`) | asks you to confirm a `morty` or `rick` launch when the `orch-quota` advice is at a limit; see below |
 | `PreToolUse` `powershell-guard` (`PowerShell`) | denies a PowerShell command that runs a `bin/` script by name (Windows opens an "Open with" dialog) |
 | `PreToolUse` `trace-launch`, `PostToolUse` `trace-merge`, `SubagentStop` `trace-stop` | record launches, merges and stops when `trace_dir` is set; format in [docs/traces.md](docs/traces.md) |
@@ -293,7 +293,14 @@ Per project, `/microverse:init` writes `.claude/orchestration/`:
   `run`, optional `paths`), `teardown` (commands restoring files the checks
   rewrite), `servers` (command-line patterns), `diffPatterns` (`pattern`,
   `why`), `shared` (exclusive resources);
-- `rules.md`: the project's rules and traps, read first by the agents.
+- `rules.md`: the project's rules and traps, read first by the agents;
+- `organisation.json` (optional, written by hand): `name`, `models` (role to a
+  list of `haiku`, `sonnet`, `opus`, replacing that role's allowed models;
+  an empty list disables the role) and `review` (`risky`, the default,
+  `always` or `never`). `agent-model-guard` reads it from the main worktree;
+  an invalid file is ignored (the defaults apply) and `orch-doctor` reports
+  it. `orch-status` shows it in its header. Detail:
+  `skills/orchestration/organisation.md`.
 
 The folder is git-ignored by default; a project that shares the profile with a
 team removes that line and versions it. `CLAUDE.local.md`, `NOTES.local.md`,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Organisation as data: optional `.claude/orchestration/organisation.json` (`name`, `models`, `review`), read from the main worktree root. `models.<role>` replaces that role's allowed models in `agent-model-guard` (aliases `haiku`, `sonnet`, `opus`); an empty list refuses the launch with the organisation's name; an unreadable or invalid file is ignored (defaults, never a block). `review` is `risky` (default), `always` or `never`. `orch-status` shows the organisation in its header (`--json`: `organisation`), `orch-doctor` gets an `organisation` control (invalid: `fix`; models beyond the defaults: `warn`). New `loadOrganisation` in `orch-lib` returns `{ organisation, error }`. Detail in `skills/orchestration/organisation.md`.
+
 ## [0.8.0] - 2026-12-13
 
 - Hook `Stop` `state-guard`: at the end of a turn in the main worktree of a project with a profile and a `CLAUDE.local.md`, refuses once (never twice in a turn) when the short SHA of the last merge commit, if newer than the file, or the branch of an agent worktree is absent from it. Checks SHAs and branch names only, so it cannot see a sentence that became false. `SKILL.md` § 3 step 6 also asks to re-read the Resume line.

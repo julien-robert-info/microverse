@@ -598,3 +598,17 @@ test("T7 --json: --live-session and --live-count reach orch-quota", () => {
   const j = jsonOf(script("orch-status", ["--json", "--file", file, "--live-session", "s1", "--live-count", "0"], dir, acc.env));
   assert.equal(j.quota.running.total, 0);
 });
+
+test("T5: the header shows the organisation, its review policy and the roles it disables", () => {
+  const { dir, wt } = makeRepo(PROFILE);
+  assert.doesNotMatch(script("orch-status", [], dir).out, /organisation/);
+  writeFileSync(join(dir, ".claude", "orchestration", "organisation.json"), JSON.stringify({ name: "O2", review: "never", models: { council: [] } }));
+  for (const cwd of [dir, wt]) {
+    const text = script("orch-status", [], cwd).out;
+    assert.equal(text.split("\n")[0].startsWith("microverse status:"), true);
+    assert.equal(text.split("\n")[1], "organisation O2: review never, council disabled");
+  }
+  assert.deepEqual(JSON.parse(script("orch-status", ["--json"], dir).out).organisation, { name: "O2", models: { council: [] }, review: "never" });
+  writeFileSync(join(dir, ".claude", "orchestration", "organisation.json"), "{ nope");
+  assert.match(script("orch-status", [], dir).out, /^microverse status:.*\norganisation file invalid, defaults apply/);
+});

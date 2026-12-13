@@ -502,3 +502,23 @@ test("E36f2 T8: the init skill names the quota settings and the command that cha
   const text = readFileSync(join(ROOT, "skills", "init", "SKILL.md"), "utf8");
   for (const k of ["week_target", "end_reserve", "end_reserve_days", "weekday_reserve", "five_hour_limit", "quota_mode", "claude plugin configure microverse", "orch-quota --no-write"]) assert.ok(text.includes(k), k);
 });
+
+test("T3: an invalid organisation file is a fix; a file that widens models is a warn", () => {
+  const file = (dir) => join(dir, ".claude", "orchestration", "organisation.json");
+  const { dir, home } = approvedRepo({});
+  assert.equal(doctor(dir, [], { home }).rec("organisation"), undefined);
+
+  writeFileSync(file(dir), "{ not json");
+  let r = doctor(dir, [], { home });
+  assert.equal(r.rec("organisation").state, "fix");
+  assert.equal(r.code, 1);
+
+  writeFileSync(file(dir), JSON.stringify({ name: "Wide", models: { morty: ["opus"], council: [] } }));
+  r = doctor(dir, [], { home });
+  assert.equal(r.rec("organisation").state, "warn");
+  assert.match(r.rec("organisation").detail, /morty: opus/);
+  assert.doesNotMatch(r.rec("organisation").detail, /council/);
+
+  writeFileSync(file(dir), JSON.stringify({ name: "O2", review: "never", models: { council: [] } }));
+  assert.equal(doctor(dir, [], { home }).rec("organisation").state, "ok");
+});
