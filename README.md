@@ -167,7 +167,11 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 (the `board_autoopen` option changes this). The Cockpit tab shows the launch pace, the context,
 the series cost and the running agents; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
-agent runs. Missions, questions (answered by filling your input box, never
+agent runs. The Settings tab lists the plugin options with the file each value
+comes from (`orch-config`), and edits the common ones in two steps: pick or type
+a value, then press `Apply`. The write goes through the same setting as
+`/config`, so it applies to every project; a value another file overrides, or a
+line the engine will not write, is shown read-only. Missions, questions (answered by filling your input box, never
 sent for you) and agents have their own lists and detail views. The mod is
 inert in a project without `.claude/orchestration/profile.json`, except that it
 records the quota counters for `orch-quota` where no status line runs.
