@@ -6,6 +6,8 @@ below, so a change of output fails there first.
 
 The component is `bin/orch-quota`, `bin/orch-reading`, `scripts/statusline.js`,
 `scripts/quota-guard.js` and the quota functions of `scripts/orch-lib.js`.
+The readings, mode, limits and pacing code lives in `scripts/quota/` (`readings.js`,
+`mode.js`, `pace.js`); `orch-lib.js` re-exports it and the modules never require it.
 
 ## Version rule
 
