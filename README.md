@@ -226,6 +226,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-doctor` | environment checks behind `/microverse:doctor` |
 | `orch-config` | shows the plugin options as the scripts read them (`--json`, `--project <dir>`): files in order local > project > user settings, source of each value, invalid values noted and read as unset; read-only |
 | `orch-trust` | shows and approves the project profile; `--status` exits 0 when approved or without profile, `--commands setup\|checks` prints the approved commands, `--project <dir>` |
+| `orch-open` | the to-do boxes (`- [ ] <Id>: text`) of `notes/*.md` in the main worktree and the ones `CLAUDE.local.md` does not cite: `--all`, `--missing`, `--user`, `--json`, `--check` (exit 1 on malformed boxes or duplicate ids), `--syntax`, `--root <dir>`; no model involved |
 | `orch-inbox` | the account's inbox `~/.claude/microverse/inbox.jsonl`, append only: `add`, `ack <id>…`, `pending`, `list` (`--target <root>\|hub`, `--json`); contract in [docs/inbox-contract.md](docs/inbox-contract.md) |
 | `orch-hub` | the account's project registry `~/.claude/microverse/projects.json` and the hub folder: `init [--move]`, `add <folder>`, `remove`, `rank <name> <n>`, `pause`, `resume`, `session`, `status [--json]` (run in the hub folder); contract in [docs/hub-contract.md](docs/hub-contract.md) |
 | `microverse:hub` skill | loaded in the hub folder (the one `orch-hub init` marked): follows the registered projects, opens and wakes their conversations, applies the user's priorities and the hub's inbox |
