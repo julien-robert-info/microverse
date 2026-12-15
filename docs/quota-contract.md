@@ -318,6 +318,23 @@ input.
 
 A missing or unreadable file is allowed when status line readings exist.
 
+### 3.2.1 Options and guard variables
+
+`orch-quota` and `scripts/quota-guard.js` read the quota options through
+`scripts/quota/options.js`: flag (`orch-quota` only), then
+`CLAUDE_PLUGIN_OPTION_<NAME>`, then `pluginConfigs` of the settings files
+(local, project, user), then the `plugin.json` default. A value left as
+`${user_config.x}` or empty counts as not given. The hook takes the project
+from `CLAUDE_PROJECT_DIR` (else the payload's `cwd`) and does not apply
+`max_agents`.
+
+Two environment variables configure the hook; no `plugin.json` key exists for them:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `QUOTA_GUARDED_AGENTS` | comma-separated agent types the hook guards; empty is the default | `microverse:morty,microverse:rick` |
+| `QUOTA_GUARD_REQUIRES` | path, relative to the project, that must exist for the guard to apply; set and empty: always applies | `.claude/orchestration/profile.json` |
+
 ### 3.3 `orch-reading` options
 
 `orch-reading --five-hour <pct> --five-hour-resets <ISO> --week <pct> --week-resets <ISO>`
