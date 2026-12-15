@@ -7,6 +7,11 @@ const { createHash } = require("node:crypto");
 const { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync, writeSync } =require("node:fs");
 const { homedir } = require("node:os");
 const { basename, dirname, join, resolve } = require("node:path");
+// The quota modules never require this file (a cycle would hand them a
+// half-loaded export); it re-exports what they define.
+const { statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning } = require("./quota/readings.js");
+const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
+const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
@@ -845,264 +850,9 @@ function priorityLine(priority) {
   return `Priority: rank ${priority.rank}; ${Math.round(priority.reserve)} points kept for ${priority.ahead.join(", ")}`;
 }
 
-// Pacing advice for launching agents: the first rule that applies. `delta`
-// is the weekly counter minus the pacing line, in points; `period` is the
-// current period's target. An agent here is a morty (with its council review)
-// or a rick; `running` of them are already working. `running` counts the
-// places, `runningPoints` (not rounded) what they may still use of the 5h
-// counter and `launchCost` what the next one may use; they default to
-// `running * agentCost` and `agentCost`. `reserve` (points, from
-// `projectPriority`) is kept on top of `runningPoints` for the projects of a
-// better rank; `paused` is the hub's pause of this project.
-const AHEAD = 5; // points above the pacing line before advising to slow down
-const BEHIND = 10; // points below it before advising to speed up
-const AGENT_COST = 3; // weekly points an agent may still use once launched
-const FIVE_HOUR_RESUME = 5; // points above the five-hour limit where resuming stops too
-const FIVE_HOUR_COST = 15; // points of the five-hour counter one agent may use
-
-// The level names the branch taken, so that callers decide from it and never
-// from the text.
-function paceDecision({ used7, used5, delta, target, period, fiveLimit, reset5 = "", running = 0, agentCost = FIVE_HOUR_COST, runningPoints = running * agentCost, launchCost = agentCost, reserve = 0, paused = false }) {
-  if (used7 >= target) return { level: "stop", more: 0, text: `stop: no more resuming agents (≥ ${target} %); keep the rest for end-of-week questions` };
-  if (used7 >= target - AGENT_COST) return { level: "week-limit", more: 0, text: `no new agent (≥ ${target - AGENT_COST} %): finish, review and merge the running ones` };
-  if (used5 >= fiveLimit + FIVE_HOUR_RESUME) return { level: "no-resume", more: 0, text: `no more resuming agents${reset5}` };
-  if (paused) return { level: "paused", more: 0, text: "Paused by the hub: no new agent; finish the running ones." };
-  if (used5 >= fiveLimit) return { level: "five-hour", more: 0, text: `no new agent${reset5}` };
-  if (used7 >= period || delta > AHEAD) return { level: "smooth", more: 0, text: "smooth out: no new agent until the counter drops back under the line" };
-  // Each running agent keeps its share of the room left under the five-hour
-  // limit: a launch that does not fit would hit the limit and stop them all.
-  const next = Math.max(1, launchCost);
-  const fits = Math.floor((fiveLimit - used5 - runningPoints - reserve) / next);
-  if (fits < 1)
-    return {
-      level: "no-room",
-      more: 0,
-      text: `no new agent: ${fiveLimit - used5} points left before the 5h limit, ${running ? `${running} running (~${Math.round(runningPoints)} points) and ` : runningPoints > 0 ? `~${Math.round(runningPoints)} points kept for conversations in other projects and ` : ""}${reserve > 0 ? `${Math.round(reserve)} kept for higher-priority projects and ` : ""}about ${Math.round(next)} for the next${reset5}`,
-    };
-  const total = Math.min(delta < -BEHIND ? 3 : 2, running + fits);
-  const more = Math.max(0, total - running);
-  const where = "(morty on distinct zones, one per shared resource)";
-  if (delta < -BEHIND) return { level: "launch", more, text: `speed up: up to ${total} agents at once ${where}` };
-  if (total >= 2) return { level: "launch", more, text: `normal: up to ${total} agents at once ${where}` };
-  return { level: "launch", more, text: "normal: one agent at a time" };
-}
-
-const paceAdvice = (o) => paceDecision(o).text;
-
 // Claude Code compacts about this many tokens before `autoCompactWindow`
 // (likely a reserved output budget plus a buffer; undocumented).
 const COMPACT_OFFSET = 33000;
-
-// Status line readings ([{ at, five?, week? }] from scripts/statusline.js) as
-// observations of the extension's shape. `used` is 0-100, `usedFraction` 0-1.
-// An absent window yields no observation: it is not a reading of 0.
-function statuslineObservations(readings) {
-  const out = [];
-  for (const r of readings) {
-    for (const [periodType, w] of [["five-hour", r.five], ["seven-day", r.week]]) {
-      if (w) out.push({ periodType, usedFraction: w.used / 100, resetAt: w.resetsAt, observedAt: r.at, source: "statusline" });
-    }
-  }
-  return out;
-}
-
-// The observations that raise a counter: per counter, the first reading of
-// each window and every reading strictly above the highest value seen in it.
-// A window is a run of readings (by time) whose reset stays within an hour of
-// the run's first one. Sessions append to the history independently, so it
-// holds duplicates and stale lower values that would fake intervals.
-function risingOnly(observations) {
-  const out = [];
-  for (const type of ["five-hour", "seven-day"]) {
-    const obs = observations
-      .filter((o) => o.periodType === type)
-      .sort((a, b) => a.observedAt - b.observedAt || a.usedFraction - b.usedFraction);
-    let first = null;
-    let max = -Infinity;
-    for (const o of obs) {
-      if (!first || !(Math.abs(o.resetAt - first.resetAt) < HOUR)) {
-        first = o;
-        max = o.usedFraction;
-        out.push(o);
-      } else if (o.usedFraction > max) {
-        max = o.usedFraction;
-        out.push(o);
-      }
-    }
-  }
-  return out;
-}
-
-// The current reading of one counter among observations of any source: group
-// them by window (two resets less than an hour apart are one window, the
-// extension's jitter), keep the latest window whose reset is still ahead, and
-// return its highest value (a counter does not fall inside a window, and an
-// idle session may rewrite an old value after a fresher one) with the resetAt,
-// time and source of its newest reading. Readings without a reset belong to no
-// window. Null when no window is current.
-function currentReading(observations, now) {
-  const live = observations.filter((o) => Number.isFinite(o.resetAt) && o.resetAt > now).sort((a, b) => a.resetAt - b.resetAt);
-  if (!live.length) return null;
-  let start = live.length - 1;
-  while (start > 0 && live[start].resetAt - live[start - 1].resetAt < HOUR) start--;
-  const group = live.slice(start);
-  const newest = group.reduce((a, b) => (b.observedAt >= a.observedAt ? b : a));
-  return {
-    usedFraction: group.reduce((m, o) => Math.max(m, o.usedFraction), -Infinity),
-    resetAt: newest.resetAt,
-    observedAt: newest.observedAt,
-    source: newest.source,
-  };
-}
-
-function fmtAge(ms) {
-  if (ms < 60e3) return "under 1 min";
-  if (ms < HOUR) return `${Math.floor(ms / 60e3)} min`;
-  return `${Math.floor(ms / HOUR)} h`;
-}
-
-// Where the "Claude Code Usage" VS Code extension stores its readings.
-function defaultQuotaFile() {
-  const rel = ["Code", "User", "globalStorage", "growthjack.claude-code-usage", "quota-observations-v2.json"];
-  if (process.platform === "win32") return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), ...rel);
-  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", ...rel);
-  return join(homedir(), ".config", ...rel);
-}
-
-// An unset plugin option can reach us as an empty string or as the literal
-// `${user_config.KEY}`: neither is a value.
-const setOption = (v) => typeof v === "string" && v.trim() !== "" && !v.includes("${");
-
-// The three sources as one list; per counter, the current reading of each.
-// Callers read the files (this module cannot require statusline.js) and pass
-// `extensionObs` (the extension's observations), `statuslineObs` and
-// `historyObs`. `week` and `five` are the merged observations by time.
-function mergeReadings({ extensionObs, statuslineObs, historyObs, now }) {
-  const ext = extensionObs.filter((o) => (o.provider ?? "claude") === "claude");
-  const merged = [...ext.map((o) => ({ ...o, source: "extension" })), ...statuslineObs, ...historyObs];
-  const byType = (type) => merged.filter((o) => o.periodType === type).sort((a, b) => a.observedAt - b.observedAt);
-  const five = byType("five-hour");
-  const week = byType("seven-day");
-  return { extensionObs: ext, week, f: currentReading(five, now), w: currentReading(week, now) };
-}
-
-const fmtDate = (ms) =>
-  new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-
-const QUOTA_DEFAULTS = { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 };
-
-// The quota limits from raw option values (string, `true` for a flag without
-// value, undefined). A value is set when it is a usable string and a finite
-// number: "0" is set (an even pace), "" or "${user_config.KEY}" are not. The
-// reserve falls back to the old `weekday_reserve` option while it is unset.
-function quotaLimits({ target, reserve, weekdayReserve, reserveDays, fiveHour }) {
-  const read = (v) => (setOption(v) && Number.isFinite(Number(v)) ? Number(v) : undefined);
-  const days = read(reserveDays) ?? QUOTA_DEFAULTS.reserveDays;
-  return {
-    target: read(target) ?? QUOTA_DEFAULTS.target,
-    reserve: read(reserve) ?? read(weekdayReserve) ?? QUOTA_DEFAULTS.reserve,
-    reserveDays: Math.min(6, Math.max(0, Math.floor(days))),
-    fiveHour: read(fiveHour) ?? QUOTA_DEFAULTS.fiveHour,
-  };
-}
-
-// The weekly window as contiguous periods: `reserve` points are kept for the
-// last `days` calendar days before the reset (the reset day included), from
-// 00:00 local time. Before them the target is lowered by the reserve. One
-// period when there is no reserve to keep. Pure: nothing depends on the time.
-function quotaPeriods({ resetAt, target, reserve, days }) {
-  const windowStart = resetAt - 7 * DAY;
-  const d = Math.min(6, Math.max(0, Math.floor(Number.isFinite(days) ? days : QUOTA_DEFAULTS.reserveDays)));
-  const whole = [{ name: "whole window", start: windowStart, end: resetAt, target }];
-  if (d === 0 || !(reserve > 0)) return whole;
-  // Calendar days, not 24 h steps: a clock change keeps the 00:00 boundary.
-  const day = new Date(resetAt - 1);
-  // setDate first: on the day a zone skips 00:00 (clock change at midnight),
-  // setHours would land on 01:00 and setDate would keep it on the target day.
-  day.setDate(day.getDate() - (d - 1));
-  day.setHours(0, 0, 0, 0);
-  const reserveStart = day.getTime();
-  if (reserveStart <= windowStart || reserveStart >= resetAt) return whole;
-  return [
-    { name: "first days", start: windowStart, end: reserveStart, target: Math.max(0, target - reserve) },
-    { name: "last days", start: reserveStart, end: resetAt, target },
-  ];
-}
-
-// Counters and pacing line from the merged readings; null without a current
-// weekly reading. The window is split by quotaPeriods; the pace line is
-// linear inside the period that holds `now`.
-function quotaState({ week, f, w, now, target, reserve, reserveDays }) {
-  if (!w) return null;
-  const used7 = Math.round(w.usedFraction * 100);
-  // Without a current five-hour window the counter is back to 0.
-  const used5 = f ? Math.round(f.usedFraction * 100) : 0;
-
-  const windowStart = w.resetAt - 7 * DAY;
-  const periods = quotaPeriods({ resetAt: w.resetAt, target, reserve, days: reserveDays });
-  const period = periods.find((p) => p.end > now) ?? periods.at(-1);
-
-  // Usage when the period began: the last reading of this window taken before
-  // it, else 0 at the window start, else the first reading inside the period.
-  const sameWindow = week.filter((o) => Number.isFinite(o.resetAt) && Math.abs(o.resetAt - w.resetAt) < HOUR);
-  const before = sameWindow.filter((o) => o.observedAt <= period.start).at(-1);
-  let startUsed;
-  if (before) startUsed = before.usedFraction * 100;
-  else if (period.start === windowStart) startUsed = 0;
-  else startUsed = (sameWindow.find((o) => o.observedAt >= period.start) ?? w).usedFraction * 100;
-
-  const elapsed = Math.min(1, Math.max(0, (now - period.start) / (period.end - period.start)));
-  const expected = startUsed + (period.target - startUsed) * elapsed;
-  const delta = used7 - expected;
-  const reset5 = f ? ` until the 5h counter resets (${fmtDate(f.resetAt)})` : "";
-  return { used5, used7, f, w, period, periods, expected, delta, reset5 };
-}
-
-// The 5h counter can rise fast: a reading older than this may be far off.
-const STALE_FIVE_HOUR = 15 * 60e3;
-
-function staleFiveHourWarning(f, now) {
-  if (!f || now - f.observedAt <= STALE_FIVE_HOUR) return null;
-  return `Warning: 5h reading ${Math.round((now - f.observedAt) / 60e3)} min old; the 5h counter can rise quickly: ask the user for it before launching more than one agent.`;
-}
-
-// Marker left by `orch-reading --none`: the plan has no quota windows. Same
-// folder as statusline.js's dataDir(), but outside statusline/, which
-// readReadings() parses as readings.
-const quotaModeFile = () => join(homedir(), ".claude", "microverse", "quota-mode.json");
-
-// The marker, or null when absent or not { v: 1, mode: "off", at, source }.
-function readQuotaMarker() {
-  try {
-    const m = JSON.parse(readFileSync(quotaModeFile(), "utf8"));
-    if (m && m.v === 1 && m.mode === "off" && Number.isFinite(m.at)) return { at: m.at, source: m.source === "user" ? "user" : "get_usage" };
-  } catch {}
-  return null;
-}
-
-// How to pace: { mode: "off" | "metered" | "ask", reason, warning? }.
-// `option` is the quota_mode setting (auto or off; any other non-empty value is
-// read as auto, with a warning). `marker` is readQuotaMarker(). `readings` is
-// { extensionObs, statuslineObs, historyObs } as read by the caller, without
-// pruning and, for the history, of any age (readHistory({ days: Infinity })):
-// an old file proves a subscription existed. The latest reading of any source
-// wins over the marker, so a plan change needs no command back: a fresh reading
-// cancels the marker.
-// Reasons: option, get_usage, user, no-source (off); reading (metered); stale (ask).
-function quotaMode({ option, marker, readings, now }) {
-  const raw = setOption(option) ? option.trim().toLowerCase() : "auto";
-  const warning = raw !== "auto" && raw !== "off" ? `Warning: quota_mode ${JSON.stringify(option.trim())} unknown, read as auto.` : undefined;
-  const done = (mode, reason) => ({ mode, reason, ...(warning && { warning }) });
-  if (raw === "off") return done("off", "option");
-
-  const { extensionObs = [], statuslineObs = [], historyObs = [] } = readings ?? {};
-  const all = [...extensionObs.filter((o) => (o.provider ?? "claude") === "claude"), ...statuslineObs, ...historyObs];
-  // A loop, not Math.max(...): a spread of a large file overflows the stack.
-  const latest = all.reduce((m, o) => (Number.isFinite(o.observedAt) && o.observedAt > m ? o.observedAt : m), -Infinity);
-  if (marker && marker.at > latest) return done("off", marker.source);
-  if (mergeReadings({ extensionObs, statuslineObs, historyObs, now }).w) return done("metered", "reading");
-  return all.length ? done("ask", "stale") : done("off", "no-source");
-}
 
 // Worktrees of `cwd`'s repository as { path, head, branch }, main one first.
 function listWorktrees(cwd) {
@@ -1338,6 +1088,6 @@ module.exports = {
   listWorktrees, agentWorktrees,
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
-  FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
+  AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };
