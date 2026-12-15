@@ -25,7 +25,8 @@ if (opts.root !== undefined && typeof opts.root !== "string") fail("--root needs
 
 if (opts.syntax) {
   console.log(SYNTAX);
-  process.exit(0);
+  process.exitCode = 0;
+  return;
 }
 
 const root = opts.root ? resolve(opts.root) : mainRoot(process.cwd());
@@ -43,7 +44,8 @@ if (opts.check) {
   for (const a of answered) console.log(`answer received ${a.id} (${loc(a)}): ${a.questions.join(", ")}`);
   if (skipped) console.log(`${skipped} file(s) skipped (unreadable or over 4 MiB)`);
   if (!malformed.length && !duplicates.length) console.log("ok");
-  process.exit(malformed.length || duplicates.length ? 1 : 0);
+  process.exitCode = malformed.length || duplicates.length ? 1 : 0;
+  return;
 }
 
 let shown = items.filter((i) => opts.all || i.status === "open" || i.status === "user");
@@ -52,7 +54,8 @@ if (opts.user) shown = shown.filter((i) => i.status === "user");
 
 if (opts.json) {
   console.log(JSON.stringify({ items: shown, missing: missing.filter((i) => shown.includes(i)), malformed, duplicates, answered, skipped }));
-  process.exit(0);
+  process.exitCode = 0;
+  return;
 }
 for (const i of shown) {
   const tag = i.status === "open" ? "" : ` [${i.status}]`;
