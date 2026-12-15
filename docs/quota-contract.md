@@ -464,3 +464,30 @@ meeseeks left out. How the activity is detected is not part of the contract.
 The room kept for them (`running.points`, and the `~P points` of the hook's
 reason) also includes 6 points per active conversation of another project,
 which the hook counts too; `running` itself does not change.
+
+## 7. Priorities: `~/.claude/microverse/projects.json`
+
+The file the hub writes (`docs/hub-contract.md`) and the quota reads, with
+`scripts/quota/priority.js`, which depends on none of the hub's code. Only what
+the quota uses is validated; any other field, `v` included, is ignored.
+
+```json
+{ "projects": [ { "name": "alpha", "root": "/path/to/alpha", "rank": 1, "paused": false } ] }
+```
+
+| Field | Type | Use |
+|---|---|---|
+| `projects` | array | required; each element an object |
+| `projects[].root` | non-empty string | the project's main worktree; compared with the current project as the hub does (folder resolved, symlinks followed, lower-cased on Windows, so `\` and `/` are equivalent there) |
+| `projects[].name` | string | named in `priority.ahead`, and the tie-break of its order |
+| `projects[].rank` | number | smaller is better; only a better rank reserves room |
+| `projects[].paused` | boolean | a paused project reserves nothing, and the current one, if paused, gets `paused: true` |
+
+A project's transcripts are matched by the slug of its `root`: every
+character other than a letter or a digit becomes `-`, lower-cased (the same as
+`projectSlug` of `scripts/orch-lib.js`).
+
+Absent file: no priority and no problem (`priority: null`). A file that cannot
+be read, is not JSON, or breaks a line of the table: `priority: null` and the
+warning `Priorities ignored: registry <reason>`. The rules for the reserve are
+those of § 1.1 (`priority`).

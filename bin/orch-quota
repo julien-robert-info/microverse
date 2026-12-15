@@ -295,7 +295,7 @@ if (cal?.change) calNotes.push(cal.change);
 // guarded role (or has too many parts) is ignored: the dearest launch applies.
 const launchArg = typeof opts.launch === "string" ? opts.launch.split("/").map((s) => s.trim()) : [];
 const launch =
-  launchArg.length >= 1 && launchArg.length <= 3 && ["rick", "morty", "council"].includes(launchArg[0].split(":").at(-1))
+  launchArg.length >= 1 && launchArg.length <= 3 && lib.LAUNCH_ROLES.includes(launchArg[0].split(":").at(-1))
     ? { role: launchArg[0], model: launchArg[1] || undefined, effort: launchArg[2] || undefined }
     : null;
 const launched = lib.launchCost(cal, launch);
