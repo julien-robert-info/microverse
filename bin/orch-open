@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// The to-do boxes of the project's notes (`notes/*.md`), and which of them the
+// state file does not cite. Read only, no model involved.
+//
+// orch-open [--all|--missing|--user] [--json] [--root <dir>]   list the boxes
+// orch-open --check [--root <dir>]     exit 1 on malformed boxes or duplicate ids
+// orch-open --syntax                   how a box is written and when it is followed
+//
+// Default: open and user boxes. --all adds done, dropped and parked ones;
+// --missing keeps those the state file does not follow; --user those waiting
+// for the user. --json gives { items, missing, malformed, duplicates, answered,
+// skipped }. The notes are read from the main worktree (or --root).
+"use strict";
+
+const { resolve } = require("node:path");
+const { fail, mainRoot, parseArgs, sanitize } = require("../scripts/orch-lib.js");
+const { SYNTAX, answeredItems, missingItems, readOpenItems } = require("../scripts/open-items.js");
+
+const opts = parseArgs(process.argv.slice(2), { flags: ["all", "missing", "user", "json", "check", "syntax"] });
+for (const k of Object.keys(opts)) {
+  if (k !== "_" && !["all", "missing", "user", "json", "check", "syntax", "root"].includes(k)) fail(`unknown option: --${k}`);
+}
+if (opts._.length) fail(`unexpected argument: ${opts._[0]}`);
+if (opts.root !== undefined && typeof opts.root !== "string") fail("--root needs a folder");
+
+if (opts.syntax) {
+  console.log(SYNTAX);
+  process.exit(0);
+}
+
+const root = opts.root ? resolve(opts.root) : mainRoot(process.cwd());
+if (!root) fail("not in a git repository: pass --root <dir>");
+
+const { items, malformed, duplicates, skipped } = readOpenItems(root);
+const missing = missingItems(root, items);
+const answered = answeredItems(root, items);
+const lost = new Set(missing);
+const loc = (x) => `${x.file}:${x.line}`;
+
+if (opts.check) {
+  for (const m of malformed) console.log(`malformed (${loc(m)}): ${sanitize(m.text, 100)}`);
+  for (const d of duplicates) console.log(`duplicate ${d.id}: ${loc(d.first)} and ${loc(d.other)}`);
+  for (const a of answered) console.log(`answer received ${a.id} (${loc(a)}): ${a.questions.join(", ")}`);
+  if (skipped) console.log(`${skipped} file(s) skipped (unreadable or over 4 MiB)`);
+  if (!malformed.length && !duplicates.length) console.log("ok");
+  process.exit(malformed.length || duplicates.length ? 1 : 0);
+}
+
+let shown = items.filter((i) => opts.all || i.status === "open" || i.status === "user");
+if (opts.missing) shown = shown.filter((i) => lost.has(i));
+if (opts.user) shown = shown.filter((i) => i.status === "user");
+
+if (opts.json) {
+  console.log(JSON.stringify({ items: shown, missing: missing.filter((i) => shown.includes(i)), malformed, duplicates, answered, skipped }));
+  process.exit(0);
+}
+for (const i of shown) {
+  const tag = i.status === "open" ? "" : ` [${i.status}]`;
+  const gap = lost.has(i) ? " (not in state)" : "";
+  console.log(`${i.id} (${loc(i)})${tag}: ${sanitize(i.text, 160)}${gap}`);
+}
+if (malformed.length) console.log(`${malformed.length} malformed box(es): run with --check`);
+if (duplicates.length) console.log(`${duplicates.length} duplicate id(s): run with --check`);
+if (skipped) console.log(`${skipped} file(s) skipped`);
