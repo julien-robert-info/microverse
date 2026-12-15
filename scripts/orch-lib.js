@@ -11,6 +11,7 @@ const { basename, dirname, join, resolve } = require("node:path");
 // half-loaded export); it re-exports what they define.
 const { statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning } = require("./quota/readings.js");
 const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
+const { projectPriority, priorityLine } = require("./quota/priority.js");
 const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
 
 function run(cmd, args, opts = {}) {
@@ -531,6 +532,8 @@ const ROLE_DEFAULTS = {
   council: { model: "opus", effort: "high" },
   meeseeks: { model: "haiku", effort: "low" },
 };
+// The roles `--launch` of orch-quota accepts: the guarded ones.
+const LAUNCH_ROLES = ["rick", "morty", "council"];
 
 const MODEL_FAMILY = /(opus|sonnet|haiku|fable)/;
 
@@ -819,37 +822,6 @@ function saveCalibration(cal) {
   writeFileSync(file, JSON.stringify(cal, null, 2));
 }
 
-// Where the current project stands in the hub's registry, `{ priority, problem }`.
-// `priority` is `{ rank, paused, reserve, ahead }` or null (no registry, an
-// unreadable one, or a project that is not in it); `problem` says why a registry
-// that exists could not be used. `root` is the project's main worktree and
-// `active` the `activeProjects` of `countRunning`. A project that is not paused
-// keeps `worst` points (the dearest launch) for each project of a better rank,
-// not paused, that has an active conversation: the ones that write now, not the
-// ones that merely exist. An equal rank reserves nothing.
-function projectPriority(root, active, worst) {
-  // Required here: hub-lib requires this file.
-  const hub = require("./hub-lib.js");
-  const { registry, problem } = hub.readRegistry();
-  if (!registry) return { priority: null, problem: `Priorities ignored: registry ${problem}` };
-  const me = registry.projects.find((p) => hub.samePath(p.root, root));
-  if (!me) return { priority: null, problem: null };
-  if (me.paused) return { priority: { rank: me.rank, paused: true, reserve: 0, ahead: [] }, problem: null };
-  const ahead = registry.projects
-    .filter((p) => p !== me && !p.paused && p.rank < me.rank && active.includes(projectSlug(p.root)))
-    .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name))
-    .map((p) => p.name);
-  return { priority: { rank: me.rank, paused: false, reserve: ahead.length * worst, ahead }, problem: null };
-}
-
-// The line of `orch-quota` for a priority, or null when there is nothing to say.
-function priorityLine(priority) {
-  if (!priority) return null;
-  if (priority.paused) return `Priority: rank ${priority.rank}; paused by the hub`;
-  if (!(priority.reserve > 0)) return null;
-  return `Priority: rank ${priority.rank}; ${Math.round(priority.reserve)} points kept for ${priority.ahead.join(", ")}`;
-}
-
 // Claude Code compacts about this many tokens before `autoCompactWindow`
 // (likely a reserved output budget plus a buffer; undocumented).
 const COMPACT_OFFSET = 33000;
@@ -1089,5 +1061,5 @@ module.exports = {
   quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
-  countRunning, computeCalibration, ROLE_DEFAULTS, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  countRunning, computeCalibration, ROLE_DEFAULTS, LAUNCH_ROLES, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

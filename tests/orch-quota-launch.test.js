@@ -172,3 +172,11 @@ test("T8: orch-status forwards --launch and prints the cost line of orch-quota",
   assert.match(status([]), /^ *Agent cost: ~20 points of 5h for rick\/opus\/high \(cell, 10 runs\)$/m);
   assert.match(status(["--launch", "dragon"]), /^ *Agent cost: ~20 points of 5h for rick\/opus\/high/m);
 });
+
+test("--launch is validated against LAUNCH_ROLES, which keeps the guarded roles", () => {
+  const fx = fixture();
+  const none = quota(fx, []).agentCost;
+  assert.deepEqual(quota(fx, ["--launch", "pilot"]).agentCost, none);
+  assert.deepEqual(quota(fx, ["--launch", "microverse:pilot/opus"]).agentCost, none);
+  assert.deepEqual(require("../scripts/orch-lib.js").LAUNCH_ROLES, ["rick", "morty", "council"]);
+});
