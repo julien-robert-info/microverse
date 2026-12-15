@@ -26,32 +26,41 @@ const { existsSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const lib = require("./orch-lib.js");
 const statusline = require("./statusline.js");
+const { readQuotaOptions, resolveQuotaOption, guardedAgents, guardRequires } = require("./quota/options.js");
 
-const GUARDED = ["microverse:morty", "microverse:rick"];
 const AT_LIMIT = ["stop", "week-limit", "paused", "no-resume", "five-hour", "no-room"];
 
 function main() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   if (payload.tool_name !== "Agent" && payload.tool_name !== "Task") return;
   const type = payload.tool_input && payload.tool_input.subagent_type;
-  if (!GUARDED.includes(type)) return;
+  if (!guardedAgents().includes(type)) return;
   const projectDir = process.env.CLAUDE_PROJECT_DIR || payload.cwd;
-  if (!projectDir || !existsSync(join(projectDir, ".claude", "orchestration", "profile.json"))) return;
+  if (!projectDir) return;
+  const requires = guardRequires();
+  if (requires && !existsSync(join(projectDir, ...requires.split(/[\\/]/)))) return;
+
+  // Environment, then the settings files, then the default, as bin/orch-quota
+  // reads them. Files that cannot be read leave the environment and defaults.
+  let read = { options: {}, notes: [] };
+  try {
+    read = readQuotaOptions({ project: projectDir });
+  } catch {}
+  const get = (name) => resolveQuotaOption(name, { read }).value;
 
   // quota_mode=off settles it: no source is read. Same reading of the value as
   // lib.quotaMode.
-  const modeOption = process.env.CLAUDE_PLUGIN_OPTION_QUOTA_MODE;
+  const modeOption = get("quota_mode");
   if (lib.setOption(modeOption) && modeOption.trim().toLowerCase() === "off") return;
 
-  const env = process.env;
+  const str = (v) => (v === null || v === undefined ? undefined : String(v));
   const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
-    target: env.CLAUDE_PLUGIN_OPTION_WEEK_TARGET,
-    reserve: env.CLAUDE_PLUGIN_OPTION_END_RESERVE,
-    weekdayReserve: env.CLAUDE_PLUGIN_OPTION_WEEKDAY_RESERVE,
-    reserveDays: env.CLAUDE_PLUGIN_OPTION_END_RESERVE_DAYS,
-    fiveHour: env.CLAUDE_PLUGIN_OPTION_FIVE_HOUR_LIMIT,
+    target: str(get("week_target")),
+    reserve: str(get("end_reserve")),
+    reserveDays: str(get("end_reserve_days")),
+    fiveHour: str(get("five_hour_limit")),
   });
-  const rawFile = process.env.CLAUDE_PLUGIN_OPTION_QUOTA_FILE;
+  const rawFile = get("quota_file");
   const file = lib.setOption(rawFile) ? rawFile : lib.defaultQuotaFile();
 
   const now = Date.now();

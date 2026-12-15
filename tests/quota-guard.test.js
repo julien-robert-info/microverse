@@ -336,3 +336,58 @@ test("running agents are counted at their own cost in the hook text", () => {
   ok.acc.agent("proj", "a1", "microverse:rick", [{ ts: Date.now(), dollars: 1 }], 0);
   assert.equal(guard(ok, { type: "microverse:morty", input: { model: "sonnet" } }), null);
 });
+
+// The same options as bin/orch-quota reads: the settings files when the
+// environment gives nothing.
+const settingsFile = (fx, options, key = "microverse@test") => {
+  mkdirSync(join(fx.acc.home, ".claude"), { recursive: true });
+  writeFileSync(join(fx.acc.home, ".claude", "settings.json"), JSON.stringify({ pluginConfigs: { [key]: { options } } }));
+};
+
+test("T3 an option only in settings.json is read; the environment beats the file", () => {
+  const fx = setup({ five: 91, week: 33 });
+  asked(guard(fx));
+  settingsFile(fx, { quota_mode: "off" });
+  assert.equal(guard(fx), null);
+  asked(guard(fx, { env: { CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "auto" } }));
+});
+
+test("T3 a template left by the host counts as not given, so the file is read", () => {
+  const fx = setup({ five: 91, week: 33 });
+  settingsFile(fx, { quota_mode: "off" });
+  assert.equal(guard(fx, { env: { CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "${user_config.quota_mode}" } }), null);
+});
+
+test("T3 a number only in settings.json is read, and the environment beats it", () => {
+  const fx = setup({ five: 10, week: 58 });
+  assert.equal(guard(fx), null);
+  settingsFile(fx, { week_target: 60 });
+  assert.match(asked(guard(fx)), /^Quota: no new agent/);
+  assert.equal(guard(fx, { env: { CLAUDE_PLUGIN_OPTION_WEEK_TARGET: "90" } }), null);
+});
+
+test("T4 QUOTA_GUARDED_AGENTS replaces the guarded types", () => {
+  const fx = setup({ five: 96, week: 99 });
+  const env = { QUOTA_GUARDED_AGENTS: "x:y" };
+  asked(guard(fx, { type: "x:y", env }));
+  assert.equal(guard(fx, { type: "microverse:morty", env }), null);
+  asked(guard(fx, { type: "microverse:morty", env: { QUOTA_GUARDED_AGENTS: " a:b , microverse:morty " } }));
+});
+
+test("T5 an empty QUOTA_GUARD_REQUIRES guards a project without a profile", () => {
+  const fx = setup({ five: 96, week: 99, profile: false });
+  assert.equal(guard(fx), null);
+  asked(guard(fx, { env: { QUOTA_GUARD_REQUIRES: "" } }));
+  const other = setup({ five: 96, week: 99, profile: false });
+  writeFileSync(join(other.project, "marker.txt"), "");
+  assert.equal(guard(other, { env: { QUOTA_GUARD_REQUIRES: "nope.txt" } }), null);
+  asked(guard(other, { env: { QUOTA_GUARD_REQUIRES: "marker.txt" } }));
+});
+
+test("settings files that cannot be parsed leave the hook working on the environment", () => {
+  const fx = setup({ five: 91, week: 33 });
+  mkdirSync(join(fx.acc.home, ".claude"), { recursive: true });
+  writeFileSync(join(fx.acc.home, ".claude", "settings.json"), "{ not json");
+  asked(guard(fx));
+  assert.equal(guard(fx, { env: { CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "off" } }), null);
+});

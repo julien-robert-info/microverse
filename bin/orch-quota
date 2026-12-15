@@ -72,7 +72,7 @@
 const { existsSync, readFileSync } = require("node:fs");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");
-const { readOptions, resolveOption } = require("../scripts/options.js");
+const { readQuotaOptions, resolveQuotaOption } = require("../scripts/quota/options.js");
 const { parseArgs } = lib;
 
 const HOUR = 3600e3;
@@ -93,14 +93,13 @@ const startNotes = [];
 const here = lib.mainRoot(process.cwd()) ?? process.cwd();
 let read = { options: {}, notes: [] };
 try {
-  read = readOptions({ project: here });
+  read = readQuotaOptions({ project: here });
 } catch (e) {
   startNotes.push(`Options not read from the settings files: ${e.message}`);
 }
-const env = (name) => process.env[`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`];
 const optionSources = {};
-const option = (name, flag, more = {}) => {
-  const r = resolveOption(name, { flag, env: env(name), read, ...more });
+const option = (name, flag) => {
+  const r = resolveQuotaOption(name, { flag, read });
   optionSources[name] = r.source;
   startNotes.push(...r.notes);
   return r.value;
@@ -109,7 +108,7 @@ const option = (name, flag, more = {}) => {
 const str = (v) => (v === null || v === undefined ? undefined : String(v));
 const target0 = option("week_target", opts.target);
 // end_reserve, then its old name: a flag beats the environment, which beats the files.
-const reserve0 = option("end_reserve", [opts.reserve, opts["weekday-reserve"]], { env: [env("end_reserve"), env("weekday_reserve")] });
+const reserve0 = option("end_reserve", [opts.reserve, opts["weekday-reserve"]]);
 const { target, reserve, reserveDays, fiveHour: fiveLimit } = lib.quotaLimits({
   target: str(target0),
   reserve: str(reserve0),
