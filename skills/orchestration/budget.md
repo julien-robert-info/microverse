@@ -18,7 +18,7 @@ no pacing. When readings exist but none is current (it says
 (`5h x% | wk y%`) at the next opportunity, without blocking, and apply the
 same rules by hand; if their plan has no limits, run
 `orch-reading --none --source user` instead. The status line also appends each rising reading
-to a 15-day history (`statusline-history/`), which gives the usage at the start
+to a history (`statusline-history/`, kept 365 days, the last 15 read), which gives the usage at the start
 of the reserve period when the readings of that moment are gone.
 
 Under Claude Desktop neither the extension nor the status line runs, so the

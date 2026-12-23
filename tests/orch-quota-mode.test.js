@@ -146,7 +146,7 @@ test("T5c: a history file older than 15 days with no current reading asks, it is
 test("T5d: off mode still prunes old files, except with --no-write", () => {
   const fx = account({ readings: { s1: { at: now - 20 * 24 * HOUR, week: { used: 40, resetsAt: now - 14 * 24 * HOUR } } } });
   const reading = join(fx.acc.home, ".claude", "microverse", "statusline", "s1.json");
-  const hist = oldHistory(fx, 30);
+  const hist = oldHistory(fx, 400);
   const run = (extra) => script("orch-quota", ["--mode", "off", "--running", "0", "--agent-cost", "15", ...extra], fx.cwd, fx.env);
   const kept = run(["--no-write"]);
   assert.match(kept.out, /^Quota: off \(quota_mode=off\)$/m);

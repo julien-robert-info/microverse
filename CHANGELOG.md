@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quota history (`~/.claude/microverse/statusline-history/`): files are kept 365 days instead of 15. The pacing still reads the last 15 days.
+
 - Internal: the quota reads the hub's priorities in `scripts/quota/priority.js` (`projectPriority`, `priorityLine`, still re-exported by `orch-lib`), which reads `projects.json` itself and requires neither `hub-lib.js` nor `orch-lib.js`; `LAUNCH_ROLES` in `orch-lib` is the one list of roles `orch-quota --launch` accepts. The file format is described in `docs/quota-contract.md` § 7. No visible change.
 
 - New `orch-open [--all|--missing|--user] [--json] [--check] [--syntax] [--root <dir>]`: lists, without a model, the to-do boxes written in `notes/*.md` of the main worktree (`- [ ] <Id>: text`; statuses open, done `x`, dropped `-`, parked `>`, user `?`; fenced code ignored) and flags the open or user ones that `CLAUDE.local.md` does not cite (whole-id match, or a pending `Q<n>` of the Questions section for `[?]`). `--check` exits 1 on malformed boxes or duplicate ids and reports `[?]` boxes whose questions are all answered. `scripts/open-items.js` exports `readOpenItems` and `missingItems`.
