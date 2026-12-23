@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prices of Claude Opus 5.6 and Claude Sonnet 5.6 added: their runs were left out of the quota calibration and shown as `?` by `orch-usage`.
+
 - Quota history (`~/.claude/microverse/statusline-history/`): files are kept 365 days instead of 15. The pacing still reads the last 15 days.
 
 - Internal: the quota reads the hub's priorities in `scripts/quota/priority.js` (`projectPriority`, `priorityLine`, still re-exported by `orch-lib`), which reads `projects.json` itself and requires neither `hub-lib.js` nor `orch-lib.js`; `LAUNCH_ROLES` in `orch-lib` is the one list of roles `orch-quota --launch` accepts. The file format is described in `docs/quota-contract.md` § 7. No visible change.

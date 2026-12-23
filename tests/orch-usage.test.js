@@ -34,6 +34,13 @@ test("orch-usage prices tokens at the API rates, conversations and agents apart"
   assert.match(r.out, /total.*6\.00/);
 });
 
+test("Opus 5.6 and Sonnet 5.6 have a price for each token counter", () => {
+  const { priceOf } = require("../scripts/orch-lib.js");
+  const million = [1e6, 1e6, 1e6, 1e6, 1e6];
+  assert.deepEqual(priceOf("claude-opus-5-6", million), [4, 5, 8, 0.2, 20]);
+  assert.deepEqual(priceOf("claude-sonnet-5-6", million), [2, 2.5, 4, 0.1, 10]);
+});
+
 test("orch-usage --agents lists each agent run with its type and task", () => {
   const { env, project } = fixture();
   const r = script("orch-usage", ["--project", project, "--since", "2026-10-01", "--agents"], process.cwd(), env);
