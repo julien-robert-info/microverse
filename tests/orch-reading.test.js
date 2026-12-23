@@ -227,3 +227,42 @@ test("a live value far under the counter held is a reset, even against a stale s
   assert.doesNotMatch(r2.out, /reset seen/);
   assert.equal(historyLines(small).some((l) => l.reset), false);
 });
+
+test("an idle session that rewrites its old value after a reset changes nothing", () => {
+  const acc = makeAccount();
+  const week = now + 3 * 24 * HOUR;
+  const five = { pct: 10, at: now + 2 * HOUR };
+  const base = join(acc.home, ".claude", "microverse");
+  mkdirSync(join(base, "statusline"), { recursive: true });
+  mkdirSync(historyDir(acc), { recursive: true });
+  const line = (at, used, reset) => {
+    const day = new Date(at).toISOString().slice(0, 10);
+    writeFileSync(join(historyDir(acc), `${day}.jsonl`), JSON.stringify({ v: 1, at, type: "seven-day", used, resetsAt: week, ...(reset && { reset: true }) }) + "\n", { flag: "a" });
+  };
+  line(now - 5 * HOUR, 93);
+  line(now - 4 * HOUR, 2, true);
+  line(now - HOUR, 50);
+  const write = (name, at, used) => writeFileSync(join(base, "statusline", `${name}.json`), JSON.stringify({ v: 1, at, session: name, week: { used, resetsAt: week } }));
+  write("idle", now - MIN, 93);
+  const r = reading(acc, both(five, { pct: 50, at: week }));
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /reset seen/);
+  assert.equal(historyLines(acc).filter((l) => l.reset).length, 1);
+  write("idle", Date.now(), 93);
+  const q = script("orch-quota", ["--json", "--file", join(acc.home, "missing.json")], acc.home, env(acc));
+  const j = JSON.parse(q.out);
+  assert.equal(j.counters.week.used, 50);
+  assert.deepEqual(j.history.filter((p) => p.reset).map((p) => p.used), [2]);
+  assert.ok(j.pace.expected > 2 && j.pace.expected < 50, `expected ${j.pace.expected}`);
+});
+
+test("a live value above the counter held is written even when the session's own was as high before the reset", () => {
+  const acc = makeAccount();
+  const week = now + 3 * 24 * HOUR;
+  const five = { pct: 10, at: now + 2 * HOUR };
+  reading(acc, both(five, { pct: 50, at: week }));
+  const at = Date.now();
+  writeFileSync(join(historyDir(acc), `${new Date(at).toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ v: 1, at, type: "seven-day", used: 2, resetsAt: week, reset: true }) + "\n", { flag: "a" });
+  reading(acc, both(five, { pct: 50, at: week }));
+  assert.deepEqual(historyLines(acc).filter((l) => l.type === "seven-day").map((l) => l.used), [50, 2, 50]);
+});

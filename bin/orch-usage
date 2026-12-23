@@ -75,6 +75,16 @@ for (const s of sessions) {
   for (const n of readdirSync(sub).filter((x) => x.endsWith(".jsonl"))) readRequests(join(sub, n), "agent", since, requests, agentInfo(join(sub, n)));
 }
 
+// The model whose price stands in for `model`, null when its own is known.
+const pricedAs = (model) => {
+  const p = priceModel(model.replace(/ \(advisor\)$/, ""));
+  return p?.estimated ? p.id : null;
+};
+const printEstimated = (models) => {
+  const names = new Set(models.map((m) => m.replace(/ \(advisor\)$/, "")).filter(pricedAs));
+  for (const m of [...names].sort()) console.log(`${sanitize(m)}: no known price, estimated at the one of ${pricedAs(m)}`);
+};
+
 if (opts.agents) {
   const runs = new Map();
   for (const r of requests.values()) {
@@ -121,6 +131,7 @@ if (opts.agents) {
         requests: r.n,
         tokens: tokensOf(r.v),
         cost: dollars(r.cost, r.priced),
+        ...(pricedAs(r.model) && { pricedAs: pricedAs(r.model) }),
         advisor,
         finished,
       };
@@ -132,14 +143,9 @@ if (opts.agents) {
   console.log("started	type	model	requests	$	description");
   for (const r of sorted)
     console.log(`${r.ts.slice(0, 16)}	${r.agent.type}	${r.model}	${r.n}	${r.priced ? r.cost.toFixed(2) : "?"}	${sanitize(r.agent.description).replace(/\n/g, " ")}`);
+  printEstimated(sorted.map((r) => r.model));
   return;
 }
-
-// The model whose price stands in for `model`, null when its own is known.
-const pricedAs = (model) => {
-  const p = priceModel(model.replace(/ \(advisor\)$/, ""));
-  return p?.estimated ? p.id : null;
-};
 
 const rows = new Map();
 for (const r of requests.values()) {
@@ -176,5 +182,4 @@ for (const [key, row] of [...rows].sort()) {
   console.log(`${key}\t${row.n}\t${row.v.map(M).join("\t")}\t${row.priced ? $(cost) : "?"}`);
 }
 console.log(`total\t\t\t\t\t\t\t\t${$(total)}${[...rows.values()].some((r) => !r.priced) ? " (excluding models without a price)" : ""}`);
-const estimated = new Set([...rows.keys()].map((k) => k.split("\t")[1].replace(/ \(advisor\)$/, "")).filter(pricedAs));
-for (const model of [...estimated].sort()) console.log(`${sanitize(model)}: no known price, estimated at the one of ${pricedAs(model)}`);
+printEstimated([...rows.keys()].map((k) => k.split("\t")[1]));

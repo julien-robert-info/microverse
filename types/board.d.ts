@@ -132,7 +132,7 @@ export type QuotaMetered = {
   agentCost: { points: number; runs: number | null }
   advice: { level: string; text: string; more: number }
   warnings: string[]
-  history: { at: number; used: number }[]
+  history: { at: number; used: number; reset?: true }[]
 }
 
 // `orch-quota --json` when the plan has no quota windows: no counters, no pace.

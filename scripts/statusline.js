@@ -189,7 +189,8 @@ const RESET_DROP = 10;
 // The values one session receives only move forward in time, so a clear fall
 // from its own previous reading is a reset, not a stale value; its line carries
 // `reset: true`. `counted` (same shape as a reading) is the value the pacing
-// holds: only a caller whose reading is known to be live may pass it.
+// holds: only a caller whose reading is known to be live may pass it. A value
+// above it is written too, even when the session's own previous one was higher.
 function historyLines(reading, previous, counted = null) {
   const out = [];
   for (const [type, key] of [["five-hour", "five"], ["seven-day", "week"]]) {
@@ -201,7 +202,9 @@ function historyLines(reading, previous, counted = null) {
     const fell = [known ? prev : null, counted && counted[key]].some(
       (w) => w && Math.abs(cur.resetsAt - w.resetsAt) < HOUR && Math.round(w.used) - used >= RESET_DROP,
     );
-    if (!fell && known && Math.abs(cur.resetsAt - prev.resetsAt) < HOUR && used <= Math.round(prev.used)) continue;
+    const live = counted && counted[key];
+    const rose = live && Math.abs(cur.resetsAt - live.resetsAt) < HOUR && used > Math.round(live.used);
+    if (!fell && !rose && known && Math.abs(cur.resetsAt - prev.resetsAt) < HOUR && used <= Math.round(prev.used)) continue;
     out.push({ v: 1, at: reading.at, type, used, resetsAt: cur.resetsAt, ...(fell && { reset: true }) });
   }
   return out;

@@ -258,3 +258,15 @@ test("orch-usage --json: a failure is { v, error } with the exit code of the tex
   assert.deepEqual([none.code, none.out.v, /no conversation/.test(none.out.error)], [2, 1, true]);
   assert.equal(script("orch-usage", ["--project", elsewhere], process.cwd(), env).code, 2);
 });
+
+test("an agent on a model without a known price has its cost estimated, and named in --agents", () => {
+  const { env, project } = fixture();
+  mkdirSync(project, { recursive: true });
+  const sub = subagentsOf(env, project);
+  writeFileSync(join(sub, "agent-a2.jsonl"), request("m8", "claude-opus-6", { input_tokens: 1e6, output_tokens: 0 }));
+  writeFileSync(join(sub, "agent-a2.meta.json"), JSON.stringify({ agentType: "microverse:rick", description: "Design it" }));
+  const args = ["--agents", "--project", project, "--since", "2026-10-01"];
+  assert.match(script("orch-usage", args, process.cwd(), env).out, /^claude-opus-6: no known price, estimated at the one of claude-opus-5-6$/m);
+  const { runs } = json(args, env).out;
+  assert.deepEqual(runs.map((r) => r.pricedAs ?? null).sort(), ["claude-opus-5-6", null]);
+});

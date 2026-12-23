@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Quota: a counter reset inside its window is recognised. A fall of 10 points or more seen by one session, or by `orch-reading` against the value held, is written to the history as `reset: true`; the pacing then ignores the earlier readings and its line restarts from the reset. `orch-quota --json` marks the point in `history`.
+- Quota: a counter reset inside its window is recognised. A fall of 10 points or more seen by one session, or by `orch-reading` against the value held, is written to the history as `reset: true`; the pacing then ignores the earlier readings, and the old value an idle session rewrites later, and its line restarts from the reset. `orch-quota --json` marks the point in `history`.
 
 - A Claude model newer than every known version of its family takes the price of the newest known one; `orch-usage` names the prices it estimated that way. Model ids with a date or context suffix are priced too.
 

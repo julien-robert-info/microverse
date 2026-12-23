@@ -110,13 +110,27 @@ function defaultQuotaFile() {
 // `${user_config.KEY}`: neither is a value.
 const setOption = (v) => typeof v === "string" && v.trim() !== "" && !v.includes("${");
 
+// Drops the status line readings an idle session rewrote after a counter reset
+// with its old value. Every rise a session sees also appends a history line, so
+// after a reset a reading clearly above the history of its time is stale.
+function withoutStale(statuslineObs, historyObs) {
+  const near = (a, b) => a.periodType === b.periodType && Math.abs(a.resetAt - b.resetAt) < HOUR;
+  return statuslineObs.filter((o) => {
+    const known = historyObs.filter((h) => near(h, o) && h.observedAt <= o.observedAt);
+    const { observations, reset } = sinceReset(known);
+    if (!reset) return true;
+    const max = observations.reduce((m, h) => Math.max(m, h.usedFraction), 0);
+    return Math.round((o.usedFraction - max) * 100) < RESET_DROP;
+  });
+}
+
 // The three sources as one list; per counter, the current reading of each.
 // Callers read the files (this module cannot require statusline.js) and pass
 // `extensionObs` (the extension's observations), `statuslineObs` and
 // `historyObs`. `week` and `five` are the merged observations by time.
 function mergeReadings({ extensionObs, statuslineObs, historyObs, now }) {
   const ext = extensionObs.filter((o) => (o.provider ?? "claude") === "claude");
-  const merged = [...ext.map((o) => ({ ...o, source: "extension" })), ...statuslineObs, ...historyObs];
+  const merged = [...ext.map((o) => ({ ...o, source: "extension" })), ...withoutStale(statuslineObs, historyObs), ...historyObs];
   const byType = (type) => merged.filter((o) => o.periodType === type).sort((a, b) => a.observedAt - b.observedAt);
   const five = byType("five-hour");
   const week = byType("seven-day");
