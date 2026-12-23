@@ -41,6 +41,31 @@ test("Opus 5.6 and Sonnet 5.6 have a price for each token counter", () => {
   assert.deepEqual(priceOf("claude-sonnet-5-6", million), [2, 2.5, 4, 0.1, 10]);
 });
 
+test("a version newer than the known ones takes the price of the newest, marked as estimated", () => {
+  const { priceOf, priceModel } = require("../scripts/orch-lib.js");
+  const million = [1e6, 1e6, 1e6, 1e6, 1e6];
+  for (const id of ["claude-opus-5-9", "claude-opus-6", "claude-opus-6-20990101"]) {
+    assert.deepEqual(priceModel(id), { id: "claude-opus-5-6", estimated: true }, id);
+    assert.deepEqual(priceOf(id, million), priceOf("claude-opus-5-6", million));
+  }
+  assert.equal(priceModel("claude-haiku-6").id, "claude-haiku-5-5");
+  assert.ok(priceOf("claude-haiku-6", million));
+  assert.deepEqual(priceModel("claude-sonnet-5-20990101"), { id: "claude-sonnet-5", estimated: false });
+  assert.deepEqual(priceModel("claude-opus-5-6[1m]"), { id: "claude-opus-5-6", estimated: false });
+  // Older or in-between versions and unknown families keep no price.
+  for (const id of ["claude-opus-4-1", "claude-opus-5", "claude-unknown-9", "<synthetic>"]) assert.equal(priceOf(id, million), null, id);
+
+  const { env, project } = fixture();
+  const sessions = join(env.HOME, ".claude", "projects", project.replace(/[^A-Za-z0-9]/g, "-").toLowerCase());
+  appendFileSync(join(sessions, "sess1.jsonl"), request("m9", "claude-opus-6", { input_tokens: 1e6, output_tokens: 0 }));
+  const args = ["--project", project, "--since", "2026-10-01"];
+  const text = script("orch-usage", args, process.cwd(), env).out;
+  assert.match(text, /conversation\tclaude-opus-6\t1\t.*\t4\.00/);
+  assert.match(text, /^claude-opus-6: no known price, estimated at the one of claude-opus-5-6$/m);
+  const { rows } = JSON.parse(script("orch-usage", [...args, "--json"], process.cwd(), env).out);
+  assert.deepEqual(rows.map((r) => [r.model, r.pricedAs]), [["claude-sonnet-5-5", undefined], ["claude-opus-5-5", undefined], ["claude-opus-6", "claude-opus-5-6"]]);
+});
+
 test("orch-usage --agents lists each agent run with its type and task", () => {
   const { env, project } = fixture();
   const r = script("orch-usage", ["--project", project, "--since", "2026-10-01", "--agents"], process.cwd(), env);
