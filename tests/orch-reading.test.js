@@ -207,3 +207,23 @@ test("T9: --none with a counter flag, a bad --source, or --source alone is refus
   assert.ok(!existsSync(markerFile(acc)));
   assert.ok(!existsSync(desktopFile(acc)));
 });
+
+test("a live value far under the counter held is a reset, even against a stale session", () => {
+  const acc = makeAccount();
+  const week = now + 3 * 24 * HOUR;
+  const five = { pct: 10, at: now + 2 * HOUR };
+  const dir = join(acc.home, ".claude", "microverse", "statusline");
+  mkdirSync(dir, { recursive: true });
+  const stale = (at) => writeFileSync(join(dir, "idle.json"), JSON.stringify({ v: 1, at, session: "idle", five: { used: 10, resetsAt: five.at }, week: { used: 93, resetsAt: week } }));
+  stale(now - MIN);
+  const r = reading(acc, both(five, { pct: 4, at: week }));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^Counter reset seen: week back to 4 %$/m);
+  assert.deepEqual(historyLines(acc).filter((l) => l.reset).map((l) => [l.type, l.used]), [["seven-day", 4]]);
+  // 5 points under the counter held is not a reset.
+  const small = makeAccount();
+  reading(small, both(five, { pct: 50, at: week }));
+  const r2 = reading(small, both(five, { pct: 45, at: week }));
+  assert.doesNotMatch(r2.out, /reset seen/);
+  assert.equal(historyLines(small).some((l) => l.reset), false);
+});

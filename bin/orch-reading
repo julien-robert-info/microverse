@@ -101,6 +101,17 @@ function main() {
     previous = JSON.parse(readFileSync(join(statusline.readingsDir(), `${SESSION}.json`), "utf8"));
   } catch {}
 
+  // `get_usage` is live: a value clearly under the one the pacing holds means
+  // the counter was reset. Read before the write as well.
+  const { f, w } = lib.mergeReadings({
+    extensionObs: [],
+    statuslineObs: lib.statuslineObservations(statusline.readReadings({ now })),
+    historyObs: lib.risingOnly(statusline.readHistory({ now })),
+    now,
+  });
+  const held = (c) => c && { used: c.usedFraction * 100, resetsAt: c.resetAt };
+  const counted = { five: held(f), week: held(w) };
+
   // The reading first: a history line appended before a failed write would make
   // the retry look like a repeat and skip its line.
   if (!statusline.writeReading(SESSION, reading)) {
@@ -108,11 +119,13 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  statusline.appendHistory(statusline.historyLines(reading, previous));
+  const lines = statusline.historyLines(reading, previous, counted);
+  statusline.appendHistory(lines);
 
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   const part = (label, w) => `${label} ${Math.round(w.used)} % (resets ${iso(w.resetsAt)})`;
   console.log(`Recorded: ${[five && part("5h", five), week && part("week", week)].filter(Boolean).join(", ")}`);
+  for (const l of lines) if (l.reset) console.log(`Counter reset seen: ${l.type === "five-hour" ? "5h" : "week"} back to ${l.used} %`);
 }
 
 try {

@@ -9,8 +9,9 @@ sources: the VS Code extension "Claude Code Usage" (growthjack), the readings
 the microverse status line writes in terminal sessions, and the reading
 `orch-reading` records under Claude Desktop (below). For each
 counter it takes the latest window not yet reset and, in it, the highest value
-(a counter does not fall within a window, and an idle session may rewrite an old
-value late); the `Counters:` line gives the source and age of each. If neither
+since the last counter reset (an idle session may rewrite an old value late; a
+fall of 10 points or more seen by one session is a reset, and the pace line
+restarts there); the `Counters:` line gives the source and age of each. If neither
 source exists, `orch-quota` answers `Quota: off (no counter source)` and there is
 no pacing. When readings exist but none is current (it says
 `No current weekly reading`), or the newest is more than two hours old (the

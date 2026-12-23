@@ -401,6 +401,23 @@ test('T7 the expected pace follows the periods on the first and the last days', 
   expect(before!.segments[1][0].value).toBe(68)
 })
 
+test('T7d a counter reset restarts the line of its period', async () => {
+  const start = Date.UTC(2026, 0, 2, 21, 0)
+  const end = start + 7 * DAY
+  const history = [
+    { at: start + DAY, used: 60 },
+    { at: start + 3 * DAY, used: 2, reset: true },
+    { at: start + 4 * DAY, used: 10 },
+  ]
+  const pace = paceOf({ history, periods: [{ name: 'whole window', start, end, target: 98 }], now: start + 5 * DAY })
+
+  expect(pace!.segments[0]).toEqual([
+    { at: start + 3 * DAY, value: 2 },
+    { at: end, value: 98 },
+  ])
+  expect(pace!.expected).toBe(50)
+})
+
 test('T7c one period is one segment from the start to the target', async () => {
   const windowStart = Date.UTC(2026, 0, 2, 21, 0)
   const periods = [{ name: 'whole window', start: windowStart, end: windowStart + 7 * DAY, target: 98 }]

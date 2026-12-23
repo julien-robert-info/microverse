@@ -9,7 +9,7 @@ const { homedir } = require("node:os");
 const { basename, dirname, join, resolve } = require("node:path");
 // The quota modules never require this file (a cycle would hand them a
 // half-loaded export); it re-exports what they define.
-const { statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning } = require("./quota/readings.js");
+const { statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning } = require("./quota/readings.js");
 const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
 const { projectPriority, priorityLine } = require("./quota/priority.js");
 const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
@@ -1060,7 +1060,7 @@ module.exports = {
   mainRoot, profileTrust, approveProfile, approvalLine, approvalAsk, describeCommands,
   sanitize, validBranch,
   listWorktrees, agentWorktrees,
-  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
+  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, LAUNCH_ROLES, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,

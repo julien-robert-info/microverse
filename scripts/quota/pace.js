@@ -2,7 +2,7 @@
 // orch-lib.js (it re-exports this file).
 "use strict";
 
-const { fmtDate, setOption } = require("./readings.js");
+const { fmtDate, setOption, sinceReset } = require("./readings.js");
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
@@ -106,14 +106,18 @@ function quotaState({ week, f, w, now, target, reserve, reserveDays }) {
 
   // Usage when the period began: the last reading of this window taken before
   // it, else 0 at the window start, else the first reading inside the period.
-  const sameWindow = week.filter((o) => Number.isFinite(o.resetAt) && Math.abs(o.resetAt - w.resetAt) < HOUR);
+  // A counter reset inside the period restarts the line from there.
+  const { observations: sameWindow, reset } = sinceReset(week.filter((o) => Number.isFinite(o.resetAt) && Math.abs(o.resetAt - w.resetAt) < HOUR));
+  const restart = reset && reset.observedAt > period.start ? reset : null;
+  const start = restart ? restart.observedAt : period.start;
   const before = sameWindow.filter((o) => o.observedAt <= period.start).at(-1);
   let startUsed;
-  if (before) startUsed = before.usedFraction * 100;
+  if (restart) startUsed = restart.usedFraction * 100;
+  else if (before) startUsed = before.usedFraction * 100;
   else if (period.start === windowStart) startUsed = 0;
   else startUsed = (sameWindow.find((o) => o.observedAt >= period.start) ?? w).usedFraction * 100;
 
-  const elapsed = Math.min(1, Math.max(0, (now - period.start) / (period.end - period.start)));
+  const elapsed = Math.min(1, Math.max(0, (now - start) / (period.end - start)));
   const expected = startUsed + (period.target - startUsed) * elapsed;
   const delta = used7 - expected;
   const reset5 = f ? ` until the 5h counter resets (${fmtDate(f.resetAt)})` : "";

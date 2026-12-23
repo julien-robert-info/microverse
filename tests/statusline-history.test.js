@@ -345,3 +345,19 @@ test("T11: a source switch skips the plan-change comparison; a stored extension 
   const back = lib.computeCalibration({ files, observations: rows, now, previous: { ...stored, source: "statusline" }, source: "extension" });
   assert.equal(back.change, null);
 });
+
+test("T12: a fall of 10 points in one session's window is written as a reset, and read back", () => {
+  const { historyLines, readHistory } = require("../scripts/statusline.js");
+  const resetsAt = Date.now() + 3 * 24 * 3600e3;
+  const r = (used, at = resetsAt) => ({ v: 1, at: 1000, week: { used, resetsAt: at } });
+  assert.deepEqual(historyLines(r(2), r(93)), [{ v: 1, at: 1000, type: "seven-day", used: 2, resetsAt, reset: true }]);
+  assert.deepEqual(historyLines(r(84), r(93)), []);
+  assert.equal(historyLines(r(2, resetsAt + 7 * 24 * 3600e3), r(93))[0].reset, undefined);
+  const home = newHome();
+  const seconds = Math.round(resetsAt / 1000);
+  render(home, null, [93, seconds]);
+  render(home, null, [2, seconds]);
+  assert.deepEqual(lines(home).map((l) => [l.used, l.reset === true]), [[93, false], [2, true]]);
+  const back = withHome(home, () => readHistory());
+  assert.deepEqual(back.map((o) => o.reset === true).sort(), [false, true]);
+});

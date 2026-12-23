@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quota: a counter reset inside its window is recognised. A fall of 10 points or more seen by one session, or by `orch-reading` against the value held, is written to the history as `reset: true`; the pacing then ignores the earlier readings and its line restarts from the reset. `orch-quota --json` marks the point in `history`.
+
 - Prices of Claude Opus 5.6 and Claude Sonnet 5.6 added: their runs were left out of the quota calibration and shown as `?` by `orch-usage`.
 
 - Quota history (`~/.claude/microverse/statusline-history/`): files are kept 365 days instead of 15. The pacing still reads the last 15 days.

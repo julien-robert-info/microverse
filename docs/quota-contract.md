@@ -106,7 +106,7 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `priority` | `{rank, paused, reserve, ahead}` or `null` (see below) | `null`: no registry, an unreadable one (a warning says so), or the project is not in it | `projectPriority` |
 | `advice` | verdict object (5) | never absent | `paceDecision` |
 | `warnings` | array of strings, possibly empty | never absent | `orch-quota` |
-| `history` | array of `{at, used}` | empty array when no point; never absent | `orch-quota` |
+| `history` | array of `{at, used}`, plus `reset: true` on a counter reset | empty array when no point; never absent | `orch-quota` |
 | `calibration` | calibration object (4) or `null` | absent without `--calibrate`; `null` with it when none could be computed | `orch-quota --calibrate` |
 
 `running.total` is the number of agents active within the last 10 minutes and
@@ -146,7 +146,9 @@ launch; `--running` alone counts each agent at the cost of the launch.
 
 `history` holds the points where the weekly counter rose, in the current weekly
 window only (a reset an hour or more apart is another window), all sources
-merged, oldest first, at most the last 500. `at` is ms epoch, `used` is an
+merged, oldest first, at most the last 500. A point with `reset: true` is lower
+than the one before it: the counter was reset inside its window, and the pace
+line restarts there. `at` is ms epoch, `used` is an
 integer %.
 
 ### 1.2 Off (no quota to pace)
@@ -247,6 +249,10 @@ the reader.
 | `type` | `"five-hour"` or `"seven-day"` | never |
 | `used` | integer, % 0-100 (rounded, clamped) | never |
 | `resetsAt` | number, ms epoch | never |
+| `reset` | `true`: the counter fell by 10 points or more inside its window | no reset seen |
+
+A `reset` line counts only when it is 10 points or more under the highest value
+read since the previous reset; the readings before it are then ignored.
 
 A line is written only when the counter rose: first value of a session for that
 counter, a new window (reset moved by an hour or more), or a strictly higher
@@ -345,6 +351,8 @@ or `orch-reading --none [--source get_usage|user]`.
 - A percentage and its reset go together; at least one window is needed.
 - Writes the reading of session `desktop` (2.1) and its history lines (2.2);
   `--none` writes the marker (2.3) and takes no counter flag.
+- A value 10 points or more under the counter the pacing holds is a counter
+  reset: its history line carries `reset: true` and a second line of output says so.
 - Exit codes: 0 written, 2 invalid input (nothing written), 1 write failed.
 
 ### 3.4 `orch-quota` options
