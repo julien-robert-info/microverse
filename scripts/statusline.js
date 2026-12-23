@@ -41,6 +41,9 @@ const dataDir = () => join(homedir(), ".claude", "microverse");
 const readingsDir = () => join(dataDir(), "statusline");
 // Its own folder: the pruning of readingsDir() must never reach it.
 const historyDir = () => join(dataDir(), "statusline-history");
+// Kept longer than the default read of readHistory: a chart of past windows
+// needs months, the pacing needs two weeks.
+const HISTORY_KEEP_DAYS = 365;
 const HISTORY_FILE = /^(\d{4})-(\d{2})-(\d{2})\.jsonl$/;
 
 const isNum = (n) => typeof n === "number" && Number.isFinite(n);
@@ -210,8 +213,8 @@ function appendHistory(lines) {
 
 // The history as observations, oldest and newest included: the dated files of
 // the last `days` days (by the UTC date in the name). Torn, foreign-version and
-// non-numeric lines are skipped. `prune` deletes the dated files older than
-// that, never today's, and nothing else.
+// non-numeric lines are skipped. `prune` deletes the dated files older
+// than HISTORY_KEEP_DAYS, whatever `days` is, and nothing else.
 function readHistory({ now = Date.now(), days = 15, prune = false } = {}) {
   let names;
   try {
@@ -227,14 +230,13 @@ function readHistory({ now = Date.now(), days = 15, prune = false } = {}) {
     const dayNo = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY);
     if (!Number.isFinite(dayNo)) continue;
     const file = join(historyDir(), name);
-    if (today - dayNo > days) {
-      if (prune && dayNo < today) {
-        try {
-          unlinkSync(file);
-        } catch {}
-      }
+    if (prune && today - dayNo > HISTORY_KEEP_DAYS) {
+      try {
+        unlinkSync(file);
+      } catch {}
       continue;
     }
+    if (today - dayNo > days) continue;
     let text;
     try {
       text = readFileSync(file, "utf8");

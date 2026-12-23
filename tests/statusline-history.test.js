@@ -158,11 +158,11 @@ test("T5: readHistory skips torn, v:2 and non-numeric lines, and ignores other f
   assert.deepEqual(obs, [{ periodType: "five-hour", usedFraction: 0.4, resetAt: now + HOUR, observedAt: now - HOUR, source: "statusline" }]);
 });
 
-test("T6: readHistory prune deletes the dated files older than 15 days and nothing else", () => {
+test("T6: readHistory reads 15 days by default, prune deletes the dated files older than 365 days and nothing else", () => {
   const home = newHome();
   const now = Date.now();
   const entry = (days) => ({ at: now - days * DAY, type: "seven-day", used: 10, resetsAt: now + DAY });
-  writeHistory(home, [entry(40), entry(16), entry(15), entry(1), entry(0)]);
+  writeHistory(home, [entry(366), entry(365), entry(16), entry(15), entry(1), entry(0)]);
   writeFileSync(join(histDir(home), "keep.txt"), "x");
   writeFileSync(join(histDir(home), "2020-01-01.jsonl.old"), "x");
   mkdirSync(sessionDir(home), { recursive: true });
@@ -171,21 +171,23 @@ test("T6: readHistory prune deletes the dated files older than 15 days and nothi
 
   const before = withHome(home, () => statusline.readHistory({ now }));
   assert.equal(before.length, 3, "files older than 15 days are not read");
-  assert.equal(readdirSync(histDir(home)).length, 7, "reading alone deletes nothing");
+  assert.equal(readdirSync(histDir(home)).length, 8, "reading alone deletes nothing");
 
   withHome(home, () => statusline.readHistory({ now, prune: true }));
   const left = readdirSync(histDir(home)).sort();
   assert.deepEqual(left, [
     "2020-01-01.jsonl.old",
+    `${utcDay(now - 365 * DAY)}.jsonl`,
+    `${utcDay(now - 16 * DAY)}.jsonl`,
     `${utcDay(now - 15 * DAY)}.jsonl`,
     `${utcDay(now - DAY)}.jsonl`,
     `${utcDay(now)}.jsonl`,
     "keep.txt",
   ].sort());
   assert.deepEqual(readdirSync(sessionDir(home)).sort(), ["2020-01-01.jsonl", "old.json"]);
-  // Today's file survives even a nonsensical window.
+  // The read window does not change what is deleted.
   withHome(home, () => statusline.readHistory({ now, days: -1, prune: true }));
-  assert.ok(existsSync(join(histDir(home), `${utcDay(now)}.jsonl`)));
+  assert.deepEqual(readdirSync(histDir(home)).sort(), left);
 });
 
 test("T7: risingOnly drops equal and stale lower values, and a new window restarts the running max", () => {

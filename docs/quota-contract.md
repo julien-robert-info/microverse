@@ -232,7 +232,7 @@ the reader.
   The file name is the UTC day of `at`.
 - Readers: `orch-quota`, `quota-guard`, `orch-doctor` (`readHistory`, 15 days by
   default, any age for the mode check). Only `orch-quota` deletes files older
-  than 15 days (today's never).
+  than 365 days, whatever the days read.
 - Version: `v: 1`. One JSON object per line; torn, foreign-version and
   non-numeric lines are skipped.
 
