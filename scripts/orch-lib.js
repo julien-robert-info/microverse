@@ -262,7 +262,9 @@ const DAY = 24 * HOUR;
 
 // $/MTok: input, 5m cache write, 1h cache write, cache read, output.
 const PRICES = {
+  "claude-opus-5-6": [4, 5, 8, 0.2, 20],
   "claude-opus-5-5": [4, 5, 8, 0.2, 20],
+  "claude-sonnet-5-6": [2, 2.5, 4, 0.1, 10],
   "claude-sonnet-5-5": [2, 2.5, 4, 0.1, 10],
   "claude-sonnet-5": [2, 2.5, 4, 0.2, 10],
 };
