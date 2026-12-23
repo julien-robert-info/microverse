@@ -6,7 +6,8 @@
 //
 // --json prints one JSON object on one line instead of the table, with the same
 // figures: dates in milliseconds, tokens as counts, costs in dollars rounded
-// as in the text (null for a model without a price). A failure is
+// as in the text (null for a model without a price; `pricedAs` names the older
+// version whose price a newer model takes). A failure is
 // { "v": 1, "error" } with the same exit code. `project` is the repository root.
 //
 // --agents lists each agent run (type, description, model) with its cost, to
@@ -18,7 +19,7 @@
 
 const { existsSync, readdirSync, readFileSync, statSync } = require("node:fs");
 const { join } = require("node:path");
-const { sanitize, fail, failAsJson, parseArgs, lastContext, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, agentFinished, lastActivity, mainRoot, projectSlug, projectsRoot } = require("../scripts/orch-lib.js");
+const { sanitize, fail, failAsJson, parseArgs, lastContext, readRequests, executorCost, advisorSteps, priceOf, priceModel, requestCost, agentInfo, agentFinished, lastActivity, mainRoot, projectSlug, projectsRoot } = require("../scripts/orch-lib.js");
 
 // Same parsing as scripts/context-guard.js.
 const windowOption = process.env.CLAUDE_PLUGIN_OPTION_COMPACT_WINDOW;
@@ -74,6 +75,16 @@ for (const s of sessions) {
   for (const n of readdirSync(sub).filter((x) => x.endsWith(".jsonl"))) readRequests(join(sub, n), "agent", since, requests, agentInfo(join(sub, n)));
 }
 
+// The model whose price stands in for `model`, null when its own is known.
+const pricedAs = (model) => {
+  const p = priceModel(model.replace(/ \(advisor\)$/, ""));
+  return p?.estimated ? p.id : null;
+};
+const printEstimated = (models) => {
+  const names = new Set(models.map((m) => m.replace(/ \(advisor\)$/, "")).filter(pricedAs));
+  for (const m of [...names].sort()) console.log(`${sanitize(m)}: no known price, estimated at the one of ${pricedAs(m)}`);
+};
+
 if (opts.agents) {
   const runs = new Map();
   for (const r of requests.values()) {
@@ -120,6 +131,7 @@ if (opts.agents) {
         requests: r.n,
         tokens: tokensOf(r.v),
         cost: dollars(r.cost, r.priced),
+        ...(pricedAs(r.model) && { pricedAs: pricedAs(r.model) }),
         advisor,
         finished,
       };
@@ -131,6 +143,7 @@ if (opts.agents) {
   console.log("started	type	model	requests	$	description");
   for (const r of sorted)
     console.log(`${r.ts.slice(0, 16)}	${r.agent.type}	${r.model}	${r.n}	${r.priced ? r.cost.toFixed(2) : "?"}	${sanitize(r.agent.description).replace(/\n/g, " ")}`);
+  printEstimated(sorted.map((r) => r.model));
   return;
 }
 
@@ -152,7 +165,7 @@ function add(key, v, c) {
 if (opts.json) {
   const list = [...rows].sort().map(([key, row]) => {
     const [type, model] = key.split("\t");
-    return { type, model: sanitize(model), requests: row.n, tokens: tokensOf(row.v), cost: dollars(row.cost.reduce((s, x) => s + x, 0), row.priced) };
+    return { type, model: sanitize(model), requests: row.n, tokens: tokensOf(row.v), cost: dollars(row.cost.reduce((s, x) => s + x, 0), row.priced), ...(pricedAs(model) && { pricedAs: pricedAs(model) }) };
   });
   emit({ project: project(), since: since.getTime(), rows: list });
   return;
@@ -169,3 +182,4 @@ for (const [key, row] of [...rows].sort()) {
   console.log(`${key}\t${row.n}\t${row.v.map(M).join("\t")}\t${row.priced ? $(cost) : "?"}`);
 }
 console.log(`total\t\t\t\t\t\t\t\t${$(total)}${[...rows.values()].some((r) => !r.priced) ? " (excluding models without a price)" : ""}`);
+printEstimated([...rows.keys()].map((k) => k.split("\t")[1]));

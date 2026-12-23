@@ -157,3 +157,26 @@ test("T12 quotaPeriods does not depend on now", () => {
     Date.now = realNow;
   }
 });
+
+test("T13 a counter reset drops the earlier readings and restarts the pace line", () => {
+  const resetAt = at("2026-01-09T16:00:00Z");
+  const now = resetAt - 2 * DAY;
+  const o = (daysBefore, used, reset) => ({ periodType: "seven-day", observedAt: resetAt - daysBefore * DAY, usedFraction: used / 100, resetAt, source: "statusline", ...(reset && { reset: true }) });
+  const current = (obs) => lib.currentReading(obs, now);
+  const pct = (obs) => Math.round(current(obs).usedFraction * 100);
+  assert.equal(pct([o(4, 93), o(3, 2, true), o(2.5, 5)]), 5);
+  // Without the mark, a lower value is a stale one.
+  assert.equal(pct([o(4, 93), o(3, 2)]), 93);
+  // A session that sees the same fall later does not make a second reset.
+  const late = [o(4, 93), o(3, 2, true), o(2.5, 15), o(2.2, 12, true)];
+  assert.equal(pct(late), 15);
+  assert.deepEqual(lib.risingOnly(late).map((x) => [Math.round(x.usedFraction * 100), x.reset === true]), [[93, false], [2, true], [15, false]]);
+  // Exactly 10 points is a reset; 9 is not.
+  assert.equal(pct([o(4, 93), o(3, 83, true)]), 83);
+  assert.equal(pct([o(4, 93), o(3, 84, true)]), 93);
+  const week = [o(4, 93), o(3, 2, true)];
+  const s = lib.quotaState({ week, f: null, w: current(week), now, target: 98, reserve: 30, reserveDays: 5 });
+  assert.equal(s.used7, 2);
+  const line = 2 + (98 - 2) * (DAY / (s.period.end - (resetAt - 3 * DAY)));
+  assert.ok(Math.abs(s.expected - line) < 1e-6, `${s.expected} ${line}`);
+});

@@ -197,7 +197,8 @@ export const productivityOf = (
   }
 }
 
-type Reading = { at: number; used: number }
+// `reset`: the counter was reset inside its window, and starts again from there.
+type Reading = { at: number; used: number; reset?: boolean }
 type Point = { at: number; value: number }
 
 export type Pace = {
@@ -259,13 +260,20 @@ export const paceOf = (input: {
     return from.value + (to.value - from.value) * elapsed
   }
 
-  const segments = periods.map((period, index): Point[] => [
-    {
-      at: period.start,
-      value: index > 0 && now < period.start ? periods[index - 1].target : startOf(period.start),
-    },
-    { at: period.end, value: period.target },
-  ])
+  // A counter reset inside a period restarts its line from there.
+  const segments = periods.map((period, index): Point[] => {
+    const reset = history.filter(one => one.reset === true && one.at > period.start && one.at < period.end).at(-1)
+
+    return [
+      reset !== undefined
+        ? { at: reset.at, value: reset.used }
+        : {
+            at: period.start,
+            value: index > 0 && now < period.start ? periods[index - 1].target : startOf(period.start),
+          },
+      { at: period.end, value: period.target },
+    ]
+  })
   // The period that holds `now`: the first that has not ended, else the last.
   const found = periods.findIndex(period => period.end > now)
   const [from, to] = segments[found === -1 ? segments.length - 1 : found]

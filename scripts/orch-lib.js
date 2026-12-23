@@ -9,7 +9,7 @@ const { homedir } = require("node:os");
 const { basename, dirname, join, resolve } = require("node:path");
 // The quota modules never require this file (a cycle would hand them a
 // half-loaded export); it re-exports what they define.
-const { statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning } = require("./quota/readings.js");
+const { statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning } = require("./quota/readings.js");
 const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
 const { projectPriority, priorityLine } = require("./quota/priority.js");
 const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
@@ -318,16 +318,38 @@ function counters(u) {
 // Haiku tier depends on each call's size, so its steps are priced one by one.
 function executorCost(r) {
   const steps = r.iters.filter((it) => !it.advisor);
-  if (!r.model.startsWith("claude-haiku-5-5") || !steps.length) return priceOf(r.model, r.v);
+  if (priceModel(r.model)?.id !== "claude-haiku-5-5" || !steps.length) return priceOf(r.model, r.v);
   const parts = steps.map((it) => priceOf(r.model, it.v));
   return parts.reduce((a, c) => a.map((x, i) => x + c[i]), [0, 0, 0, 0, 0]);
 }
 
 const advisorSteps = (r) => r.iters.filter((it) => it.advisor && it.model);
 
+// { family, version } of a model id, date and context suffixes ignored; null for
+// another shape.
+function modelVersion(model) {
+  const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$/.exec(model);
+  return m && { family: m[1], version: +m[2] * 100 + +(m[3] ?? 0) };
+}
+
+const PRICED = [...Object.keys(PRICES), "claude-haiku-5-5"].map((id) => ({ id, ...modelVersion(id) }));
+
+// The known model whose price applies: itself, or for a version newer than
+// every known one of its family, the newest known (`estimated`). An older or
+// unknown model gives null: past versions had other prices.
+function priceModel(model) {
+  const v = modelVersion(model);
+  if (!v) return null;
+  const known = PRICED.filter((k) => k.family === v.family).sort((a, b) => b.version - a.version);
+  const exact = known.find((k) => k.version === v.version);
+  if (exact) return { id: exact.id, estimated: false };
+  return known.length && v.version > known[0].version ? { id: known[0].id, estimated: true } : null;
+}
+
 function priceOf(model, v) {
-  let p = PRICES[model];
-  if (!p && model.startsWith("claude-haiku-5-5")) p = v[0] + v[1] + v[2] + v[3] > HAIKU.limit ? HAIKU.large : HAIKU.small;
+  const id = priceModel(model)?.id;
+  let p = PRICES[id];
+  if (id === "claude-haiku-5-5") p = v[0] + v[1] + v[2] + v[3] > HAIKU.limit ? HAIKU.large : HAIKU.small;
   return p ? v.map((x, i) => (x / 1e6) * p[i]) : null;
 }
 
@@ -1060,8 +1082,8 @@ module.exports = {
   mainRoot, profileTrust, approveProfile, approvalLine, approvalAsk, describeCommands,
   sanitize, validBranch,
   listWorktrees, agentWorktrees,
-  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
+  quotaMode, quotaModeFile, readQuotaMarker, statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState, STALE_FIVE_HOUR, staleFiveHourWarning, paceDecision, projectPriority, priorityLine,
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
-  AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
+  AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, priceModel, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, LAUNCH_ROLES, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
 };

@@ -20,8 +20,31 @@ function statuslineObservations(readings) {
   return out;
 }
 
+// Points a counter must lose inside its window to count as a reset (also in
+// statusline.js, which is installed alone).
+const RESET_DROP = 10;
+const isReset = (o, max) => o.reset === true && Math.round((max - o.usedFraction) * 100) >= RESET_DROP;
+
+// The observations of one window by time, from its last counter reset on, and
+// that reset (null without one). A flagged reading counts only when it is
+// clearly under the highest value since the previous reset: a session that wakes
+// up long after the reset sees the same fall again.
+function sinceReset(observations) {
+  const obs = [...observations].sort((a, b) => a.observedAt - b.observedAt);
+  let reset = null;
+  let max = -Infinity;
+  for (const o of obs) {
+    if (isReset(o, max)) {
+      reset = o;
+      max = o.usedFraction;
+    } else max = Math.max(max, o.usedFraction);
+  }
+  return { observations: reset ? obs.filter((o) => o.observedAt >= reset.observedAt) : obs, reset };
+}
+
 // The observations that raise a counter: per counter, the first reading of
-// each window and every reading strictly above the highest value seen in it.
+// each window, every reading strictly above the highest value seen in it, and
+// the counter resets, which restart that highest value.
 // A window is a run of readings (by time) whose reset stays within an hour of
 // the run's first one. Sessions append to the history independently, so it
 // holds duplicates and stale lower values that would fake intervals.
@@ -34,14 +57,14 @@ function risingOnly(observations) {
     let first = null;
     let max = -Infinity;
     for (const o of obs) {
-      if (!first || !(Math.abs(o.resetAt - first.resetAt) < HOUR)) {
-        first = o;
-        max = o.usedFraction;
-        out.push(o);
-      } else if (o.usedFraction > max) {
-        max = o.usedFraction;
-        out.push(o);
-      }
+      const same = first && Math.abs(o.resetAt - first.resetAt) < HOUR;
+      const reset = same && isReset(o, max);
+      if (same && !reset && o.usedFraction <= max) continue;
+      if (!same) first = o;
+      max = o.usedFraction;
+      // The mark stays only on a reset that counts.
+      const { reset: _, ...rest } = o;
+      out.push(reset ? o : rest);
     }
   }
   return out;
@@ -50,16 +73,16 @@ function risingOnly(observations) {
 // The current reading of one counter among observations of any source: group
 // them by window (two resets less than an hour apart are one window, the
 // extension's jitter), keep the latest window whose reset is still ahead, and
-// return its highest value (a counter does not fall inside a window, and an
-// idle session may rewrite an old value after a fresher one) with the resetAt,
-// time and source of its newest reading. Readings without a reset belong to no
+// return its highest value since the last counter reset (an idle session may
+// rewrite an old value after a fresher one) with the resetAt, time and source of
+// its newest reading. Readings without a reset belong to no
 // window. Null when no window is current.
 function currentReading(observations, now) {
   const live = observations.filter((o) => Number.isFinite(o.resetAt) && o.resetAt > now).sort((a, b) => a.resetAt - b.resetAt);
   if (!live.length) return null;
   let start = live.length - 1;
   while (start > 0 && live[start].resetAt - live[start - 1].resetAt < HOUR) start--;
-  const group = live.slice(start);
+  const group = sinceReset(live.slice(start)).observations;
   const newest = group.reduce((a, b) => (b.observedAt >= a.observedAt ? b : a));
   return {
     usedFraction: group.reduce((m, o) => Math.max(m, o.usedFraction), -Infinity),
@@ -87,13 +110,27 @@ function defaultQuotaFile() {
 // `${user_config.KEY}`: neither is a value.
 const setOption = (v) => typeof v === "string" && v.trim() !== "" && !v.includes("${");
 
+// Drops the status line readings an idle session rewrote after a counter reset
+// with its old value. Every rise a session sees also appends a history line, so
+// after a reset a reading clearly above the history of its time is stale.
+function withoutStale(statuslineObs, historyObs) {
+  const near = (a, b) => a.periodType === b.periodType && Math.abs(a.resetAt - b.resetAt) < HOUR;
+  return statuslineObs.filter((o) => {
+    const known = historyObs.filter((h) => near(h, o) && h.observedAt <= o.observedAt);
+    const { observations, reset } = sinceReset(known);
+    if (!reset) return true;
+    const max = observations.reduce((m, h) => Math.max(m, h.usedFraction), 0);
+    return Math.round((o.usedFraction - max) * 100) < RESET_DROP;
+  });
+}
+
 // The three sources as one list; per counter, the current reading of each.
 // Callers read the files (this module cannot require statusline.js) and pass
 // `extensionObs` (the extension's observations), `statuslineObs` and
 // `historyObs`. `week` and `five` are the merged observations by time.
 function mergeReadings({ extensionObs, statuslineObs, historyObs, now }) {
   const ext = extensionObs.filter((o) => (o.provider ?? "claude") === "claude");
-  const merged = [...ext.map((o) => ({ ...o, source: "extension" })), ...statuslineObs, ...historyObs];
+  const merged = [...ext.map((o) => ({ ...o, source: "extension" })), ...withoutStale(statuslineObs, historyObs), ...historyObs];
   const byType = (type) => merged.filter((o) => o.periodType === type).sort((a, b) => a.observedAt - b.observedAt);
   const five = byType("five-hour");
   const week = byType("seven-day");
@@ -111,4 +148,4 @@ function staleFiveHourWarning(f, now) {
   return `Warning: 5h reading ${Math.round((now - f.observedAt) / 60e3)} min old; the 5h counter can rise quickly: ask the user for it before launching more than one agent.`;
 }
 
-module.exports = { statuslineObservations, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning };
+module.exports = { statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, defaultQuotaFile, setOption, mergeReadings, fmtDate, STALE_FIVE_HOUR, staleFiveHourWarning };

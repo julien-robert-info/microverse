@@ -365,7 +365,7 @@ if (json) {
     .risingOnly(week.filter((o) => Number.isFinite(o.resetAt) && Math.abs(o.resetAt - w.resetAt) < HOUR))
     .sort((a, b) => a.observedAt - b.observedAt)
     .slice(-500)
-    .map((o) => ({ at: o.observedAt, used: Math.round(o.usedFraction * 100) }));
+    .map((o) => ({ at: o.observedAt, used: Math.round(o.usedFraction * 100), ...(o.reset && { reset: true }) }));
   const out = {
     mode: "metered",
     project: lib.mainRoot(process.cwd()) ?? process.cwd(),

@@ -176,11 +176,22 @@ function readReadings({ now = Date.now(), prune = false } = {}) {
   return out;
 }
 
+// Points a counter must lose inside its window to count as a reset. Kept equal
+// to the one of quota/readings.js: this file is installed alone.
+const RESET_DROP = 10;
+
 // The counters of `reading` worth a history line given the session's previous
 // reading (null when it had none): a counter the previous one lacked, a new
-// window (reset moved by an hour or more), or a higher value. Values are
-// compared as the integers stored, so a repeat of 64.6 appends nothing.
-function historyLines(reading, previous) {
+// window (reset moved by an hour or more), a higher value, or a counter reset
+// inside the window. Values are compared as the integers stored, so a repeat of
+// 64.6 appends nothing.
+//
+// The values one session receives only move forward in time, so a clear fall
+// from its own previous reading is a reset, not a stale value; its line carries
+// `reset: true`. `counted` (same shape as a reading) is the value the pacing
+// holds: only a caller whose reading is known to be live may pass it. A value
+// above it is written too, even when the session's own previous one was higher.
+function historyLines(reading, previous, counted = null) {
   const out = [];
   for (const [type, key] of [["five-hour", "five"], ["seven-day", "week"]]) {
     const cur = reading[key];
@@ -188,8 +199,13 @@ function historyLines(reading, previous) {
     const used = Math.min(100, Math.max(0, Math.round(cur.used)));
     const prev = previous && previous.v === 1 ? previous[key] : null;
     const known = prev && isNum(prev.used) && isNum(prev.resetsAt);
-    if (known && Math.abs(cur.resetsAt - prev.resetsAt) < HOUR && used <= Math.round(prev.used)) continue;
-    out.push({ v: 1, at: reading.at, type, used, resetsAt: cur.resetsAt });
+    const fell = [known ? prev : null, counted && counted[key]].some(
+      (w) => w && Math.abs(cur.resetsAt - w.resetsAt) < HOUR && Math.round(w.used) - used >= RESET_DROP,
+    );
+    const live = counted && counted[key];
+    const rose = live && Math.abs(cur.resetsAt - live.resetsAt) < HOUR && used > Math.round(live.used);
+    if (!fell && !rose && known && Math.abs(cur.resetsAt - prev.resetsAt) < HOUR && used <= Math.round(prev.used)) continue;
+    out.push({ v: 1, at: reading.at, type, used, resetsAt: cur.resetsAt, ...(fell && { reset: true }) });
   }
   return out;
 }
@@ -252,7 +268,7 @@ function readHistory({ now = Date.now(), days = 15, prune = false } = {}) {
       }
       if (!d || d.v !== 1 || !isNum(d.at) || !isNum(d.used) || !isNum(d.resetsAt)) continue;
       if (d.type !== "five-hour" && d.type !== "seven-day") continue;
-      out.push({ periodType: d.type, usedFraction: d.used / 100, resetAt: d.resetsAt, observedAt: d.at, source: "statusline" });
+      out.push({ periodType: d.type, usedFraction: d.used / 100, resetAt: d.resetsAt, observedAt: d.at, source: "statusline", ...(d.reset === true && { reset: true }) });
     }
   }
   return out;
