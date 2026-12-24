@@ -7,7 +7,7 @@ import type {
   QuotaMetered,
   TokenCounts,
 } from '../../types/board'
-import { FAMILY_HUE, family } from './cockpit'
+import { FAMILY_HUE, family, promoDate, promoFactor, promoOf } from './cockpit'
 import {
   Action,
   Bar,
@@ -295,14 +295,16 @@ const WIDTH = 600
 const HEIGHT = 170
 const PAD = { left: 34, right: 10, top: 8, bottom: 22 }
 
-// The week curve as an SVG document: used, expected pace, dotted target, now.
+// The week curve as an SVG document: used, expected pace, dotted target, now,
+// and the zone of a quota promotion behind them.
 export const curveSvg = (input: {
   history: Reading[]
   pace: Pace
   target: number
   now: number
+  event?: { start: number; end: number }
 }) => {
-  const { pace, target, now } = input
+  const { pace, target, now, event } = input
   const length = pace.resetsAt - pace.windowStart
   const x = (at: number) =>
     (PAD.left + (Math.min(pace.resetsAt, Math.max(pace.windowStart, at)) - pace.windowStart) / length * (WIDTH - PAD.left - PAD.right)).toFixed(1)
@@ -341,9 +343,18 @@ export const curveSvg = (input: {
       `<line x1="${x(at)}" x2="${x(at)}" y1="${PAD.top}" y2="${HEIGHT - PAD.bottom}" stroke="${PALETTE.text3}" stroke-opacity="0.15"/>`,
   )
   const nowAt = x(now)
+  // `x` clamps to the window, so a promotion outside it has no width left.
+  const zoneWidth = event === undefined ? 0 : Number(x(event.end)) - Number(x(event.start))
+  const zone =
+    event !== undefined && zoneWidth > 0
+      ? [
+          `<rect x="${x(event.start)}" y="${PAD.top}" width="${zoneWidth.toFixed(1)}" height="${HEIGHT - PAD.top - PAD.bottom}" fill="${PALETTE.blue}" fill-opacity="0.12"/>`,
+        ]
+      : []
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}">`,
+    ...zone,
     ...grid,
     ...marks,
     ...labels,
@@ -468,18 +479,26 @@ export const renderUsage = (context: BoardContext) => {
     const usedNow = weekReading?.percent ?? history.at(-1)?.used ?? 0
     const expected = Math.round(quota.pace?.expected ?? pace.expected)
     const target = quota.limits.target
-    const sentence = `${Math.round(usedNow)} % used, expected ${expected} %, target ${target} % at reset`
+    const inForce = promoOf(quota, now)
+    const promo = inForce?.counters.includes('seven-day') ? inForce : undefined
+    const promoNote =
+      promo === undefined ? '' : `, quota ${promoFactor(promo.factor)} until ${promoDate(promo.end)}`
+    const sentence = `${Math.round(usedNow)} % used, expected ${expected} %, target ${target} % at reset${promoNote}`
     const parts: Part[] = [
       { label: 'Used', value: 1, hue: PALETTE.accent },
       { label: 'Expected pace', value: 1, hue: PALETTE.text2 },
       { label: 'Target', value: 1, hue: PALETTE.yellow },
     ]
+    // A stale window can lie wholly outside the promotion: no zone to name.
+    if (promo !== undefined && promo.start < pace.resetsAt && promo.end > pace.windowStart) {
+      parts.push({ label: `Quota ${promoFactor(promo.factor)}`, value: 1, hue: PALETTE.blue })
+    }
 
     return hasSvg(ui) ? (
       <Box flexDirection="column" gap={1} minWidth={0}>
         <Svg
           key="curve"
-          source={curveSvg({ history, pace, target, now })}
+          source={curveSvg({ history, pace, target, now, event: promo })}
           alt={`Week usage: ${sentence}`}
         />
         {Legend(ui, { parts })}

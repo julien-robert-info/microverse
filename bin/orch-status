@@ -37,7 +37,7 @@
 
 const { existsSync, readFileSync } = require("node:fs");
 const { basename, join } = require("node:path");
-const { agentWorktrees, failAsJson, fail, fmtAge, fmtDate, git, listWorktrees, loadOrganisation, organisationLine, parseArgs, priorityLine, run, sanitize, validBranch } = require("../scripts/orch-lib.js");
+const { agentWorktrees, failAsJson, fail, fmtAge, fmtDate, fmtRatio, git, listWorktrees, loadOrganisation, organisationLine, parseArgs, priorityLine, run, sanitize, validBranch } = require("../scripts/orch-lib.js");
 const { siblingJson } = require("../scripts/sibling-json.js");
 
 // git status in the agents' worktrees would refresh and rewrite their index,
@@ -149,6 +149,7 @@ function quotaLines(q, dir) {
   const res = [
     ...q.warnings.filter((w) => !w.startsWith("Warning:")),
     `Counters: 5h ${five?.used ?? 0} %${five ? ` (resets ${fmtDate(five.resetsAt)}; ${src(five)})` : ""}, week ${week.used} % (resets ${fmtDate(week.resetsAt)}; ${src(week)})`,
+    q.event ? `Event: ${q.event.id}, usage counts 1/${fmtRatio(q.event.factor)} until ${fmtDate(q.event.end)}` : null,
     ...late,
     `Period: ${period.name} until ${fmtDate(period.end)}, ${hours(period.end - now)} left, target ${period.target} %`,
     `Pace: expected ${pace.expected} % by now, actual ${pace.actual} % (${pace.delta >= 0 ? "+" : ""}${pace.delta} points); ${pace.left} points left for the period`,

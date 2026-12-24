@@ -34,6 +34,10 @@ const GAP_COLUMNS = 2
 // A vitals card is at least this wide (borders and padding included).
 const CARD_MIN = 28
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MINUTE = 60_000
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
 
 // The look is computed by the caller from `e.surface` and the theme setting.
 export type CockpitContext = BoardContext & { look?: Look }
@@ -50,6 +54,36 @@ const dayOf = (ms: number) =>
 
 const resetOf = (kind: 'five' | 'week', ms: number | undefined) =>
   ms === undefined ? '' : kind === 'five' ? clock(ms) : `${DAYS[new Date(ms).getDay()]} ${clock(ms)}`
+
+type Promo = NonNullable<QuotaMetered['event']>
+
+// The quota promotion in force at `now`, its end excluded. A status can be
+// older than the promotion it carries: the event alone proves nothing.
+export const promoOf = (quota: QuotaMetered | undefined, now: number): Promo | undefined => {
+  const event = quota?.event
+
+  return event != null && event.factor > 1 && event.start <= now && now < event.end ? event : undefined
+}
+
+export const promoFactor = (factor: number) => `x${Number(factor.toPrecision(3))}`
+
+// With the day of the month: the end may lie more than a week ahead.
+export const promoDate = (ms: number) =>
+  `${DAYS[new Date(ms).getDay()]} ${new Date(ms).getDate()} ${MONTHS[new Date(ms).getMonth()]} ${clock(ms)}`
+
+const promoPill = (event: Promo, now: number) => {
+  const only = event.counters.length === 1 ? event.counters[0] : undefined
+  const what = only === 'seven-day' ? 'Week quota' : only === 'five-hour' ? '5 h quota' : 'Quota'
+  const name = `${what} ${promoFactor(event.factor)}`
+  const left = event.end - now
+  if (left > DAY) {
+    return { label: `${name} until ${promoDate(event.end)}`, hue: PALETTE.blue }
+  }
+  const time =
+    left >= HOUR ? `${Math.floor(left / HOUR)} h` : `${Math.max(1, Math.floor(left / MINUTE))} min`
+
+  return { label: `${name} · ${time} left`, hue: TONE.warning }
+}
 
 const thousands = (tokens: number) =>
   tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens)
@@ -151,6 +185,11 @@ export const renderCockpit = (context: CockpitContext) => {
         ? `${status.base.name} · report ${dayOf(reportAt)} ${clock(reportAt)} · ${sha}`
         : status.base.name
 
+  const isOff = quota !== undefined && !isFailed(quota) && quota.mode === 'off'
+  const hasQuota = quota !== undefined && !isFailed(quota) && quota.mode !== 'off'
+  const readAt = light?.at ?? Date.now()
+  const promo = hasQuota ? promoOf(quota, readAt) : undefined
+
   const header = (
     <Box flexDirection="column">
       <Text {...roleProps(ui, 'title')}>{project === undefined || project === '' ? 'Board' : project}</Text>
@@ -165,6 +204,7 @@ export const renderCockpit = (context: CockpitContext) => {
             label: `Series running · ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`,
             hue: TONE.warning,
           })}
+        {promo !== undefined && Pill(ui, promoPill(promo, readAt))}
         {pending.length > 0 &&
           Pill(ui, {
             label: `${pending.length} ${pending.length === 1 ? 'question needs' : 'questions need'} you`,
@@ -207,9 +247,6 @@ export const renderCockpit = (context: CockpitContext) => {
     </Box>
   )
 
-  const isOff = quota !== undefined && !isFailed(quota) && quota.mode === 'off'
-  const hasQuota = quota !== undefined && !isFailed(quota) && quota.mode !== 'off'
-  const readAt = light?.at ?? Date.now()
   const five = readingOf(live, 'five', hasQuota ? quota.counters.five : undefined, readAt)
   const week = readingOf(live, 'week', hasQuota ? quota.counters.week : undefined, readAt)
   const running = runningOf(board)
