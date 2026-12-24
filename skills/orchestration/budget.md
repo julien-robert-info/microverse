@@ -123,6 +123,12 @@ zones, never two on the same `shared` resource; a `rick` touches no code and
 runs beside them. A `council` review takes the slot of the agent whose branch
 it reviews; `meeseeks` agents do not count.
 
+While `orch-quota` or `orch-status` shows an `Event:` line (a quota promotion
+is running), launch up to the number of agents the advice allows. Keep the
+order of the user and of the hub; only between missions of equal rank, already
+validated, start with the most expensive one. Tell the user when nothing more
+is ready. The advice, the ceiling and the reserve still apply.
+
 ## Cost, to decide
 
 - Most of the cost is the main conversation's context, re-read at every
