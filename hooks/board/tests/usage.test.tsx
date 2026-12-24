@@ -4,7 +4,8 @@ import type { BoardData } from '../../../types/board'
 import { renderCockpit } from '../cockpit'
 import { STALE_READING_MS, ageNote, readingOf } from '../quota'
 import { lookFor, withLook } from '../kit'
-import { CURVE_POINTS, decimate, laneOf, paceOf, productivityOf, renderUsage, spendRows } from '../usage'
+import { PALETTE, TONE, textColor } from '../tokens'
+import { CURVE_POINTS, curveSvg, decimate, laneOf, paceOf, productivityOf, renderUsage, spendRows } from '../usage'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const ROOT = '/work/demo'
@@ -105,6 +106,15 @@ type Scene = {
   running?: number
   // The last heavy read failed and kept this one.
   isStale?: boolean
+  // The instant of the light read.
+  at?: number
+  // The quota promotion `orch-status` carries.
+  event?: {
+    factor: number
+    start: number
+    end: number
+    counters: ('five-hour' | 'seven-day')[]
+  } | null
 }
 
 const quotaOf = (scene: Scene) => ({
@@ -136,6 +146,9 @@ const quotaOf = (scene: Scene) => ({
   agentCost: { points: 2, runs: null },
   advice: { level: 'launch', text: 'Launch', more: 2 },
   warnings: [],
+  ...(scene.event === undefined
+    ? {}
+    : { event: scene.event === null ? null : { id: 'demo-promo', source: 'demo', ...scene.event } }),
   history: scene.history ?? [
     { at: NOW - 2 * DAY, used: 5 },
     { at: NOW - DAY, used: 11 },
@@ -143,7 +156,7 @@ const quotaOf = (scene: Scene) => ({
   ],
 })
 
-const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' = 'usage'): BoardData => {
+const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' | 'settings' = 'usage'): BoardData => {
   const runs = (scene.runs ?? RUNS).map(runOf)
   const total = runs.reduce((sum, one) => sum + one.cost, 0)
   const isFinishing = scene.isFinishing !== false
@@ -181,7 +194,7 @@ const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' = 'usage'): BoardDa
     light: {
       project: ROOT,
       root: ROOT,
-      at: NOW,
+      at: scene.at ?? NOW,
       worktrees: null,
       agents: sensed((scene.roster ?? []).map(id => ({ id, type: 'demo:morty', description: 'E2 task', status: 'running', firstSeenAt: NOW }))),
       usage: scene.live === undefined ? null : sensed({ rateLimits: scene.live }),
@@ -596,4 +609,175 @@ test('E33l-B-R2 the age note needs a counter older than 15 min and counts hours 
   expect(of(STALE_READING_MS + 1)).toBe('reading 15 min old')
   expect(of(2 * HOUR + 5 * MINUTE)).toBe('reading 2 h old')
   expect(of(3 * HOUR, 'live')).toBeNull()
+})
+
+// E49d2: the running quota promotion, as a header badge and a zone on the curve.
+// Local dates, so that no expected text depends on the timezone.
+const PROMO_START = new Date(2026, 11, 21, 20, 0).getTime()
+const PROMO_END = new Date(2027, 0, 4, 1, 0).getTime()
+const DATE = 'Mon 4 Jan 01:00'
+const BOTH = ['five-hour', 'seven-day'] as ('five-hour' | 'seven-day')[]
+const PROMO = { factor: 2, start: PROMO_START, end: PROMO_END, counters: BOTH }
+const DURING = PROMO_END - 10 * DAY
+const WINDOW = 7 * DAY
+
+// A scene read at `at`, whose week window ends at `resetsAt`.
+const promoScene = (over: Scene = {}, resetsAt = (over.at ?? DURING) + 3 * DAY): Scene => ({
+  at: DURING,
+  event: PROMO,
+  week: { used: 17, resetsAt },
+  history: [{ at: resetsAt - 6 * DAY, used: 5 }],
+  ...over,
+})
+
+const screen = (
+  surface: (typeof SURFACES)[number],
+  scene: Scene,
+  tab: 'usage' | 'cockpit' | 'settings' = 'cockpit',
+) =>
+  renderCockpit({
+    ui: fake(surface),
+    columns: COLUMNS,
+    look: lookFor(surface, 'dark'),
+    actions: {} as never,
+    board: boardOf(scene, tab),
+  }) as Node
+
+// The header badge, the only text of the screen that speaks of a quota and `x`.
+const badges = (tree: Node) =>
+  all(tree)
+    .filter(one => one.type === 'Text' && one.props?.color !== undefined)
+    .filter(one => /quota x/i.test(texts(one).join('')))
+const badgeOf = (tree: Node) => badges(tree).map(one => ({ label: texts(one)[0], color: one.props?.color }))
+
+const sourceOf = (tree: Node) => String(all(tree).find(one => one.type === 'Svg')!.props?.source)
+const zoneOf = (svg: string) => {
+  const found = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"[^>]*fill-opacity="0.12"\/>/.exec(svg)
+
+  return found === null ? null : { x: found[1], y: found[2], width: found[3], height: found[4] }
+}
+
+for (const surface of SURFACES) {
+  test(`E49d2-T1 during a promotion the three tabs show the badge with its end date (${surface})`, async () => {
+    for (const tab of ['cockpit', 'usage', 'settings'] as const) {
+      expect(badgeOf(screen(surface, promoScene(), tab))).toEqual([
+        { label: `Quota x2 until ${DATE}`, color: textColor(PALETTE.blue) },
+      ])
+    }
+  })
+
+  test(`E49d2-T2 the badge counts down in the last 24 h (${surface})`, async () => {
+    const cases: [number, string, string][] = [
+      [DAY + 1, `Quota x2 until ${DATE}`, PALETTE.blue],
+      [DAY, 'Quota x2 · 24 h left', TONE.warning],
+      [5 * HOUR + 30 * MINUTE, 'Quota x2 · 5 h left', TONE.warning],
+      [HOUR, 'Quota x2 · 1 h left', TONE.warning],
+      [40 * MINUTE, 'Quota x2 · 40 min left', TONE.warning],
+      [10_000, 'Quota x2 · 1 min left', TONE.warning],
+    ]
+
+    for (const [left, label, hue] of cases) {
+      expect(badgeOf(screen(surface, promoScene({ at: PROMO_END - left })))).toEqual([
+        { label, color: textColor(hue) },
+      ])
+    }
+  })
+
+  test(`E49d2-T3 a status older than the end of the promotion shows nothing (${surface})`, async () => {
+    for (const at of [PROMO_END, PROMO_END + 3 * HOUR]) {
+      const scene = promoScene({ at })
+
+      expect(badges(screen(surface, scene))).toEqual([])
+      expect(texts(screen(surface, scene, 'usage')).join(' ')).not.toMatch(/quota x/i)
+    }
+  })
+
+  test(`E49d2-T4 no badge before the start, without an event, with quota off or in error (${surface})`, async () => {
+    const scenes: Scene[] = [
+      promoScene({ at: PROMO_START - 1 }),
+      promoScene({ event: null }),
+      promoScene({ event: undefined }),
+      promoScene({ event: { ...PROMO, factor: 1 } }),
+      promoScene({ quota: 'off' }),
+      promoScene({ quota: 'error' }),
+    ]
+
+    for (const scene of scenes) {
+      for (const tab of ['cockpit', 'usage'] as const) {
+        expect(texts(screen(surface, scene, tab)).join(' ')).not.toMatch(/quota x/i)
+      }
+    }
+    expect(badges(screen(surface, promoScene({ at: PROMO_START })))).toHaveLength(1)
+  })
+
+  test(`E49d2-T5 a promotion of one counter names it, and only the week one marks the curve (${surface})`, async () => {
+    const week = promoScene({ event: { ...PROMO, counters: ['seven-day'] } })
+    const five = promoScene({ event: { ...PROMO, counters: ['five-hour'] } })
+
+    expect(badgeOf(screen(surface, week))[0].label).toBe(`Week quota x2 until ${DATE}`)
+    expect(badgeOf(screen(surface, five))[0].label).toBe(`5 h quota x2 until ${DATE}`)
+    const weekCurve = draw(surface, week)
+    const fiveCurve = draw(surface, five)
+    expect(texts(weekCurve).join(' ')).toContain(`, quota x2 until ${DATE}`)
+    expect(texts(fiveCurve).join(' ')).not.toMatch(/quota x/i)
+    if (surface === 'desktop') {
+      expect(zoneOf(sourceOf(weekCurve))).not.toBeNull()
+      expect(texts(weekCurve)).toContain('Quota x2')
+      expect(zoneOf(sourceOf(fiveCurve))).toBeNull()
+    }
+  })
+
+  test(`E49d2-T7 the curve sentence says the promotion, with the full date beyond a week (${surface})`, async () => {
+    const sentence = `17 % used, expected 23 %, target 98 % at reset, quota x2 until ${DATE}`
+    const tree = draw(surface, promoScene({ at: PROMO_END - 10 * DAY }))
+
+    if (surface === 'desktop') {
+      expect(String(all(tree).find(one => one.type === 'Svg')!.props?.alt)).toBe(`Week usage: ${sentence}`)
+    } else {
+      expect(texts(tree)).toContain(sentence)
+    }
+    // In the last 24 h the badge counts hours, the sentence keeps the date.
+    expect(texts(draw(surface, promoScene({ at: PROMO_END - HOUR }))).join(' ')).toContain(`until ${DATE}`)
+  })
+
+  test(`E49d2-T9 a factor of 1.5 is written x1.5 (${surface})`, async () => {
+    const scene = promoScene({ event: { ...PROMO, factor: 1.5 } })
+
+    expect(badgeOf(screen(surface, scene))[0].label).toBe(`Quota x1.5 until ${DATE}`)
+    expect(texts(draw(surface, scene)).join(' ')).toContain(`quota x1.5 until ${DATE}`)
+    const third = promoScene({ event: { ...PROMO, factor: 4 / 3 } })
+    expect(badgeOf(screen(surface, third))[0].label).toBe(`Quota x1.33 until ${DATE}`)
+  })
+}
+
+test('E49d2-T6 the zone spans the part of the window the promotion covers', async () => {
+  // The plot runs from x 34 to 590 and from y 8 to 148.
+  const resetsAt = DURING + 3.5 * DAY
+  const zone = (start: number, end: number) =>
+    zoneOf(sourceOf(draw('desktop', promoScene({ event: { ...PROMO, start, end } }, resetsAt))))
+  const from = resetsAt - WINDOW
+
+  expect(zone(from - DAY, resetsAt + DAY)).toEqual({ x: '34.0', y: '8', width: '556.0', height: '140' })
+  // It ends inside the window: cut on the right.
+  expect(zone(from - DAY, from + 5.25 * DAY)).toEqual({ x: '34.0', y: '8', width: '417.0', height: '140' })
+  // It started inside the window: cut on the left.
+  expect(zone(from + 1.75 * DAY, resetsAt + DAY)).toEqual({ x: '173.0', y: '8', width: '417.0', height: '140' })
+
+  const history = [{ at: from + DAY, used: 5 }]
+  const periods = [{ name: 'whole window', start: from, end: resetsAt, target: 98 }]
+  const pace = paceOf({ history, periods, now: DURING })!
+  const curve = (start: number, end: number) =>
+    curveSvg({ history, pace, target: 98, now: DURING, event: { start, end } })
+  expect(zoneOf(curve(from - 3 * DAY, from - DAY))).toBeNull()
+  expect(zoneOf(curve(resetsAt + DAY, resetsAt + 3 * DAY))).toBeNull()
+  expect(curve(from, resetsAt).indexOf('<rect')).toBeLessThan(curve(from, resetsAt).indexOf('<line'))
+  expect(curve(from, resetsAt)).toContain(`fill="${PALETTE.blue}" fill-opacity="0.12"`)
+})
+
+test('E49d2-T6 a window wholly past the promotion has no zone nor legend entry', async () => {
+  // A stale window: it ended before the promotion started, which is in force.
+  const tree = draw('desktop', promoScene({}, PROMO_START - DAY))
+
+  expect(zoneOf(sourceOf(tree))).toBeNull()
+  expect(texts(tree)).not.toContain('Quota x2')
 })
