@@ -117,7 +117,21 @@ type Scene = {
   } | null
 }
 
+// Where `orch-quota` found each option: none is set.
+const OPTION_SOURCES = {
+  week_target: 'default',
+  end_reserve: 'default',
+  end_reserve_days: 'default',
+  five_hour_limit: 'default',
+  quota_file: 'default',
+  max_agents: 'default',
+  quota_mode: 'default',
+}
+
 const quotaOf = (scene: Scene) => ({
+  v: 1,
+  mode: 'metered',
+  project: ROOT,
   counters: {
     five: {
       used: scene.five?.used ?? 19,
@@ -131,7 +145,7 @@ const quotaOf = (scene: Scene) => ({
         : { ...(scene.week ?? { used: 17, resetsAt: NOW + 4 * DAY }), observedAt: NOW, source: 'statusline' },
   },
   limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
-  period: null,
+  period: { name: 'first days', start: NOW - 3 * DAY, end: NOW + 2 * DAY, target: 68 },
   periods: (() => {
     const resetsAt = scene.week === null ? NOW + 4 * DAY : (scene.week?.resetsAt ?? NOW + 4 * DAY)
     const split = resetsAt - 5 * DAY
@@ -142,13 +156,14 @@ const quotaOf = (scene: Scene) => ({
     ]
   })(),
   pace: { expected: scene.expected ?? 23, actual: 17, delta: -6, left: 81 },
-  running: { total: scene.running ?? 2, others: 0 },
-  agentCost: { points: 2, runs: null },
+  running: { total: scene.running ?? 2, others: 0, conversations: 0, points: 4 },
+  agentCost: { points: 2, runs: null, cell: null, source: 'default' },
+  priority: null,
+  maxAgents: 8,
+  optionSources: OPTION_SOURCES,
   advice: { level: 'launch', text: 'Launch', more: 2 },
   warnings: [],
-  ...(scene.event === undefined
-    ? {}
-    : { event: scene.event === null ? null : { id: 'demo-promo', source: 'demo', ...scene.event } }),
+  event: scene.event ? { id: 'demo-promo', source: 'demo', ...scene.event } : null,
   history: scene.history ?? [
     { at: NOW - 2 * DAY, used: 5 },
     { at: NOW - DAY, used: 11 },
@@ -183,7 +198,15 @@ const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' | 'settings' = 'usa
     agents: { since: NOW - 7 * DAY, runs, total: { cost: total, advisor: { calls: 0, cost: 0 } } },
     quota:
       scene.quota === 'off'
-        ? { mode: 'off', reason: 'no quota file' }
+        ? {
+            v: 1,
+            mode: 'off',
+            reason: 'no quota file',
+            running: { total: 0, others: 0, conversations: 0, points: null },
+            maxAgents: 8,
+            optionSources: OPTION_SOURCES,
+            advice: { level: 'off', text: 'no quota: no pacing', more: 0 },
+          }
         : scene.quota === 'error'
           ? { error: 'no quota file' }
           : quotaOf(scene),
