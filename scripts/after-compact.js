@@ -8,7 +8,8 @@
 // skill instruction and the transcript path are given. With an approved profile,
 // every source also lists the to-do boxes of the notes that CLAUDE.local.md does
 // not cite, those gone since the last pass (snapshot in <plugin data>/open-items)
-// and the count of malformed ones. In the hub folder (named
+// and the count of malformed ones, and says when notes could not be read. In the
+// hub folder (named
 // by the account registry) it gives only the hub message and the count of the
 // hub's pending inbox events, whatever the source. Silent without a profile
 // and on bad input. With a profile the user has not approved (orch-trust), the
@@ -124,13 +125,12 @@ function openItemsBlock(root) {
   // the previous ids for the next complete pass.
   if (skipped || unlisted) ids = [...new Set([...before, ...ids])];
   else {
-    const present = new Set(items.map((i) => i.id));
-    // A box broken by an edit is reported as malformed, not as gone.
-    for (const m of malformed) {
-      const id = BOXED_ID.exec(m.text)?.[1];
-      if (id) present.add(id);
-    }
-    vanished = before.filter((id) => !present.has(id));
+    const boxed = new Set(items.map((i) => i.id));
+    // A box broken by an edit is reported as malformed, not as gone; its id is
+    // kept so that deleting the broken line later is still seen.
+    const broken = new Set(malformed.map((m) => BOXED_ID.exec(m.text)?.[1]));
+    vanished = before.filter((id) => !boxed.has(id) && !broken.has(id));
+    ids = [...ids, ...before.filter((id) => !boxed.has(id) && broken.has(id))];
   }
   writeSnapshot(file, ids);
 
@@ -155,7 +155,9 @@ function openItemsBlock(root) {
     tail.push(`Vanished since last start: ${names.join(", ")}${more} (open before, absent from every note now)`);
   }
   if (malformed.length) tail.push(`Malformed boxes: ${malformed.length} (orch-open --check)`);
-  if (skipped || unlisted) tail.push(`Notes not read${skipped ? `: ${skipped} file(s)` : ""}, open items may be missing (orch-open --check)`);
+  // orch-open does not report a folder it cannot list: no pointer to it then.
+  if (unlisted) tail.push("Notes not read, open items may be missing");
+  else if (skipped) tail.push(`Notes not read: ${skipped} file(s), open items may be missing (orch-open --check)`);
 
   const count = (status) => items.filter((i) => i.status === status).length;
   const head = missing.length

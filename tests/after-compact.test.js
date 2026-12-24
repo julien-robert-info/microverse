@@ -434,7 +434,8 @@ test("E59 T4: a box marked done, moved to another note or broken has not vanishe
   // A done box was not waiting: deleting it later says nothing.
   notes(dir, "E1.md", ["empty"]);
   notes(dir, "E2.md", ["empty"]);
-  assert.ok(!message(run(dir, {}, { env })).includes("E1-A"));
+  // E1-C was broken before it was deleted: it was still waiting.
+  assert.deepEqual(block(run(dir, {}, { env })), [vanishedLine("E1-C")]);
 });
 
 test("E59 T4: at most five vanished ids are named", () => {
@@ -482,7 +483,7 @@ test("E59: an unread note claims nothing vanished and keeps the previous ids", (
   assert.deepEqual(block(run(dir, {}, { env })), ["Notes not read: 1 file(s), open items may be missing (orch-open --check)"]);
   rmSync(join(dir, "notes"), { recursive: true });
   writeFileSync(join(dir, "notes"), "not a folder");
-  assert.deepEqual(block(run(dir, {}, { env })), ["Notes not read, open items may be missing (orch-open --check)"]);
+  assert.deepEqual(block(run(dir, {}, { env })), ["Notes not read, open items may be missing"]);
   rmSync(join(dir, "notes"));
   assert.deepEqual(block(run(dir, {}, { env })), [vanishedLine("E1-A")]);
 });
