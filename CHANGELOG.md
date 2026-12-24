@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Orchestration skill and `rick`: leftovers and requests to the user are written as to-do boxes in the notes (`[?]` for a request, its id named in the state file) instead of a list in the state file; `rick` no longer repeats the question block of `questions.md`.
+
 - Board: while a quota promotion runs, the header shows it on every tab (`Quota x2 until …`, a countdown in the last 24 h) and the week curve marks its zone when it covers the week counter. `orch-status` prints `orch-quota`'s `Event:` line, and `budget.md` says how to launch during a promotion.
 
 - `SessionStart` (startup, resume, clear and after a compaction): in an approved project the `after-compact` hook lists the open or user to-do boxes of `notes/*.md` that `CLAUDE.local.md` does not cite (at most 5, newest first), the ids gone from every note since the last pass (snapshot in `<plugin data>/open-items/`) and the count of malformed boxes; it also says when notes could not be read, and says nothing when there is none of these.
