@@ -390,8 +390,10 @@ this order:
 4. a declared entry that overlaps in time a remaining shipped one on a same
    counter is removed (likely the same promotion: the shipped one wins).
 
-An entry whose corrected end is not after its start holds at no time. An absent
-or unreadable file leaves the shipped list alone, never an error.
+A corrected end that is not a UTC date (`...Z`) is ignored: the entry keeps its
+end, and `list` says so. An entry whose corrected end is not after its start
+holds at no time. An absent or unreadable file leaves the shipped list alone,
+never an error.
 
 `orch-event` writes the file:
 

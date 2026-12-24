@@ -64,7 +64,8 @@ const overlaps = (a, b) => a.start < b.end && b.start < a.end && a.counters.some
 const inForce = (e) => !e.refused && !e.coveredBy && e.end > e.start;
 
 // Every shipped and declared entry, with its corrected end, its `origin`,
-// whether it is `refused`, and `coveredBy`: the shipped entry that hides a
+// whether it is `refused`, `badEnd` for a correction that is no UTC date and
+// leaves the end as it was, and `coveredBy`: the shipped entry that hides a
 // declaration of what is likely the same promotion. MICROVERSE_EVENTS_FILE
 // names another shipped list (tests).
 function resolveEvents({ events, ends, refused }) {
@@ -73,6 +74,7 @@ function resolveEvents({ events, ends, refused }) {
   for (const e of all) {
     const corrected = Object.hasOwn(ends, e.id) ? utcTime(ends[e.id]) : NaN;
     if (Number.isFinite(corrected)) e.end = corrected;
+    e.badEnd = Object.hasOwn(ends, e.id) && !Number.isFinite(corrected);
     e.refused = refused.includes(e.id);
     e.coveredBy = null;
   }
@@ -86,7 +88,7 @@ function loadEvents(file) {
   if (file !== undefined) return readList(file);
   return resolveEvents(readDeclarations().data)
     .filter(inForce)
-    .map(({ origin, refused, coveredBy, ...e }) => e);
+    .map(({ origin, refused, coveredBy, badEnd, ...e }) => e);
 }
 
 const activeAt = (events, t) => events.filter((e) => e.start <= t && t < e.end);

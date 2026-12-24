@@ -238,13 +238,16 @@ test("E49d3a list gives the origin and the state of each entry, and writes nothi
       entry("dropped", now + 20 * DAY, now + 21 * DAY),
       { id: "half" },
     ],
-    { refused: ["dropped"] },
+    { refused: ["dropped"], ends: { next: "2030-01-01T00:00:00+01:00" } },
   );
   const fx = setup({ shipped: SHIPPED, declarations });
   const before = fx.bytes();
   const out = fx.ok("list");
   for (const line of [/^done {2}shipped {2}over {2}x2 /m, /^live {2}shipped {2}running /m, /^next {2}shipped {2}upcoming /m, /^copy {2}declared {2}covered by live {2}x3 /m, /^dropped {2}declared {2}refused /m, /^1 invalid declaration/m])
     assert.match(out, line);
+  assert.match(out, /^next .*invalid corrected end ignored$/m);
+  assert.equal(out.match(/invalid corrected end/g).length, 1);
+  assert.deepEqual(Object.keys(fx.loaded()[0]).sort(), ["counters", "end", "factor", "id", "source", "start"]);
   assert.equal(fx.bytes(), before);
   const empty = setup();
   assert.match(empty.ok("list"), /No promotion\./);

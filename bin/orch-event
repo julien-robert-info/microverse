@@ -114,7 +114,7 @@ function list() {
     if (e.end <= e.start || e.end <= now) return "over";
     return e.start > now ? "upcoming" : "running";
   };
-  for (const e of entries) console.log([e.id, e.origin, stateOf(e), `x${e.factor}`, `${shown(e.start)} -> ${shown(e.end)}`, e.counters.join(","), e.source].join("  "));
+  for (const e of entries) console.log([e.id, e.origin, stateOf(e), `x${e.factor}`, `${shown(e.start)} -> ${shown(e.end)}`, e.counters.join(","), e.source, ...(e.badEnd ? ["invalid corrected end ignored"] : [])].join("  "));
   if (!entries.length) console.log("No promotion.");
   const ignored = data.events.length - entries.filter((e) => e.origin === "declared").length;
   if (ignored) console.log(`${ignored} invalid declaration(s) ignored in ${lib.userEventsFile()}`);
