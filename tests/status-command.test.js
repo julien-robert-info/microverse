@@ -82,7 +82,7 @@ test("T17: CLAUDE_PLUGIN_DATA does not reach orch-status", () => {
   const { dir } = makeRepo({});
   const data = mkdtempSync(join(tmpdir(), "microverse-data-"));
   const role = { median: 2, n: 5 };
-  writeFileSync(join(data, "calibration.json"), JSON.stringify({ at: Date.now(), n5: 8, n7: 8, since: null, change: null, ratio5: 10, roles: { rick: role, morty: role, council: role } }));
+  writeFileSync(join(data, "calibration.json"), JSON.stringify({ at: Date.now(), normalized: true, n5: 8, n7: 8, since: null, change: null, ratio5: 10, roles: { rick: role, morty: role, council: role } }));
   const file = quotaFile(0.1, 0.1);
   // Control: the calibration is used when orch-status does see the folder.
   const direct = script("orch-status", ["--verbose", "--file", file], dir, { CLAUDE_PLUGIN_DATA: data });

@@ -6,7 +6,7 @@ const { spawnSync } = require("node:child_process");
 const { join } = require("node:path");
 
 const quotaDir = join(__dirname, "..", "scripts", "quota");
-const MODULES = ["readings", "mode", "pace"];
+const MODULES = ["readings", "mode", "pace", "events"];
 
 test("each quota module loads alone without loading orch-lib.js", () => {
   for (const name of MODULES) {

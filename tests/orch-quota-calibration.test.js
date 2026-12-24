@@ -265,7 +265,7 @@ test("a ratio three times the stored one is reported and used, one and a half ti
   const oldPlan = SIX.slice(0, 6).map((iv, i) => ({ ...iv, points: iv.dollars * 2, start: Date.now() - 10 * 24 * HOUR + i * 6 * HOUR }));
   const recent = SIX.slice(0, 6).map((iv, i) => ({ ...iv, points: iv.dollars * 6, start: Date.now() - 40 * HOUR + i * 6 * HOUR }));
   const intervals = [...oldPlan, ...recent];
-  const old = { at: Date.now() - 24 * HOUR, ratio5: 2, n5: 8, ratio7: null, n7: 0, since: null, change: null, roles: {} };
+  const old = { at: Date.now() - 24 * HOUR, normalized: true, ratio5: 2, n5: 8, ratio7: null, n7: 0, since: null, change: null, roles: {} };
   let fx = accountWith(intervals, 0);
   mkdirSync(fx.acc.data, { recursive: true });
   writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify(old));
@@ -296,7 +296,7 @@ const plans = () => [
 ];
 const withStored = (fx, cal) => {
   mkdirSync(fx.acc.data, { recursive: true });
-  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ at: 0, n5: 8, n7: 8, since: null, change: null, roles: {}, ...cal }));
+  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ at: 0, normalized: true, n5: 8, n7: 8, since: null, change: null, roles: {}, ...cal }));
 };
 
 test("a plan change seen on only three recent intervals stores the recent ratio", () => {

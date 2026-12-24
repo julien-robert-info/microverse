@@ -13,6 +13,7 @@ const { statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, 
 const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
 const { projectPriority, priorityLine } = require("./quota/priority.js");
 const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
+const { loadEvents, eventFactor, intervalFactor, currentEvent, eventReserve, calibrationInForce } = require("./quota/events.js");
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
@@ -644,8 +645,11 @@ function costLine(requests) {
 
 // Points per dollar of each interval between two consecutive readings of a
 // counter in the same window. An interval whose cost is unknown (a model
-// without a price) or under the minimum says nothing and is left out.
-function intervalRatios(observations, type, from, between) {
+// without a price) or under the minimum says nothing and is left out. The
+// ratio is brought back to factor 1: inside a promotion the counter took fewer
+// points for the same dollars. An interval across a start or an end of one is
+// left out.
+function intervalRatios(observations, type, from, between, events) {
   const obs = observations.filter((o) => o.periodType === type && (o.provider ?? "claude") === "claude").sort((a, b) => a.observedAt - b.observedAt);
   const out = [];
   for (let i = 1; i < obs.length; i++) {
@@ -656,7 +660,9 @@ function intervalRatios(observations, type, from, between) {
     if (!(points > 0)) continue;
     const span = between(a.observedAt, b.observedAt);
     if (span.unpriced || span.cost < CAL.minCost) continue;
-    out.push(points / span.cost);
+    const factor = intervalFactor(events, type, a.observedAt, b.observedAt);
+    if (factor === null) continue;
+    out.push((points / span.cost) * factor);
   }
   return out;
 }
@@ -669,8 +675,11 @@ function intervalRatios(observations, type, from, between) {
 // way the plan changed: the recent ratio replaces it, and only intervals since
 // then count until enough of them exist. `observations` come from one source
 // only (`source`, stored in the result): the two never mix, and a stored ratio
-// of the other source is no basis for detecting a plan change.
-function computeCalibration({ files, observations, now = Date.now(), previous = null, source = "extension" }) {
+// of the other source is no basis for detecting a plan change. The ratios are
+// at factor 1 (`normalized`); a `previous` without that mark may be in the
+// units of a promotion and is no basis for anything.
+function computeCalibration({ files, observations, now = Date.now(), previous = null, source = "extension", events = loadEvents() }) {
+  const stored = previous?.normalized === true ? previous : null;
   const cutoff = now - CAL.days * DAY;
   const requests = new Map();
   const mtimes = new Map();
@@ -687,27 +696,27 @@ function computeCalibration({ files, observations, now = Date.now(), previous = 
 
   // A plan change narrows the window to the intervals since it; once that is
   // older than the cutoff the window is the ordinary one again.
-  let since = previous?.since >= cutoff ? previous.since : null;
+  let since = stored?.since >= cutoff ? stored.since : null;
   const counters = [["5", "five-hour", "5h"], ["7", "seven-day", "week"]];
   const changed = {};
-  const sameSource = !previous || (previous.source ?? "extension") === source;
+  const sameSource = !stored || (stored.source ?? "extension") === source;
   for (const [key, type, label] of counters) {
-    const prev = sameSource ? previous?.[`ratio${key}`] ?? null : null;
-    const recent = intervalRatios(observations, type, now - CAL.recent, between);
+    const prev = sameSource ? stored?.[`ratio${key}`] ?? null : null;
+    const recent = intervalRatios(observations, type, now - CAL.recent, between, events);
     if (prev === null || recent.length < CAL.recentMin) continue;
     const r = quantile(sortedNumbers(recent), CAL.quantile);
     if (r > prev * CAL.factor || r < prev / CAL.factor) changed[key] = { text: `${label} ${fmtRatio(prev)}→${fmtRatio(r)}`, r, n: recent.length };
   }
   if (Object.keys(changed).length) since = now - CAL.recent;
 
-  const cal = { at: now, source, ratio5: null, n5: 0, ratio7: null, n7: 0, since, change: null, roles: {} };
+  const cal = { at: now, source, normalized: true, ratio5: null, n5: 0, ratio7: null, n7: 0, since, change: null, roles: {} };
   for (const [key, type] of counters) {
-    const kept = intervalRatios(observations, type, Math.max(cutoff, since ?? 0), between);
+    const kept = intervalRatios(observations, type, Math.max(cutoff, since ?? 0), between, events);
     cal[`n${key}`] = kept.length;
     if (kept.length >= CAL.minIntervals) cal[`ratio${key}`] = quantile(sortedNumbers(kept), CAL.quantile);
-    else if (since && sameSource && previous?.[`ratio${key}`] != null) {
-      cal[`ratio${key}`] = previous[`ratio${key}`];
-      cal[`n${key}`] = previous[`n${key}`];
+    else if (since && sameSource && stored?.[`ratio${key}`] != null) {
+      cal[`ratio${key}`] = stored[`ratio${key}`];
+      cal[`n${key}`] = stored[`n${key}`];
     }
     if (changed[key]) {
       cal[`ratio${key}`] = changed[key].r;
@@ -838,7 +847,7 @@ function loadCalibration() {
   }
 }
 
-const calibrationStale = (cal, now = Date.now()) => !cal || now - cal.at > CAL.fresh || cal.at > now;
+const calibrationStale = (cal, now = Date.now()) => !cal || cal.normalized !== true || now - cal.at > CAL.fresh || cal.at > now;
 
 function saveCalibration(cal) {
   const file = calibrationFile();
@@ -1086,4 +1095,5 @@ module.exports = {
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, priceModel, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, LAUNCH_ROLES, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  loadEvents, eventFactor, intervalFactor, currentEvent, eventReserve, calibrationInForce,
 };

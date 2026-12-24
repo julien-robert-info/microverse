@@ -318,7 +318,7 @@ test("T11: a source switch skips the plan-change comparison; a stored extension 
   const rows = intervals(acc, now - 40 * HOUR, 12).map((e) => ({ periodType: e.type, usedFraction: e.used / 100, resetAt: e.resetsAt, observedAt: e.at }));
   const files = lib.walkTranscripts(join(acc.home, ".claude", "projects"));
   const since = now - 5 * DAY;
-  const stored = { at: now - DAY, ratio5: 1, n5: 8, ratio7: 1, n7: 8, since, change: null, roles: {} };
+  const stored = { at: now - DAY, normalized: true, ratio5: 1, n5: 8, ratio7: 1, n7: 8, since, change: null, roles: {} };
   // History ratio 6 points/$, more than twice the stored 1 of the extension.
   const switched = lib.computeCalibration({ files, observations: rows, now, previous: { ...stored, source: "extension" }, source: "statusline" });
   assert.equal(switched.change, null);
