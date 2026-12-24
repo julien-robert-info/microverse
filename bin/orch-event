@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+"use strict";
+
+// Declares, stops or refuses a quota promotion by hand, in
+// ~/.claude/microverse/quota-events.json (the whole account). orch-quota and the
+// quota guard read it with the list shipped with the plugin.
+//
+//   orch-event list
+//   orch-event add --end <date> [--start <date>] [--factor 2]
+//                  [--counters five-hour,seven-day] [--id <name>] [--source <text>]
+//   orch-event end <name> [--at <date>]
+//   orch-event refuse <name>
+//   orch-event restore <name>
+//
+// A date is ISO-8601 with Z or an offset (2027-01-20T00:00+01:00). `end`
+// without --at stops the running promotion now; its past usage keeps the factor.
+// `refuse` removes it everywhere. Nothing is erased from the file. Exit 0 on
+// success, 2 on refused input (nothing written), 1 when the file cannot be read
+// or written.
+
+const { mkdirSync, renameSync, unlinkSync, writeFileSync } = require("node:fs");
+const { dirname } = require("node:path");
+const lib = require("../scripts/orch-lib.js");
+
+const DAY = 24 * 3600e3;
+const MAX_LENGTH = 60 * DAY;
+// The calibration window: an entry ended before it changes no cost.
+const MAX_AGE = 14 * DAY;
+const ISO = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const NAME = /^[a-z0-9-]{1,40}$/;
+
+const COMMANDS = {
+  list: { names: 0, flags: [] },
+  add: { names: 0, flags: ["--end", "--start", "--factor", "--counters", "--id", "--source"] },
+  end: { names: 1, flags: ["--at"] },
+  refuse: { names: 1, flags: [] },
+  restore: { names: 1, flags: [] },
+};
+
+class Failed extends Error {
+  constructor(message, code = 2) {
+    super(message);
+    this.code = code;
+  }
+}
+function refuse(message) {
+  throw new Failed(message);
+}
+
+const iso = (ms) => new Date(ms).toISOString();
+const shown = (ms) => iso(ms).replace(/\.000Z$/, "Z");
+
+function date(flag, value) {
+  const m = ISO.exec(value);
+  const t = m ? Date.parse(value) : NaN;
+  // Date.parse rolls 30 February over into March.
+  if (!Number.isFinite(t) || iso(Date.parse(`${m[1]}T00:00:00Z`)).slice(0, 10) !== m[1])
+    refuse(`${flag} must be an ISO-8601 date with Z or an offset, such as 2027-01-20T00:00+01:00, got ${JSON.stringify(value)}`);
+  return t;
+}
+
+function parse([command, ...args]) {
+  if (!Object.hasOwn(COMMANDS, command ?? "")) refuse(`give a subcommand: ${Object.keys(COMMANDS).join(", ")}`);
+  const { names, flags } = COMMANDS[command];
+  const given = {};
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith("-")) {
+      positional.push(arg);
+      continue;
+    }
+    if (!flags.includes(arg)) refuse(`unknown argument ${JSON.stringify(arg)} for ${command}`);
+    if (Object.hasOwn(given, arg)) refuse(`${arg} given twice`);
+    if (i + 1 >= args.length) refuse(`${arg} needs a value`);
+    given[arg] = args[++i];
+  }
+  if (positional.length !== names) refuse(names ? `${command} takes one promotion name (see orch-event list)` : `${command} takes no name, got ${JSON.stringify(positional[0])}`);
+  return { command, given, name: positional[0] };
+}
+
+// The declarations to change. An unreadable file is left as it is.
+function writable() {
+  const { state, data } = lib.readDeclarations();
+  if (state === "invalid") throw new Failed(`${lib.userEventsFile()} cannot be read; repair or move it first`, 1);
+  return data;
+}
+
+function save(data) {
+  const file = lib.userEventsFile();
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
+    renameSync(tmp, file);
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    throw new Failed(`could not write ${file} (${e.code ?? e.message})`, 1);
+  }
+}
+
+const overlapMessage = (other) =>
+  `it would overlap ${other.id} (${shown(other.start)} to ${shown(other.end)}) on a same counter; change that one first: orch-event end ${other.id} --at <date>, or orch-event refuse ${other.id}`;
+
+function list() {
+  const { state, data } = lib.readDeclarations();
+  const now = Date.now();
+  const entries = lib.resolveEvents(data).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  const stateOf = (e) => {
+    if (e.refused) return "refused";
+    if (e.coveredBy) return `covered by ${e.coveredBy}`;
+    if (e.end <= e.start || e.end <= now) return "over";
+    return e.start > now ? "upcoming" : "running";
+  };
+  for (const e of entries) console.log([e.id, e.origin, stateOf(e), `x${e.factor}`, `${shown(e.start)} -> ${shown(e.end)}`, e.counters.join(","), e.source].join("  "));
+  if (!entries.length) console.log("No promotion.");
+  const ignored = data.events.length - entries.filter((e) => e.origin === "declared").length;
+  if (ignored) console.log(`${ignored} invalid declaration(s) ignored in ${lib.userEventsFile()}`);
+  if (state === "invalid") throw new Failed(`${lib.userEventsFile()} cannot be read; only the shipped promotions apply`, 1);
+}
+
+function add(given) {
+  const now = Date.now();
+  if (given["--end"] === undefined) refuse("give the end of the promotion: --end <date>");
+  const start = given["--start"] === undefined ? now : date("--start", given["--start"]);
+  const end = date("--end", given["--end"]);
+  if (end <= start) refuse(`the end ${shown(end)} is not after the start ${shown(start)}; check --end, or give --start`);
+  if (end - start > MAX_LENGTH) refuse("a promotion lasts 60 days at most; check --start and --end");
+  if (end < now - MAX_AGE) refuse(`the end ${shown(end)} is more than 14 days past; such a promotion no longer changes any cost`);
+
+  const raw = given["--factor"] ?? "2";
+  const factor = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+  if (!(factor > 1 && factor <= 10)) refuse(`--factor must be a number above 1 and at most 10, got ${JSON.stringify(raw)}`);
+
+  const counters = [...new Set((given["--counters"] ?? lib.COUNTERS.join(",")).split(","))];
+  if (!counters.every((c) => lib.COUNTERS.includes(c))) refuse(`--counters takes ${lib.COUNTERS.join(" and ")}, comma separated, got ${JSON.stringify(given["--counters"])}`);
+
+  const id = given["--id"] ?? `manual-${iso(start).slice(0, 10)}`;
+  if (!NAME.test(id)) refuse(`--id takes 1 to 40 characters among a-z, 0-9 and -, got ${JSON.stringify(id)}`);
+
+  const data = writable();
+  const all = lib.resolveEvents(data);
+  // A name left in `refused` or `ends` would apply to the new entry.
+  const taken = [...all, ...data.events].some((e) => e?.id === id) || data.refused.includes(id) || Object.hasOwn(data.ends, id);
+  if (taken) refuse(`the name ${id} is already used; give another with --id`);
+
+  const entry = { id, start: iso(start), end: iso(end), factor, counters, source: given["--source"] ?? "user" };
+  const added = { id, start, end, counters };
+  const others = all.filter((e) => !e.refused && e.end > e.start && lib.overlaps(added, e));
+  if (others.length) refuse(overlapMessage(others.find(lib.inForce) ?? others[0]));
+
+  data.events.push(entry);
+  save(data);
+  console.log(`Declared ${id}: x${factor} on ${counters.join(",")} from ${shown(start)} to ${shown(end)}`);
+}
+
+function end(name, given) {
+  const now = Date.now();
+  const at = given["--at"] === undefined ? undefined : date("--at", given["--at"]);
+  const data = writable();
+  const all = lib.resolveEvents(data);
+  const named = all.filter((e) => e.id === name);
+  if (!named.length) refuse(`no promotion named ${JSON.stringify(name)} (see orch-event list)`);
+
+  let target = named.find(lib.inForce) ?? named[0];
+  if (at === undefined) {
+    target = named.find((e) => lib.inForce(e) && e.start < now && now < e.end);
+    if (!target) refuse(`${name} is not running; give its new end with --at <date>`);
+  }
+  const to = at ?? now;
+  if (to <= target.start) refuse(`--at ${shown(to)} is not after the start of ${name}, ${shown(target.start)}; to drop it entirely: orch-event refuse ${name}`);
+  if (to - target.start > MAX_LENGTH) refuse("a promotion lasts 60 days at most; check --at");
+
+  // Only an overlap this change creates.
+  const changed = { ...target, end: to };
+  const other = all.find((e) => e.id !== name && !e.refused && e.end > e.start && lib.overlaps(changed, e) && !lib.overlaps(target, e));
+  if (other) refuse(overlapMessage(other));
+
+  data.ends[name] = iso(to);
+  save(data);
+  console.log(`${name} now ends ${shown(to)}`);
+}
+
+function setRefused(name, refused) {
+  const data = writable();
+  const known = lib.resolveEvents(data).some((e) => e.id === name);
+  const listed = data.refused.includes(name);
+  // A name may stay refused after its entry left the shipped list.
+  if (!known && (refused || !listed)) refuse(`no promotion named ${JSON.stringify(name)} (see orch-event list)`);
+  if (listed === refused) return console.log(`${name} is ${refused ? "already" : "not"} refused; nothing changed`);
+  data.refused = refused ? [...data.refused, name] : data.refused.filter((n) => n !== name);
+  save(data);
+  console.log(`${refused ? "Refused" : "Restored"} ${name}`);
+}
+
+try {
+  const { command, given, name } = parse(process.argv.slice(2));
+  if (command === "list") list();
+  else if (command === "add") add(given);
+  else if (command === "end") end(name, given);
+  else setRefused(name, command === "refuse");
+} catch (e) {
+  if (!(e instanceof Failed)) throw e;
+  console.error(`orch-event: ${e.message}`);
+  process.exitCode = e.code;
+}
