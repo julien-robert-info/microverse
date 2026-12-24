@@ -167,7 +167,8 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 (the `board_autoopen` option changes this). The Cockpit tab shows the launch pace, the context,
 the series cost and the running agents; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
-agent runs. The Settings tab lists the plugin options with the file each value
+agent runs. While a quota promotion runs, the header shows it, and the Usage
+curve marks the part of the week it covers. The Settings tab lists the plugin options with the file each value
 comes from (`orch-config`), and edits the common ones in two steps: pick or type
 a value, then press `Apply`. The write goes through the same setting as
 `/config`, so it applies to every project; a value another file overrides, or a
@@ -222,7 +223,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-reading` | under Claude Desktop, records counters from `get_usage` as a reading; `--none` records that the plan has no quota windows |
 | `orch-usage` | tokens and cost per model, per agent run (`--agents`) or per session (`--context`) |
 | `orch-report` | series report in Markdown; `--json` |
-| `orch-status` | plain-text overview behind `/microverse:status` |
+| `orch-status` | plain-text overview behind `/microverse:status`, with an `Event:` line while a quota promotion runs |
 | `orch-doctor` | environment checks behind `/microverse:doctor` |
 | `orch-config` | shows the plugin options as the scripts read them (`--json`, `--project <dir>`): files in order local > project > user settings, source of each value, invalid values noted and read as unset; read-only |
 | `orch-trust` | shows and approves the project profile; `--status` exits 0 when approved or without profile, `--commands setup\|checks` prints the approved commands, `--project <dir>` |

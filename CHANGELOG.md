@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: while a quota promotion runs, the header shows it on every tab (`Quota x2 until …`, a countdown in the last 24 h) and the week curve marks its zone when it covers the week counter. `orch-status` prints `orch-quota`'s `Event:` line, and `budget.md` says how to launch during a promotion.
+
 - `SessionStart` (startup, resume, clear and after a compaction): in an approved project the `after-compact` hook lists the open or user to-do boxes of `notes/*.md` that `CLAUDE.local.md` does not cite (at most 5, newest first), the ids gone from every note since the last pass (snapshot in `<plugin data>/open-items/`) and the count of malformed boxes; it also says when notes could not be read, and says nothing when there is none of these.
 
 - The state file line limit goes from 60 to 80 (`context-guard`, skills); the 6 KB limit is unchanged.
