@@ -123,6 +123,15 @@ export type QuotaCounter = {
 export type QuotaMetered = {
   mode: 'metered'
   counters: { five: QuotaCounter; week: QuotaCounter }
+  // The dated promotion in force, times in ms.
+  event: {
+    id: string
+    factor: number
+    start: number
+    end: number
+    counters: ('five-hour' | 'seven-day')[]
+    source: string
+  } | null
   limits: { target: number; reserve: number; reserveDays?: number; fiveHour: number }
   period: { name: string; start: number; end: number; target: number } | null
   // Every period of the window, ordered and contiguous, as `orch-quota` cut them.

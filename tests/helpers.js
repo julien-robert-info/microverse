@@ -21,6 +21,9 @@ const git = (cwd, ...args) => sh("git", args, cwd);
 // Scripts run with an empty home, so that none reads the real transcripts nor
 // writes the real calibration; a test that needs files passes its own home.
 const emptyHome = mkdtempSync(join(tmpdir(), "microverse-nohome-"));
+// No promotion unless a test names its own events file: the shipped one is
+// dated, and no expected value may depend on the day the tests run.
+process.env.MICROVERSE_EVENTS_FILE = join(emptyHome, "no-events.json");
 const script = (name, args, cwd, env) =>
   sh(process.execPath, [bin(name), ...args], cwd, { HOME: emptyHome, USERPROFILE: emptyHome, CLAUDE_PLUGIN_DATA: "", ...env });
 

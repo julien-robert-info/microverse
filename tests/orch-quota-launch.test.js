@@ -35,6 +35,9 @@ function quotaFile(week = 0.4, five = 0.1) {
 //   morty/sonnet 2.5 $ (14 runs), rick/opus/high 10 $ (10 runs) = 20 points.
 const CAL = {
   at: Date.now(),
+  eventsKey: "[]",
+  base5: 2,
+  base7: null,
   ratio5: 2,
   n5: 8,
   ratio7: null,

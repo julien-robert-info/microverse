@@ -81,12 +81,14 @@ function main() {
   });
   if (decided.mode !== "metered") return;
   const { week, f, w } = lib.mergeReadings({ extensionObs, statuslineObs, historyObs, now });
+  const events = lib.loadEvents();
   const state = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
   if (!state) return;
 
   const counted = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) });
   const running = counted.total;
-  const cal = lib.loadCalibration();
+  // At the ratios of the moment, as in orch-quota.
+  const cal = lib.calibrationInForce(lib.loadCalibration(), events, now);
   // The launch to come is the one the call describes; `model` and `effort` the
   // caller left out are the role's defaults.
   const { model, effort } = payload.tool_input;

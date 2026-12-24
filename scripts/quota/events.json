@@ -1,0 +1,10 @@
+[
+  {
+    "id": "holiday-2026",
+    "start": "2026-12-21T19:00:00Z",
+    "end": "2027-01-04T00:00:00Z",
+    "factor": 2,
+    "counters": ["five-hour", "seven-day"],
+    "source": "https://support.claude.com/en/articles/19096155"
+  }
+]

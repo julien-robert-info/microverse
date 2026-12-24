@@ -13,6 +13,7 @@ const { statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, 
 const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
 const { projectPriority, priorityLine } = require("./quota/priority.js");
 const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
+const { loadEvents, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce } = require("./quota/events.js");
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
@@ -645,9 +646,13 @@ function costLine(requests) {
 // Points per dollar of each interval between two consecutive readings of a
 // counter in the same window. An interval whose cost is unknown (a model
 // without a price) or under the minimum says nothing and is left out.
-function intervalRatios(observations, type, from, between) {
+// `observed` holds the ratios as the counter showed them; `base` the same at
+// factor 1 (inside a promotion the counter took fewer points for the same
+// dollars), without the intervals across a start or an end of one.
+function intervalRatios(observations, type, from, between, events) {
   const obs = observations.filter((o) => o.periodType === type && (o.provider ?? "claude") === "claude").sort((a, b) => a.observedAt - b.observedAt);
-  const out = [];
+  const observed = [];
+  const base = [];
   for (let i = 1; i < obs.length; i++) {
     const a = obs[i - 1];
     const b = obs[i];
@@ -656,9 +661,11 @@ function intervalRatios(observations, type, from, between) {
     if (!(points > 0)) continue;
     const span = between(a.observedAt, b.observedAt);
     if (span.unpriced || span.cost < CAL.minCost) continue;
-    out.push(points / span.cost);
+    observed.push(points / span.cost);
+    const factor = intervalFactor(events, type, a.observedAt, b.observedAt);
+    if (factor !== null) base.push((points / span.cost) * factor);
   }
-  return out;
+  return { observed, base };
 }
 
 // Points of the quota counters per API-equivalent dollar and the cost of the
@@ -669,8 +676,12 @@ function intervalRatios(observations, type, from, between) {
 // way the plan changed: the recent ratio replaces it, and only intervals since
 // then count until enough of them exist. `observations` come from one source
 // only (`source`, stored in the result): the two never mix, and a stored ratio
-// of the other source is no basis for detecting a plan change.
-function computeCalibration({ files, observations, now = Date.now(), previous = null, source = "extension" }) {
+// of the other source is no basis for detecting a plan change. `ratio*` are the
+// observed ratios, `base*` those at factor 1: a plan change is detected on the
+// latter, or a promotion would look like one. A `previous` computed with other
+// events (`eventsKey`) is no basis for anything.
+function computeCalibration({ files, observations, now = Date.now(), previous = null, source = "extension", events = loadEvents() }) {
+  const stored = calibrationCurrent(previous, events) ? previous : null;
   const cutoff = now - CAL.days * DAY;
   const requests = new Map();
   const mtimes = new Map();
@@ -687,30 +698,37 @@ function computeCalibration({ files, observations, now = Date.now(), previous = 
 
   // A plan change narrows the window to the intervals since it; once that is
   // older than the cutoff the window is the ordinary one again.
-  let since = previous?.since >= cutoff ? previous.since : null;
+  let since = stored?.since >= cutoff ? stored.since : null;
   const counters = [["5", "five-hour", "5h"], ["7", "seven-day", "week"]];
   const changed = {};
-  const sameSource = !previous || (previous.source ?? "extension") === source;
+  const sameSource = !stored || (stored.source ?? "extension") === source;
   for (const [key, type, label] of counters) {
-    const prev = sameSource ? previous?.[`ratio${key}`] ?? null : null;
-    const recent = intervalRatios(observations, type, now - CAL.recent, between);
-    if (prev === null || recent.length < CAL.recentMin) continue;
-    const r = quantile(sortedNumbers(recent), CAL.quantile);
-    if (r > prev * CAL.factor || r < prev / CAL.factor) changed[key] = { text: `${label} ${fmtRatio(prev)}→${fmtRatio(r)}`, r, n: recent.length };
+    const prev = sameSource ? stored?.[`base${key}`] ?? null : null;
+    const recent = intervalRatios(observations, type, now - CAL.recent, between, events);
+    if (prev === null || recent.base.length < CAL.recentMin) continue;
+    const r = quantile(sortedNumbers(recent.base), CAL.quantile);
+    if (r > prev * CAL.factor || r < prev / CAL.factor) {
+      changed[key] = { text: `${label} ${fmtRatio(prev)}→${fmtRatio(r)}`, base: r, ratio: quantile(sortedNumbers(recent.observed), CAL.quantile), n: recent.observed.length };
+    }
   }
   if (Object.keys(changed).length) since = now - CAL.recent;
 
-  const cal = { at: now, source, ratio5: null, n5: 0, ratio7: null, n7: 0, since, change: null, roles: {} };
+  const cal = { at: now, source, eventsKey: eventsKey(events), ratio5: null, n5: 0, ratio7: null, n7: 0, base5: null, base7: null, since, change: null, roles: {} };
   for (const [key, type] of counters) {
-    const kept = intervalRatios(observations, type, Math.max(cutoff, since ?? 0), between);
-    cal[`n${key}`] = kept.length;
-    if (kept.length >= CAL.minIntervals) cal[`ratio${key}`] = quantile(sortedNumbers(kept), CAL.quantile);
-    else if (since && sameSource && previous?.[`ratio${key}`] != null) {
-      cal[`ratio${key}`] = previous[`ratio${key}`];
-      cal[`n${key}`] = previous[`n${key}`];
+    const kept = intervalRatios(observations, type, Math.max(cutoff, since ?? 0), between, events);
+    // Right after a plan change the stored ratios stand until enough intervals exist.
+    const carried = since && sameSource;
+    cal[`n${key}`] = kept.observed.length;
+    if (kept.observed.length >= CAL.minIntervals) cal[`ratio${key}`] = quantile(sortedNumbers(kept.observed), CAL.quantile);
+    else if (carried && stored?.[`ratio${key}`] != null) {
+      cal[`ratio${key}`] = stored[`ratio${key}`];
+      cal[`n${key}`] = stored[`n${key}`];
     }
+    if (kept.base.length >= CAL.minIntervals) cal[`base${key}`] = quantile(sortedNumbers(kept.base), CAL.quantile);
+    else if (carried) cal[`base${key}`] = stored?.[`base${key}`] ?? null;
     if (changed[key]) {
-      cal[`ratio${key}`] = changed[key].r;
+      cal[`ratio${key}`] = changed[key].ratio;
+      cal[`base${key}`] = changed[key].base;
       cal[`n${key}`] = changed[key].n;
     }
   }
@@ -838,7 +856,7 @@ function loadCalibration() {
   }
 }
 
-const calibrationStale = (cal, now = Date.now()) => !cal || now - cal.at > CAL.fresh || cal.at > now;
+const calibrationStale = (cal, now = Date.now(), events = loadEvents()) => !calibrationCurrent(cal, events) || now - cal.at > CAL.fresh || cal.at > now;
 
 function saveCalibration(cal) {
   const file = calibrationFile();
@@ -1086,4 +1104,5 @@ module.exports = {
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, priceModel, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, LAUNCH_ROLES, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
+  loadEvents, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce,
 };
