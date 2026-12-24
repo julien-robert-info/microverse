@@ -279,6 +279,9 @@ test("T4 a calibration computed during the event keeps the observed ratios and i
     assert.equal(out.agentCost.points, 10);
   }
   check(JSON.parse(readFileSync(join(fx.acc.data, "calibration.json"), "utf8")));
+  const text = (eventsNow) => script("orch-quota", ["--file", file, "--calibrate", "--no-write"], fx.cwd, { ...fx.acc.env, MICROVERSE_EVENTS_FILE: eventsNow }).out;
+  assert.match(text(events), /^5h: 2 points\/\$ \(\d+ intervals\), 4 at factor 1\r?$/m);
+  assert.match(text(NONE), /^5h: 2 points\/\$ \(\d+ intervals\)\r?$/m);
 });
 
 test("T4 a missing ratio stays null during the event and the default cost is kept", () => {

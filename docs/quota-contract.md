@@ -379,8 +379,9 @@ in force on a counter the largest factor applies, not the product.
 - Agents are costed, by `orch-quota` and the hook, at the calibration's ratios
   at factor 1 (`base5`, `base7`, 4) divided by the factor in force
   (`calibrationInForce`). `--agent-cost` and the 6 points of a conversation are
-  not divided. The factor is the one of the moment of the launch, for the whole
-  run.
+  not divided. The factor is the one in force at the time of the reading, for the
+  launch to come and the agents already running: a launch just before an end is
+  judged at the event's factor, though its usage mostly falls after it.
 - An event changes neither the end reserve nor the periods.
 - While an event is in force the text reading has `Event: <id>, usage counts
   1/<factor> until <date>` after `Counters:`.
@@ -436,7 +437,7 @@ in force on a counter the largest factor applies, not the product.
 | `base5`, `base7` | number, the same at factor 1 (3.5): an interval inside an event is multiplied by its factor, one across its start or end is left out. A plan change is detected on these, and agent costs come from `base5` | `null`: fewer than 5 usable intervals; absent in a file written before: see `eventsKey` | same |
 | `n5`, `n7` | integer, intervals behind `ratio5`, `ratio7` (`base*` may rest on fewer) | 0 when none | same |
 | `since` | number, ms epoch of a detected plan change, the window then starts there | `null`: no change in the last 14 days | same |
-| `change` | string, the notice of a plan change, for display | `null` | same |
+| `change` | string, the notice of a plan change, for display; its ratios are those at factor 1 (`base*`) | `null` | same |
 | `roles.<role>` | `{n, median}` for `rick`, `morty`, `council` | all three keys always present | same |
 | `roles.*.n` | integer, finished runs priced | | |
 | `roles.*.median` | number, API-equivalent dollars of one run | `null`: fewer than 5 runs | |
