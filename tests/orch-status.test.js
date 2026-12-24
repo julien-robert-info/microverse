@@ -612,3 +612,33 @@ test("T5: the header shows the organisation, its review policy and the roles it 
   writeFileSync(join(dir, ".claude", "orchestration", "organisation.json"), "{ nope");
   assert.match(script("orch-status", [], dir).out, /^microverse status:.*\norganisation file invalid, defaults apply/);
 });
+
+// An events file with one promotion in force around now.
+function promoFile() {
+  const file = join(mkdtempSync(join(tmpdir(), "microverse-events-")), "events.json");
+  const now = Date.now();
+  writeFileSync(file, JSON.stringify([{ id: "promo", start: new Date(now - 24 * HOUR).toISOString(), end: new Date(now + 72 * HOUR).toISOString(), factor: 1.5, counters: ["five-hour", "seven-day"], source: "https://example.com/promo" }]));
+  return file;
+}
+
+test("T8: the Event line follows Counters and is orch-quota's own, plain and verbose", () => {
+  const { dir } = makeRepo(PROFILE);
+  const file = quotaFile(0.2, 0.1);
+  const env = { MICROVERSE_EVENTS_FILE: promoFile() };
+  const own = script("orch-quota", ["--file", file, "--no-write"], dir, env).out.split("\n").find((l) => l.startsWith("Event:"));
+  assert.match(own, /^Event: promo, usage counts 1\/1\.5 until /);
+  for (const extra of [[], ["--verbose"]]) {
+    const out = script("orch-status", [...extra, "--file", file], dir, env).out;
+    const lines = sectionOf(out, "Quota").split("\n").map((l) => l.trim());
+    const i = lines.findIndex((l) => l.startsWith("Counters:"));
+    assert.ok(i >= 0, out);
+    assert.equal(lines[i + 1], own.trim(), out);
+  }
+});
+
+test("T8: no Event line without a promotion", () => {
+  const { dir } = makeRepo(PROFILE);
+  const out = script("orch-status", ["--verbose", "--file", quotaFile(0.2, 0.1)], dir).out;
+  assert.match(out, /Counters:/);
+  assert.doesNotMatch(out, /Event:/);
+});
