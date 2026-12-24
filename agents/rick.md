@@ -62,19 +62,10 @@ Sections in this order:
    data. Split into several briefs when two zones can be worked in parallel.
 4. **Risky zones** for the review (`council`): arithmetic on amounts or units,
    keys, migrations, deletions, concurrency, with the file or function.
-5. **To confirm with the user**: the questions left after the sort, each
-   written to the template of `questions.md`: the concept first in the
-   user's words, a real example, what each option changes for them, a
-   figure when the subject is abstract. The Board pane reads these blocks
-   (the keywords work in English or French), so keep the format exactly
-   (another option shape gets no buttons):
-   - a heading `### Q<n>. <question>`;
-   - the context, in one or more paragraphs;
-   - one bullet per option, `- **a.** <title> : <what it changes>`;
-   - a paragraph starting `**Recommendation: a.**` (`**Recommandation : a.**`),
-     left out when you recommend none;
-   - a last paragraph starting `**Waits:**` (`**Attend :**`), what waits on the
-     answer.
+5. **To confirm with the user**: the questions left after the sort, each in
+   the exact block of `questions.md` § 3 (the Board pane reads it; keywords in
+   English or French: `Recommandation`, `Attend`).
+6. **Open items**: each leftover is a box in the notes (`orch-open --syntax`).
 
 ## Report
 Write it in the language of the prompt, at most 15 lines; the detail is in the

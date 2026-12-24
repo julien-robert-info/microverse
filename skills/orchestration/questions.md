@@ -30,9 +30,8 @@ Always the user's, even when one option looks better:
 Anything else is settled alone when it can be undone cheaply, and asked only
 when it cannot. The orchestrator sorts a `rick`'s questions again: it knows
 more than the notes do. A request for an action (open a screen, push, delete
-folders) is not a question: it goes to "What remains to ask" (SKILL.md § 6),
-unnumbered. Never offer an option that is impossible or breaks the project's
-rules.
+folders) is not a question: it is an unnumbered `[?]` box (SKILL.md § 6).
+Never offer an option that is impossible or breaks the project's rules.
 
 ## 2. Report what was settled alone
 

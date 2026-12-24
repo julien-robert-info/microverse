@@ -16,7 +16,7 @@ leaving, pause, wrap up are examples):
    few words, notes section), the discussion in progress (what the user last
    asked, what awaits their answer) and the path of this conversation's
    transcript (the "Transcript of this conversation" line the `SessionStart`
-   hook gave at the start);
+   hook gave at the start); cite or park what `orch-open --missing` lists;
 4. last message: `▶` "Ready to shut down", with the questions.
 
 ## Unannounced shutdown
