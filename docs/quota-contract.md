@@ -383,6 +383,9 @@ in force on a counter the largest factor applies, not the product.
   launch to come and the agents already running: a launch just before an end is
   judged at the event's factor, though its usage mostly falls after it.
 - An event changes neither the end reserve nor the periods.
+- An ended promotion stays in `events.json` for at least 14 days after its end
+  (the calibration window): without it its intervals count as ordinary ones and
+  agents are costed too low until they leave the window.
 - While an event is in force the text reading has `Event: <id>, usage counts
   1/<factor> until <date>` after `Counters:`.
 

@@ -327,6 +327,7 @@ test("a window narrowed more than 14 days ago is dropped, with the ratio it kept
   withStored(fx, { ratio5: 2, ratio7: null, since: Date.now() - 20 * 24 * HOUR });
   run(fx, ["--calibrate"]);
   assert.equal(stored(fx.acc).ratio5, null);
+  assert.equal(stored(fx.acc).base5, null);
   assert.equal(stored(fx.acc).since, null);
 });
 
