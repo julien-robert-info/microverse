@@ -86,7 +86,7 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `counters.*.source` | `"extension"` or `"statusline"` (the status line readings, `orch-reading` and the history all say `"statusline"`) | never absent | same |
 | `event` | `{id, factor, start, end, counters, source}` or `null`: the dated promotion in force (3.5); `start` and `end` are ms epoch, `counters` lists `"five-hour"` and/or `"seven-day"` | `null`: none in force | `currentEvent` |
 | `limits.target` | number, % (weekly target, default 98) | never absent | option `--target` |
-| `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve`; the option's value even when an event drops the reserve (3.5): `periods` shows the effect |
+| `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve` |
 | `limits.reserveDays` | integer 0-6, days (default 5) | never absent | option `--reserve-days` |
 | `limits.fiveHour` | number, % (default 90) | never absent | option `--five-hour` |
 | `period.name` | `"first days"`, `"last days"` or `"whole window"`; a label to show, not a value to test | never absent | `quotaState` |
@@ -376,12 +376,12 @@ absent or unreadable file means no promotion, never an error. When several are
 in force on a counter the largest factor applies, not the product.
 `MICROVERSE_EVENTS_FILE` names another file (tests).
 
-- Calibration ratios are stored at factor 1 (4); agents are costed, by
-  `orch-quota` and the hook, at the ratios divided by the factor in force
+- Agents are costed, by `orch-quota` and the hook, at the calibration's ratios
+  at factor 1 (`base5`, `base7`, 4) divided by the factor in force
   (`calibrationInForce`). `--agent-cost` and the 6 points of a conversation are
-  not divided.
-- The end reserve is 0 only when one `seven-day` event covers the whole weekly
-  window (`eventReserve`), else it is whole.
+  not divided. The factor is the one of the moment of the launch, for the whole
+  run.
+- An event changes neither the end reserve nor the periods.
 - While an event is in force the text reading has `Event: <id>, usage counts
   1/<factor> until <date>` after `Counters:`.
 
@@ -391,11 +391,14 @@ in force on a counter the largest factor applies, not the product.
   `~/.claude/microverse/calibration.json`. (`quota-guard` runs with the first
   set and the Bash tool without it: it clears the variable to read the second,
   as `orch-quota` does.)
-- Producer: `orch-quota` only, when the stored one is older than 6 hours, has
-  no `normalized` mark, or with `--calibrate`; never with `--no-write` (it is then computed in memory).
+- Producer: `orch-quota` only, when the stored one is older than 6 hours, was
+  computed with other events than those loaded now (`eventsKey` differs or is absent, or `base5` or
+  `base7` is absent), or with `--calibrate`; never with `--no-write`
+  (it is then computed in memory).
 - Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`ratio5`,
-  `ratio7`). The ratios are at factor 1: during a promotion (3.5) a reader that
-  costs usage divides them by the factor in force.
+  `ratio7`). The division by the factor in force is made on a copy, never in the
+  file. A calibration computed with other events is not divided: the hook, which
+  does not recompute, costs agents at its `ratio5`.
 - Version: none stored today (`v` is absent from the file); the shape below is
   v1 by the version rule.
 
@@ -403,11 +406,13 @@ in force on a counter the largest factor applies, not the product.
 {
   "at": 1900000000000,
   "source": "extension",
-  "normalized": true,
+  "eventsKey": "[]",
   "ratio5": 3.2,
   "n5": 6,
   "ratio7": null,
   "n7": 0,
+  "base5": 3.2,
+  "base7": null,
   "since": null,
   "change": null,
   "roles": {
@@ -426,9 +431,10 @@ in force on a counter the largest factor applies, not the product.
 |---|---|---|---|
 | `at` | number, ms epoch of the computation | never absent (a file without a numeric `at` is not read) | `computeCalibration` |
 | `source` | `"extension"` or `"statusline"`, the single source of the intervals | never absent | `orch-quota` |
-| `normalized` | `true`: the ratios are at factor 1 (3.5) | absent in a file written before: it is recomputed, neither compared for a plan change nor read for `since`, and never divided | same |
-| `ratio5`, `ratio7` | number, points of the counter per API-equivalent dollar at factor 1 (low quartile of the interval ratios; an interval inside an event is multiplied by its factor, one across its start or end is left out) | `null`: fewer than 5 usable intervals | `computeCalibration` |
-| `n5`, `n7` | integer, intervals behind the ratio | 0 when none | same |
+| `eventsKey` | string, fingerprint of the events loaded at the computation (id, start, end, factor, counters), whatever their order; to compare, not to parse | absent in a file written before: it is recomputed, neither compared for a plan change nor read for `since`, and never divided | same |
+| `ratio5`, `ratio7` | number, points of the counter per API-equivalent dollar as observed (low quartile of the interval ratios, those inside or across an event included) | `null`: fewer than 5 usable intervals | `computeCalibration` |
+| `base5`, `base7` | number, the same at factor 1 (3.5): an interval inside an event is multiplied by its factor, one across its start or end is left out. A plan change is detected on these, and agent costs come from `base5` | `null`: fewer than 5 usable intervals; absent in a file written before: see `eventsKey` | same |
+| `n5`, `n7` | integer, intervals behind `ratio5`, `ratio7` (`base*` may rest on fewer) | 0 when none | same |
 | `since` | number, ms epoch of a detected plan change, the window then starts there | `null`: no change in the last 14 days | same |
 | `change` | string, the notice of a plan change, for display | `null` | same |
 | `roles.<role>` | `{n, median}` for `rick`, `morty`, `council` | all three keys always present | same |
@@ -436,7 +442,7 @@ in force on a counter the largest factor applies, not the product.
 | `roles.*.median` | number, API-equivalent dollars of one run | `null`: fewer than 5 runs | |
 | `cells.<key>` | `{n, median}` over the same runs as `roles`, keyed `role/model/effort` (`morty/sonnet/medium`) and `role/model` (all efforts); `model` is the family (`opus`, `sonnet`, `haiku`, `fable`, else `other`), the effort the one the transcript carries, else the role's default. Keys exist only for runs seen | absent in a file written before cells; `median` `null`: fewer than 5 runs | same |
 
-The cost of one agent of a cell (`agentCostOf`, used by `orch-quota` and the hook, 5.2) is `ratio5 * median`, `ratio5` divided by the factor in force (3.5), of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
+The cost of one agent of a cell (`agentCostOf`, used by `orch-quota` and the hook, 5.2) is `base5` divided by the factor in force (3.5; `ratio5` as it stands for a calibration computed with other events), times the `median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
 JSON reading (1.1) holds this object, or `null`.
 
 ## 5. Verdict
