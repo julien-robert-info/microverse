@@ -22,7 +22,7 @@ const MIN_WINDOW = 100e3;
 const MAX_WINDOW = 1e6;
 const MARGIN = 20e3;
 const TAIL_BYTES = 512 * 1024;
-const LOCAL_MD_LINES = 60;
+const LOCAL_MD_LINES = 80;
 const LOCAL_MD_BYTES = 6144;
 
 function main() {

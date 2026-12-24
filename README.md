@@ -254,7 +254,7 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | `PreToolUse` `powershell-guard` (`PowerShell`) | denies a PowerShell command that runs a `bin/` script by name (Windows opens an "Open with" dialog) |
 | `PreToolUse` `trace-launch`, `PostToolUse` `trace-merge`, `SubagentStop` `trace-stop` | record launches, merges and stops when `trace_dir` is set; format in [docs/traces.md](docs/traces.md) |
 | `UserPromptExpansion` `status-command`, `doctor-command` | answer `/microverse:status` and `/microverse:doctor` with no model request |
-| `UserPromptSubmit` `context-guard` | warns when the context nears or passes the auto-compaction window, when `autoCompactWindow` looks wrong, or when `CLAUDE.local.md` exceeds 60 lines or 6 KB |
+| `UserPromptSubmit` `context-guard` | warns when the context nears or passes the auto-compaction window, when `autoCompactWindow` looks wrong, or when `CLAUDE.local.md` exceeds 80 lines or 6 KB |
 | `UserPromptSubmit` `inbox-hook` | in a project with an approved profile, shows the inbox events waiting for it (10 at most) and tells the orchestrator to apply and acknowledge them; silent otherwise |
 | `SessionStart` `after-compact` (`compact\|startup\|resume\|clear`) | in a project with a profile, loads the orchestration skill and lists the agent worktrees; silent without a profile |
 | `Stop` `state-guard` | in the main worktree of a project with a profile and a `CLAUDE.local.md`, refuses once to end the turn when the last merge commit (newer than the file) or an agent worktree branch is absent from the file; silent otherwise |

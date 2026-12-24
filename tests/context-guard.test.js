@@ -66,7 +66,7 @@ test("the approach warning is given once, and re-armed after a compaction", () =
 test("a /microverse:status prompt leaves the state alone and the next prompt still gets the warning", () => {
   const ctx = setup();
   transcript(ctx, 135000);
-  writeFileSync(join(ctx.project, "CLAUDE.local.md"), `${Array.from({ length: 70 }, (_, i) => `line ${i}`).join("\n")}\n`);
+  writeFileSync(join(ctx.project, "CLAUDE.local.md"), `${Array.from({ length: 90 }, (_, i) => `line ${i}`).join("\n")}\n`);
   for (const prompt of ["/microverse:status", "  /microverse:status abc1234", "\n\t/microverse:status"]) {
     const r = run(ctx, { prompt });
     assert.equal(r.status, 0);
@@ -75,7 +75,7 @@ test("a /microverse:status prompt leaves the state alone and the next prompt sti
   }
   const other = run(ctx, { prompt: "status please" });
   assert.match(message(other), /context 135K, auto-compaction at 150K/);
-  assert.match(message(other), /CLAUDE\.local\.md has 70 lines/);
+  assert.match(message(other), /CLAUDE\.local\.md has 90 lines/);
 });
 
 test("the window comes from the plugin option", () => {
@@ -190,14 +190,14 @@ test("the context is read from the tail of a large transcript", () => {
   assert.match(message(run(ctx, {})), /context 170K is past/);
 });
 
-test("CLAUDE.local.md warns above 60 lines, once per session", () => {
+test("CLAUDE.local.md warns above 80 lines, once per session", () => {
   const ctx = setup();
   transcript(ctx, 1000);
   const lines = (n) => `${Array.from({ length: n }, (_, i) => `line ${i}`).join("\n")}\n`;
-  writeFileSync(join(ctx.project, "CLAUDE.local.md"), lines(60));
+  writeFileSync(join(ctx.project, "CLAUDE.local.md"), lines(80));
   assert.equal(run(ctx, {}).stdout, "");
-  writeFileSync(join(ctx.project, "CLAUDE.local.md"), lines(61));
-  assert.match(message(run(ctx, {})), /CLAUDE\.local\.md has 61 lines/);
+  writeFileSync(join(ctx.project, "CLAUDE.local.md"), lines(81));
+  assert.match(message(run(ctx, {})), /CLAUDE\.local\.md has 81 lines/);
   assert.equal(run(ctx, {}).stdout, "");
 });
 
@@ -231,16 +231,16 @@ test("the bytes warning is given once per session", () => {
 test("the lines and bytes warnings fire together and independently", () => {
   const ctx = setup();
   transcript(ctx, 1000);
-  writeMd(ctx, `${Array.from({ length: 70 }, () => "x".repeat(100)).join("\n")}\n`);
+  writeMd(ctx, `${Array.from({ length: 90 }, () => "x".repeat(100)).join("\n")}\n`);
   const out = message(run(ctx, {}));
-  assert.match(out, /CLAUDE\.local\.md has 70 lines \(limit 60\)/);
-  assert.match(out, /CLAUDE\.local\.md is 7070 bytes \(limit 6144\)/);
+  assert.match(out, /CLAUDE\.local\.md has 90 lines \(limit 80\)/);
+  assert.match(out, /CLAUDE\.local\.md is 9090 bytes \(limit 6144\)/);
   // The line warning spent does not hide a later bytes warning, and vice versa.
   const ctx2 = setup();
   transcript(ctx2, 1000);
-  writeMd(ctx2, `${Array.from({ length: 70 }, () => "z").join("\n")}\n`);
+  writeMd(ctx2, `${Array.from({ length: 90 }, () => "z").join("\n")}\n`);
   const lineOnly = message(run(ctx2, {}));
-  assert.match(lineOnly, /70 lines/);
+  assert.match(lineOnly, /90 lines/);
   assert.doesNotMatch(lineOnly, /bytes/);
   writeMd(ctx2, "w".repeat(7000));
   const bytesOnly = message(run(ctx2, {}));
@@ -271,14 +271,14 @@ function hubSetup({ registered = true } = {}) {
   return ctx;
 }
 
-test("T5: in the hub, CLAUDE.local.md warns above 60 lines and the compaction warning is given", () => {
+test("T5: in the hub, CLAUDE.local.md warns above 80 lines and the compaction warning is given", () => {
   const ctx = hubSetup();
   transcript(ctx, 1000);
   const lines = (n) => `${Array.from({ length: n }, (_, i) => `line ${i}`).join("\n")}\n`;
-  writeMd(ctx, lines(60));
+  writeMd(ctx, lines(80));
   assert.equal(run(ctx, {}).stdout, "");
-  writeMd(ctx, lines(61));
-  assert.match(message(run(ctx, {})), /CLAUDE\.local\.md has 61 lines/);
+  writeMd(ctx, lines(81));
+  assert.match(message(run(ctx, {})), /CLAUDE\.local\.md has 81 lines/);
   transcript(ctx, 135000, "m2");
   assert.equal(message(run(ctx, {})), APPROACH(135, 150));
 });
