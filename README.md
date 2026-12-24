@@ -271,7 +271,7 @@ is left for one more agent (an active conversation of another project keeps 6 po
 above the pacing line or the 5-hour reading is over 15 minutes old. In a
 non-interactive run (`claude -p`) the prompt cannot be answered, so the launch
 is denied with the reason. The hook only reads; with no weekly reading, or on
-any error, the launch goes through.
+any error, the launch goes through. During a dated promotion where usage counts less (`scripts/quota/events.json`), `orch-quota` and the hook cost each agent accordingly and drop the end reserve when the promotion covers the whole weekly window.
 
 ## Configuration
 

@@ -7,7 +7,7 @@ below, so a change of output fails there first.
 The component is `bin/orch-quota`, `bin/orch-reading`, `scripts/statusline.js`,
 `scripts/quota-guard.js` and the quota functions of `scripts/orch-lib.js`.
 The readings, mode, limits and pacing code lives in `scripts/quota/` (`readings.js`,
-`mode.js`, `pace.js`); `orch-lib.js` re-exports it and the modules never require it.
+`mode.js`, `pace.js`, and `events.js` with its `events.json`, 3.5); `orch-lib.js` re-exports it and the modules never require it.
 
 ## Version rule
 
@@ -55,6 +55,7 @@ first, then `mode`.
     "five": { "used": 17, "resetsAt": 1900007200000, "observedAt": 1900000000000, "source": "extension" },
     "week": { "used": 42, "resetsAt": 1900172800000, "observedAt": 1900000000000, "source": "statusline" }
   },
+  "event": null,
   "limits": { "target": 98, "reserve": 30, "reserveDays": 5, "fiveHour": 90 },
   "period": { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 },
   "periods": [
@@ -83,8 +84,9 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `counters.*.resetsAt` | number, ms epoch | never absent | the reading with the latest `observedAt` of the current window |
 | `counters.*.observedAt` | number, ms epoch | never absent | same |
 | `counters.*.source` | `"extension"` or `"statusline"` (the status line readings, `orch-reading` and the history all say `"statusline"`) | never absent | same |
+| `event` | `{id, factor, start, end, counters, source}` or `null`: the dated promotion in force (3.5); `start` and `end` are ms epoch, `counters` lists `"five-hour"` and/or `"seven-day"` | `null`: none in force | `currentEvent` |
 | `limits.target` | number, % (weekly target, default 98) | never absent | option `--target` |
-| `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve` |
+| `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve`; the option's value even when an event drops the reserve (3.5): `periods` shows the effect |
 | `limits.reserveDays` | integer 0-6, days (default 5) | never absent | option `--reserve-days` |
 | `limits.fiveHour` | number, % (default 90) | never absent | option `--five-hour` |
 | `period.name` | `"first days"`, `"last days"` or `"whole window"`; a label to show, not a value to test | never absent | `quotaState` |
@@ -170,7 +172,7 @@ form; `advice.more` never exceeds `max(0, maxAgents - running.total)`. In the
 off form `running` has the metered shape, `points` always `null`.
 
 Exit code 0, and no `error` key: off is a normal answer, not a failure.
-Absent: `counters`, `limits`, `period`, `periods`, `pace`, `agentCost`,
+Absent: `counters`, `event`, `limits`, `period`, `periods`, `pace`, `agentCost`,
 `history`. `warnings` is absent when there is none (unlike metered, where it is
 an empty array). `reason` is one of `quota_mode=off`, `no quota windows, from
 get_usage`, `no quota windows, said by the user`, `no counter source`. The text
@@ -364,16 +366,36 @@ non-numeric value is unset (never 0; an explicit `0` is a value). The reserve
 is `--reserve` while set, else `--weekday-reserve` (the old name), else 30. `--no-write` skips the installed status line refresh, the pruning
 of old readings and history, and the saving of the calibration.
 
+### 3.5 Dated promotions: `scripts/quota/events.json`
+
+A list of `{ id, start, end, factor, counters, source }`, shipped with the
+plugin: `start` and `end` are ISO-8601 in UTC (ending in `Z`), `start` included
+and `end` excluded; `factor` 2 means the same usage takes half the points of the
+counters listed (`five-hour`, `seven-day`). An invalid entry is ignored, an
+absent or unreadable file means no promotion, never an error. When several are
+in force on a counter the largest factor applies, not the product.
+`MICROVERSE_EVENTS_FILE` names another file (tests).
+
+- Calibration ratios are stored at factor 1 (4); agents are costed, by
+  `orch-quota` and the hook, at the ratios divided by the factor in force
+  (`calibrationInForce`). `--agent-cost` and the 6 points of a conversation are
+  not divided.
+- The end reserve is 0 only when one `seven-day` event covers the whole weekly
+  window (`eventReserve`), else it is whole.
+- While an event is in force the text reading has `Event: <id>, usage counts
+  1/<factor> until <date>` after `Counters:`.
+
 ## 4. Calibration: `calibration.json`
 
 - Location: `$CLAUDE_PLUGIN_DATA/calibration.json`, else
   `~/.claude/microverse/calibration.json`. (`quota-guard` runs with the first
   set and the Bash tool without it: it clears the variable to read the second,
   as `orch-quota` does.)
-- Producer: `orch-quota` only, when the stored one is older than 6 hours or
-  with `--calibrate`; never with `--no-write` (it is then computed in memory).
+- Producer: `orch-quota` only, when the stored one is older than 6 hours, has
+  no `normalized` mark, or with `--calibrate`; never with `--no-write` (it is then computed in memory).
 - Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`ratio5`,
-  `ratio7`).
+  `ratio7`). The ratios are at factor 1: during a promotion (3.5) a reader that
+  costs usage divides them by the factor in force.
 - Version: none stored today (`v` is absent from the file); the shape below is
   v1 by the version rule.
 
@@ -381,6 +403,7 @@ of old readings and history, and the saving of the calibration.
 {
   "at": 1900000000000,
   "source": "extension",
+  "normalized": true,
   "ratio5": 3.2,
   "n5": 6,
   "ratio7": null,
@@ -403,7 +426,8 @@ of old readings and history, and the saving of the calibration.
 |---|---|---|---|
 | `at` | number, ms epoch of the computation | never absent (a file without a numeric `at` is not read) | `computeCalibration` |
 | `source` | `"extension"` or `"statusline"`, the single source of the intervals | never absent | `orch-quota` |
-| `ratio5`, `ratio7` | number, points of the counter per API-equivalent dollar (low quartile of the interval ratios) | `null`: fewer than 5 usable intervals | `computeCalibration` |
+| `normalized` | `true`: the ratios are at factor 1 (3.5) | absent in a file written before: it is recomputed, neither compared for a plan change nor read for `since`, and never divided | same |
+| `ratio5`, `ratio7` | number, points of the counter per API-equivalent dollar at factor 1 (low quartile of the interval ratios; an interval inside an event is multiplied by its factor, one across its start or end is left out) | `null`: fewer than 5 usable intervals | `computeCalibration` |
 | `n5`, `n7` | integer, intervals behind the ratio | 0 when none | same |
 | `since` | number, ms epoch of a detected plan change, the window then starts there | `null`: no change in the last 14 days | same |
 | `change` | string, the notice of a plan change, for display | `null` | same |
@@ -412,7 +436,7 @@ of old readings and history, and the saving of the calibration.
 | `roles.*.median` | number, API-equivalent dollars of one run | `null`: fewer than 5 runs | |
 | `cells.<key>` | `{n, median}` over the same runs as `roles`, keyed `role/model/effort` (`morty/sonnet/medium`) and `role/model` (all efforts); `model` is the family (`opus`, `sonnet`, `haiku`, `fable`, else `other`), the effort the one the transcript carries, else the role's default. Keys exist only for runs seen | absent in a file written before cells; `median` `null`: fewer than 5 runs | same |
 
-The cost of one agent of a cell (`agentCostOf`, used by `orch-quota` and the hook, 5.2) is `ratio5 * median` of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
+The cost of one agent of a cell (`agentCostOf`, used by `orch-quota` and the hook, 5.2) is `ratio5 * median`, `ratio5` divided by the factor in force (3.5), of the first level with at least 5 runs among `role/model/effort`, `role/model`, `roles.<role>`; else 15. With `--calibrate`, the `calibration` key of the
 JSON reading (1.1) holds this object, or `null`.
 
 ## 5. Verdict
