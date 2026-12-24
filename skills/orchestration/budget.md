@@ -129,6 +129,11 @@ order of the user and of the hub; only between missions of equal rank, already
 validated, start with the most expensive one. Tell the user when nothing more
 is ready. The advice, the ceiling and the reserve still apply.
 
+A promotion the user reports and `orch-event list` does not show: ask for its
+end date with its time zone, run `orch-event add --end <date>`, then
+`orch-quota` again. It ended early or moved: `orch-event end <name>`; it does
+not cover their plan: `orch-event refuse <name>`.
+
 ## Cost, to decide
 
 - Most of the cost is the main conversation's context, re-read at every

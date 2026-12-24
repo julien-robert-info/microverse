@@ -221,6 +221,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 |---|---|
 | `orch-quota` | reads the quota counters and advises the launch pace; `--launch role[/model[/effort]]` prices the launch by its cell; with a hub registry, keeps room for active projects of a better rank and stops a paused project (`priority` in `--json`); `--calibrate`, `--mode auto\|off`, `--no-write`, `--json` |
 | `orch-reading` | under Claude Desktop, records counters from `get_usage` as a reading; `--none` records that the plan has no quota windows |
+| `orch-event` | declares a quota promotion by hand: `list`, `add --end <date>`, `end`, `refuse`, `restore` |
 | `orch-usage` | tokens and cost per model, per agent run (`--agents`) or per session (`--context`) |
 | `orch-report` | series report in Markdown; `--json` |
 | `orch-status` | plain-text overview behind `/microverse:status`, with an `Event:` line while a quota promotion runs |
