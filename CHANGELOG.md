@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: the quota types (`types/board.d.ts`) say what `orch-quota --json` prints, the error form apart, and a test compares both ways; the output does not change.
+
 - Orchestration skill and `rick`: leftovers and requests to the user are written as to-do boxes in the notes (`[?]` for a request, its id named in the state file) instead of a list in the state file; `rick` no longer repeats the question block of `questions.md`.
 
 - Board: while a quota promotion runs, the header shows it on every tab (`Quota x2 until …`, a countdown in the last 24 h) and the week curve marks its zone when it covers the week counter. `orch-status` prints `orch-quota`'s `Event:` line, and `budget.md` says how to launch during a promotion.
