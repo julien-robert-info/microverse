@@ -192,12 +192,6 @@ exists at all and the extension file was not explicitly named or is readable.
 Exit code 1. Raised when no source has any reading, or when no weekly window is
 current. `error` is a sanitised single-line string, for display. No other key.
 
-Known gap with `types/board.d.ts` (reported, not corrected): `QuotaMetered`
-has no `v`, no `project`; `running.others` is typed `number` (it can be
-`null`); `period` and `pace` are typed nullable (never `null` in the output);
-`QuotaOff.v` is optional (always present); `QuotaMetered.calibration` is not
-declared; the error form is `ErrorJson = { error: string }` without `v`.
-
 ## 2. Readings and records
 
 ### 2.1 Reading file: `~/.claude/microverse/statusline/<session>.json`

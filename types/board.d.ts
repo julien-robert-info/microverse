@@ -119,9 +119,48 @@ export type QuotaCounter = {
   source: string
 } | null
 
+export type QuotaAdvice = { level: string; text: string; more: number }
+
+// Where each option's value came from.
+export type QuotaOptionSource = 'flag' | 'env' | 'local' | 'project' | 'user' | 'weekday_reserve' | 'default'
+
+export type QuotaOptionSources = {
+  week_target: QuotaOptionSource
+  end_reserve: QuotaOptionSource
+  end_reserve_days: QuotaOptionSource
+  five_hour_limit: QuotaOptionSource
+  quota_file: QuotaOptionSource
+  max_agents: QuotaOptionSource
+  quota_mode: QuotaOptionSource
+}
+
+// The cost of the finished runs of a role or a cell, in API-equivalent dollars.
+export type QuotaRunCost = { n: number; median: number | null }
+
+// `calibration.json` (docs/quota-contract.md § 4). The optional keys are absent
+// from a file written by an older install, printed when a new computation fails.
+export type QuotaCalibration = {
+  at: number
+  source: 'extension' | 'statusline'
+  eventsKey?: string
+  ratio5: number | null
+  n5: number
+  ratio7: number | null
+  n7: number
+  base5?: number | null
+  base7?: number | null
+  since: number | null
+  change: string | null
+  roles: { rick: QuotaRunCost; morty: QuotaRunCost; council: QuotaRunCost }
+  cells?: Record<string, QuotaRunCost>
+}
+
 // `orch-quota --json` with counters.
 export type QuotaMetered = {
+  v: 1
   mode: 'metered'
+  // The main worktree of the working directory, else that directory.
+  project: string
   counters: { five: QuotaCounter; week: QuotaCounter }
   // The dated promotion in force, times in ms.
   event: {
@@ -132,28 +171,48 @@ export type QuotaMetered = {
     counters: ('five-hour' | 'seven-day')[]
     source: string
   } | null
-  limits: { target: number; reserve: number; reserveDays?: number; fiveHour: number }
-  period: { name: string; start: number; end: number; target: number } | null
+  limits: { target: number; reserve: number; reserveDays: number; fiveHour: number }
+  period: { name: string; start: number; end: number; target: number }
   // Every period of the window, ordered and contiguous, as `orch-quota` cut them.
-  periods?: { name: string; start: number; end: number; target: number }[]
-  pace: { expected: number; actual: number; delta: number; left: number } | null
-  running: { total: number; others: number }
-  agentCost: { points: number; runs: number | null }
-  advice: { level: string; text: string; more: number }
+  periods: { name: string; start: number; end: number; target: number }[]
+  pace: { expected: number; actual: number; delta: number; left: number }
+  // `null`: the count was given with `--running`.
+  running: { total: number; others: number | null; conversations: number | null; points: number | null }
+  agentCost: {
+    points: number
+    runs: number | null
+    cell: string | null
+    source: 'given' | 'cell' | 'model' | 'role' | 'default'
+  }
+  // `null`: no usable registry, or the project is not in it.
+  priority: { rank: number; paused: boolean; reserve: number; ahead: string[] } | null
+  maxAgents: number
+  optionSources: QuotaOptionSources
+  advice: QuotaAdvice
   warnings: string[]
   history: { at: number; used: number; reset?: true }[]
+  // Only with `--calibrate`.
+  calibration?: QuotaCalibration | null
 }
 
 // `orch-quota --json` when the plan has no quota windows: no counters, no pace.
 export type QuotaOff = {
-  v?: 1
+  v: 1
   mode: 'off'
   reason: string
-  advice: { level: string; text: string; more: number }
+  running: { total: number; others: number | null; conversations: number | null; points: null }
+  maxAgents: number
+  optionSources: QuotaOptionSources
+  advice: QuotaAdvice
   warnings?: string[]
 }
 
+// What `orch-quota --json` prints. `orch-status` removes `v` from the object it
+// passes on: a reader of `OrchStatus` must not rely on it.
 export type QuotaJson = QuotaMetered | QuotaOff
+
+// The error form of `orch-quota --json`.
+export type QuotaError = { v: 1; error: string }
 
 export type ContextJson = {
   session: string

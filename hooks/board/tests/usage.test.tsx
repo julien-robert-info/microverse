@@ -103,6 +103,9 @@ type Scene = {
   five?: { used: number; ageMs: number }
   // What `orch-status` gave for quota.
   quota?: 'off' | 'error'
+  // What an older install gave: a shape that lacks fields of today's types,
+  // on purpose.
+  older?: 'no-periods' | 'no-pace' | 'off'
   running?: number
   // The last heavy read failed and kept this one.
   isStale?: boolean
@@ -117,44 +120,76 @@ type Scene = {
   } | null
 }
 
-const quotaOf = (scene: Scene) => ({
-  counters: {
-    five: {
-      used: scene.five?.used ?? 19,
-      resetsAt: NOW + HOUR,
-      observedAt: NOW - (scene.five?.ageMs ?? 0),
-      source: 'statusline',
-    },
-    week:
-      scene.week === null
-        ? null
-        : { ...(scene.week ?? { used: 17, resetsAt: NOW + 4 * DAY }), observedAt: NOW, source: 'statusline' },
-  },
-  limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
-  period: null,
-  periods: (() => {
-    const resetsAt = scene.week === null ? NOW + 4 * DAY : (scene.week?.resetsAt ?? NOW + 4 * DAY)
-    const split = resetsAt - 5 * DAY
+// Where `orch-quota` found each option: none is set.
+const OPTION_SOURCES = {
+  week_target: 'default',
+  end_reserve: 'default',
+  end_reserve_days: 'default',
+  five_hour_limit: 'default',
+  quota_file: 'default',
+  max_agents: 'default',
+  quota_mode: 'default',
+}
 
-    return [
-      { name: 'first days', start: resetsAt - 7 * DAY, end: split, target: 68 },
-      { name: 'last days', start: split, end: resetsAt, target: 98 },
-    ]
-  })(),
-  pace: { expected: scene.expected ?? 23, actual: 17, delta: -6, left: 81 },
-  running: { total: scene.running ?? 2, others: 0 },
-  agentCost: { points: 2, runs: null },
-  advice: { level: 'launch', text: 'Launch', more: 2 },
-  warnings: [],
-  ...(scene.event === undefined
-    ? {}
-    : { event: scene.event === null ? null : { id: 'demo-promo', source: 'demo', ...scene.event } }),
-  history: scene.history ?? [
-    { at: NOW - 2 * DAY, used: 5 },
-    { at: NOW - DAY, used: 11 },
-    { at: NOW - HOUR, used: 17 },
-  ],
-})
+const periodsOf = (scene: Scene) => {
+  const resetsAt = scene.week === null ? NOW + 4 * DAY : (scene.week?.resetsAt ?? NOW + 4 * DAY)
+  const split = resetsAt - 5 * DAY
+
+  return [
+    { name: 'first days', start: resetsAt - 7 * DAY, end: split, target: 68 },
+    { name: 'last days', start: split, end: resetsAt, target: 98 },
+  ]
+}
+
+const quotaOf = (scene: Scene) => {
+  const periods = periodsOf(scene)
+  // The period in force, picked as `orch-quota` does.
+  const period = periods.find(one => one.end > NOW) ?? periods.at(-1)
+
+  return {
+    v: 1,
+    mode: 'metered',
+    project: ROOT,
+    counters: {
+      five: {
+        used: scene.five?.used ?? 19,
+        resetsAt: NOW + HOUR,
+        observedAt: NOW - (scene.five?.ageMs ?? 0),
+        source: 'statusline',
+      },
+      week:
+        scene.week === null
+          ? null
+          : { ...(scene.week ?? { used: 17, resetsAt: NOW + 4 * DAY }), observedAt: NOW, source: 'statusline' },
+    },
+    limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
+    period,
+    periods,
+    pace: { expected: scene.expected ?? 23, actual: 17, delta: -6, left: 81 },
+    running: { total: scene.running ?? 2, others: 0, conversations: 0, points: 4 },
+    agentCost: { points: 2, runs: null, cell: null, source: 'default' },
+    priority: null,
+    maxAgents: 8,
+    optionSources: OPTION_SOURCES,
+    advice: { level: 'launch', text: 'Launch', more: 2 },
+    warnings: [],
+    event: scene.event ? { id: 'demo-promo', source: 'demo', ...scene.event } : null,
+    history: scene.history ?? [
+      { at: NOW - 2 * DAY, used: 5 },
+      { at: NOW - DAY, used: 11 },
+      { at: NOW - HOUR, used: 17 },
+    ],
+  }
+}
+
+const olderQuotaOf = (scene: Scene) => {
+  if (scene.older === 'off') {
+    return { mode: 'off', reason: 'no quota file' }
+  }
+  const { event: _, periods, ...rest } = quotaOf(scene)
+
+  return { ...rest, period: null, pace: null, ...(scene.older === 'no-pace' ? { periods } : {}) }
+}
 
 const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' | 'settings' = 'usage'): BoardData => {
   const runs = (scene.runs ?? RUNS).map(runOf)
@@ -182,8 +217,18 @@ const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' | 'settings' = 'usa
     report: null,
     agents: { since: NOW - 7 * DAY, runs, total: { cost: total, advisor: { calls: 0, cost: 0 } } },
     quota:
-      scene.quota === 'off'
-        ? { mode: 'off', reason: 'no quota file' }
+      scene.older !== undefined
+        ? olderQuotaOf(scene)
+        : scene.quota === 'off'
+        ? {
+            v: 1,
+            mode: 'off',
+            reason: 'no quota file',
+            running: { total: 0, others: 0, conversations: 0, points: null },
+            maxAgents: 8,
+            optionSources: OPTION_SOURCES,
+            advice: { level: 'off', text: 'no quota: no pacing', more: 0 },
+          }
         : scene.quota === 'error'
           ? { error: 'no quota file' }
           : quotaOf(scene),
@@ -781,3 +826,20 @@ test('E49d2-T6 a window wholly past the promotion has no zone nor legend entry',
   expect(zoneOf(sourceOf(tree))).toBeNull()
   expect(texts(tree)).not.toContain('Quota x2')
 })
+
+for (const surface of SURFACES) {
+  test(`R5 the quota of an older install still draws both tabs (${surface})`, async () => {
+    for (const older of ['no-periods', 'no-pace', 'off'] as const) {
+      const usage = texts(draw(surface, { older })).join(' ')
+      const cockpit = texts(drawCockpit(surface, { older })).join(' ')
+
+      expect(`${usage} ${cockpit}`).not.toMatch(/NaN|undefined|Infinity/)
+      expect(cockpit).not.toContain('actual')
+      if (older === 'off') {
+        expect(cockpit).toContain('Quota off: no quota file')
+      } else {
+        expect(cockpit).toContain('running on the account')
+      }
+    }
+  })
+}

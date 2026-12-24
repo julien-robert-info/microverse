@@ -342,3 +342,201 @@ test("T10 conversations: the field is documented, and typed as the output has it
   const { out } = metered();
   assert.ok(isInt(out.running.conversations));
 });
+
+// A reader of the type aliases of types/board.d.ts, limited to the syntax the
+// quota types use: it refuses anything else rather than skip it.
+const TYPES = readFileSync(join(ROOT, "types", "board.d.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+
+// The declaration of `name`, as a tree. Each reference is parsed anew, so that
+// every place a shared type is used must be exercised by itself.
+function declared(name) {
+  const head = new RegExp(`export type ${name}\\s*=`).exec(TYPES);
+  assert.ok(head, `types/board.d.ts declares ${name}`);
+  const token = /\s*('[^']*'|\[\]|\w+|[{}()<>|:;,?])/y;
+  token.lastIndex = head.index + head[0].length;
+  let next;
+  const advance = () => {
+    const at = token.lastIndex;
+    next = token.exec(TYPES)?.[1];
+    if (next === undefined) assert.equal(TYPES.slice(at).trim(), "", `unread syntax in ${name}`);
+  };
+  const take = (t) => {
+    assert.equal(next, t, `reading ${name}`);
+    advance();
+  };
+  const union = () => {
+    const options = [];
+    if (next === "|") advance();
+    for (;;) {
+      let type = primary();
+      while (next === "[]") {
+        advance();
+        type = { array: type };
+      }
+      options.push(type);
+      if (next !== "|") break;
+      advance();
+    }
+    return options.length === 1 ? options[0] : { union: options };
+  };
+  const primary = () => {
+    const t = next;
+    advance();
+    if (t === "{") {
+      const members = new Map();
+      while (next !== "}") {
+        const key = next;
+        assert.match(key, /^\w+$/, `a key of ${name}`);
+        advance();
+        const optional = next === "?";
+        if (optional) advance();
+        take(":");
+        members.set(key, { optional, type: union() });
+        if (next === ";" || next === ",") advance();
+      }
+      advance();
+      return { members };
+    }
+    if (t === "(") {
+      const inner = union();
+      take(")");
+      return inner;
+    }
+    if (t === "Record") {
+      take("<");
+      take("string");
+      take(",");
+      const values = union();
+      take(">");
+      return { record: values };
+    }
+    if (t.startsWith("'")) return { literal: t.slice(1, -1) };
+    if (/^\d+$/.test(t)) return { literal: Number(t) };
+    if (t === "true") return { literal: true };
+    if (t === "null") return { literal: null };
+    if (["string", "number", "boolean"].includes(t)) return { primitive: t };
+    assert.match(t, /^[A-Z]/, `unknown type ${t} in ${name}`);
+    return declared(t);
+  };
+  advance();
+  return union();
+}
+
+// The differences between `value` and `type`, both ways: a key of the value
+// that is not declared, a required key it lacks. `seen` collects the declared
+// keys met.
+function mismatches(value, type, path, seen) {
+  const wrong = [`${path}: ${JSON.stringify(value)} is not of the declared type`];
+  if (type.union) {
+    let best = null;
+    for (const option of type.union) {
+      const met = new Set();
+      const found = mismatches(value, option, path, met);
+      if (!found.length) {
+        for (const m of met) seen.add(m);
+        return [];
+      }
+      if (!best || found.length < best.length) best = found;
+    }
+    return best;
+  }
+  if ("literal" in type) return value === type.literal ? [] : wrong;
+  if (type.primitive) return typeof value === type.primitive ? [] : wrong;
+  if (type.array) return Array.isArray(value) ? value.flatMap((v, i) => mismatches(v, type.array, `${path}[${i}]`, seen)) : wrong;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return wrong;
+  if (type.record) return Object.entries(value).flatMap(([k, v]) => mismatches(v, type.record, `${path}.${k}`, seen));
+  const found = [];
+  for (const key of Object.keys(value)) if (!type.members.has(key)) found.push(`${path}.${key}: printed, not declared`);
+  for (const [key, member] of type.members) {
+    if (Object.hasOwn(value, key)) {
+      seen.add(member);
+      found.push(...mismatches(value[key], member.type, `${path}.${key}`, seen));
+    } else if (!member.optional) found.push(`${path}.${key}: declared, not printed`);
+  }
+  return found;
+}
+
+// The declared keys that no output carried, optional ones included.
+function unseen(type, seen, path) {
+  if (type.union) return type.union.flatMap((t) => unseen(t, seen, path));
+  if (type.array) return unseen(type.array, seen, `${path}[]`);
+  if (type.record) return unseen(type.record, seen, `${path}.*`);
+  if (!type.members) return [];
+  return [...type.members].flatMap(([key, member]) => [...(seen.has(member) ? [] : [`${path}.${key}`]), ...unseen(member.type, seen, `${path}.${key}`)]);
+}
+
+// Every output fits the declared type, and together they carry all its keys.
+function assertDeclared(name, outputs) {
+  const type = declared(name);
+  const seen = new Set();
+  for (const out of outputs) assert.deepEqual(mismatches(out, type, name, seen), []);
+  assert.deepEqual(unseen(type, seen, name), [], "declared keys that no output carries");
+}
+
+// A metered reading in which every optional part exists: a promotion in force,
+// a ranked project, a counter reset, agent runs to calibrate from.
+function fullReading() {
+  const { acc, cwd, file } = calibratable();
+  const now = Date.now();
+  acc.agent("proj-a", "a1", "microverse:morty", [{ ts: now - 24 * HOUR, dollars: 1 }], 20 * HOUR);
+  const events = join(acc.home, "events.json");
+  const day = (t) => new Date(t).toISOString();
+  writeFileSync(events, JSON.stringify([{ id: "demo", start: day(now - 24 * HOUR), end: day(now + 24 * HOUR), factor: 2, counters: ["five-hour", "seven-day"], source: "demo" }]));
+  const hub = join(acc.home, ".claude", "microverse");
+  mkdirSync(hub, { recursive: true });
+  writeFileSync(join(hub, "projects.json"), JSON.stringify({ projects: [{ name: "proj-a", root: cwd, rank: 1, paused: false }] }));
+  // The weekly counter fell between two readings, the later one flagged.
+  const { observations } = JSON.parse(readFileSync(file, "utf8"));
+  const week = observations.find((o) => o.periodType === "seven-day");
+  observations.push({ ...week, usedFraction: 0.4, observedAt: now - 2 * HOUR });
+  week.reset = true;
+  writeFileSync(file, JSON.stringify({ observations }));
+  return { acc, cwd, file, env: { ...acc.env, MICROVERSE_EVENTS_FILE: events } };
+}
+
+const reading = (r) => JSON.parse(r.out.trim().split("\n").at(-1));
+
+test("types T1 metered: QuotaMetered declares the keys of the output, no more and no less", () => {
+  const { cwd, file, env } = fullReading();
+  const run = (...args) => reading(script("orch-quota", ["--json", "--no-write", "--file", file, ...args], cwd, env));
+  const full = run("--calibrate");
+  assert.notEqual(full.event, null);
+  assert.notEqual(full.priority, null);
+  assert.ok(full.history.some((h) => h.reset), "a reset point");
+  assert.ok(Object.keys(full.calibration.cells).length, "a cell");
+  assertDeclared("QuotaMetered", [full, run(), run("--running", "2", "--agent-cost", "7"), metered().out]);
+});
+
+test("types T2 off: QuotaOff declares the keys of the output, with and without warnings", () => {
+  const acc = makeAccount();
+  const cwd = acc.project("proj-a");
+  const run = (...args) => reading(script("orch-quota", ["--json", "--no-write", "--mode", "off", ...args], cwd, acc.env));
+  const warned = run("--max-agents", "x");
+  assert.ok(warned.warnings.length);
+  assertDeclared("QuotaOff", [run(), warned, run("--running", "1")]);
+});
+
+test("types T2 error: QuotaError declares the keys of the error form", () => {
+  const acc = makeAccount();
+  const r = script("orch-quota", ["--json", "--no-write", "--file", join(acc.home, "missing.json")], acc.project("proj-a"), acc.env);
+  assert.equal(r.code, 1);
+  assertDeclared("QuotaError", [reading(r)]);
+});
+
+test("types T3: running.others is null with --running, a number without", () => {
+  const given = metered(["--running", "2"]).out.running;
+  const detected = metered().out.running;
+  assert.equal(given.others, null);
+  assert.equal(typeof detected.others, "number");
+  const others = declared("QuotaMetered").members.get("running").type.members.get("others").type;
+  assert.deepEqual(others, { union: [{ primitive: "number" }, { literal: null }] });
+});
+
+test("types: what metered mode always writes is neither optional nor nullable", () => {
+  const { members } = declared("QuotaMetered");
+  const limits = members.get("limits").type.members;
+  for (const [key, member] of [["period", members.get("period")], ["pace", members.get("pace")], ["periods", members.get("periods")], ["reserveDays", limits.get("reserveDays")]]) {
+    assert.equal(member.optional, false, key);
+    assert.ok(!member.type.union, key);
+  }
+});
