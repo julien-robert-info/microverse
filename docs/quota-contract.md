@@ -399,8 +399,8 @@ in force on a counter the largest factor applies, not the product.
   computed with other events than those loaded now (`eventsKey` differs or is absent, or `base5` or
   `base7` is absent), or with `--calibrate`; never with `--no-write`
   (it is then computed in memory).
-- Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`ratio5`,
-  `ratio7`). The division by the factor in force is made on a copy, never in the
+- Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`base5`,
+  `base7`, else `ratio5`, `ratio7`). The division by the factor in force is made on a copy, never in the
   file. A calibration computed with other events is not divided: the hook, which
   does not recompute, costs agents at its `ratio5`.
 - Version: none stored today (`v` is absent from the file); the shape below is
