@@ -64,7 +64,7 @@ Sections in this order:
    keys, migrations, deletions, concurrency, with the file or function.
 5. **To confirm with the user**: the questions left after the sort, each in
    the exact block of `questions.md` § 3 (the Board pane reads it; keywords in
-   English or French).
+   English or French: `Recommandation`, `Attend`).
 6. **Open items**: each leftover is a box in the notes (`orch-open --syntax`).
 
 ## Report
