@@ -156,7 +156,7 @@ function compact(home, dir) {
   return spawnSync(process.execPath, [COMPACT], {
     input: JSON.stringify({ session_id: "s1", cwd: dir, source: "startup" }),
     encoding: "utf8",
-    env: { ...process.env, ...envOf(home), CLAUDE_PROJECT_DIR: dir },
+    env: { ...process.env, ...envOf(home), CLAUDE_PROJECT_DIR: dir, CLAUDE_PLUGIN_DATA: join(home, "data") },
   });
 }
 

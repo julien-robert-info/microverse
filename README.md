@@ -256,7 +256,7 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | `UserPromptExpansion` `status-command`, `doctor-command` | answer `/microverse:status` and `/microverse:doctor` with no model request |
 | `UserPromptSubmit` `context-guard` | warns when the context nears or passes the auto-compaction window, when `autoCompactWindow` looks wrong, or when `CLAUDE.local.md` exceeds 80 lines or 6 KB |
 | `UserPromptSubmit` `inbox-hook` | in a project with an approved profile, shows the inbox events waiting for it (10 at most) and tells the orchestrator to apply and acknowledge them; silent otherwise |
-| `SessionStart` `after-compact` (`compact\|startup\|resume\|clear`) | in a project with a profile, loads the orchestration skill and lists the agent worktrees; silent without a profile |
+| `SessionStart` `after-compact` (`compact\|startup\|resume\|clear`) | in a project with a profile, loads the orchestration skill and lists the agent worktrees; with an approved one, also the to-do boxes of `notes/*.md` that `CLAUDE.local.md` does not cite (5 at most, under 1 KB; see `orch-open`), those gone since the last pass and the malformed ones; silent without a profile |
 | `Stop` `state-guard` | in the main worktree of a project with a profile and a `CLAUDE.local.md`, refuses once to end the turn when the last merge commit (newer than the file) or an agent worktree branch is absent from the file; silent otherwise |
 | `SubagentStop` `stop-agent-servers` | stops the servers a finished agent left running (`servers` patterns) |
 | `board` mod (`hooks/board/`) | the Board pane |

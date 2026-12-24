@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `SessionStart` (startup, resume, clear and after a compaction): in an approved project the `after-compact` hook lists the open or user to-do boxes of `notes/*.md` that `CLAUDE.local.md` does not cite (at most 5, newest first), the ids gone from every note since the last pass (snapshot in `<plugin data>/open-items/`) and the count of malformed boxes; it says nothing when there is none of these.
+
 - The state file line limit goes from 60 to 80 (`context-guard`, skills); the 6 KB limit is unchanged.
 
 - Quota: dated promotions during which usage counts less (`scripts/quota/events.json`, the first one from 21 December 2026 to 4 January 2027). While one runs, agents are costed at the divided ratio, so more of them fit, by `orch-quota` and the `quota-guard` hook; `orch-quota` prints an `Event:` line and `--json` adds `event`. `calibration.json` adds `base5` and `base7`, the ratios at factor 1, so nothing drifts when the promotion ends, and `eventsKey`, the events it was computed with: a calibration computed with other events is recomputed. `ratio5` and `ratio7` keep their meaning.

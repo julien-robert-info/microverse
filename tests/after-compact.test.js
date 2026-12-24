@@ -3,10 +3,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
-const { mkdirSync, mkdtempSync, realpathSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { ROOT, git, commitFile, emptyHome, approveProfile } = require("./helpers.js");
+const { projectSlug } = require("../scripts/orch-lib.js");
 
 const HOOK = join(ROOT, "scripts", "after-compact.js");
 const HEADER =
@@ -23,11 +24,14 @@ function withProfile(dir, { approve = true } = {}) {
   if (approve) approveProfile(emptyHome, dir);
 }
 
-const run = (dir, input) =>
-  spawnSync(process.execPath, [HOOK], {
+// Never the real plugin data: the hook writes its snapshot there.
+const DATA = tmp();
+
+const run = (dir, input, { env = {}, preload } = {}) =>
+  spawnSync(process.execPath, [...(preload ? ["--require", preload] : []), HOOK], {
     input: typeof input === "string" ? input : JSON.stringify({ session_id: "s1", cwd: dir, source: "compact", ...input }),
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: emptyHome, USERPROFILE: emptyHome },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: emptyHome, USERPROFILE: emptyHome, CLAUDE_PLUGIN_DATA: DATA, ...env },
   });
 
 const message = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
@@ -263,7 +267,7 @@ const runIn = (home, dir, source = "startup") =>
   spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ session_id: "s1", cwd: dir, source }),
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: home, USERPROFILE: home },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: DATA },
   });
 
 const HUB_LINE =
@@ -313,4 +317,235 @@ test("T4: an ordinary project is told the same whether or not a hub is registere
   const withHub = runIn(home, dir);
   assert.equal(message(withHub), message(alone));
   assert.ok(message(alone).startsWith(LOAD_SKILL));
+});
+
+// Open boxes of the notes. `E59 T<n>` tests run outside git, where the folder is
+// its own main worktree.
+const notes = (dir, name, lines, ageDays = 0) => {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  const file = join(dir, "notes", name);
+  writeFileSync(file, `${lines.join("\n")}\n`);
+  const at = new Date(Date.now() - ageDays * 86400e3);
+  utimesSync(file, at, at);
+};
+const state = (dir, lines) => writeFileSync(join(dir, "CLAUDE.local.md"), `${lines.join("\n")}\n`);
+const project = () => {
+  const dir = tmp();
+  withProfile(dir);
+  return dir;
+};
+const head = (missing, open, waiting) =>
+  `Open items not in CLAUDE.local.md: ${missing} (of ${open} open, ${waiting} waiting on the user; orch-open --missing lists all). Name the Id in the state file, or mark [x]/[-]/[>]:`;
+// What the hook adds after the skill instruction and the compaction line.
+const block = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  const lines = message(r).split("\n");
+  assert.deepEqual(lines.slice(0, 2), [LOAD_SKILL, HEADER]);
+  return lines.slice(2);
+};
+const snapshotOf = (data, dir) => join(data, "open-items", `${projectSlug(dir)}.json`);
+const vanishedLine = (names) => `Vanished since last start: ${names} (open before, absent from every note now)`;
+
+test("E59 T1: with every box followed the output is what it was without boxes", () => {
+  const dir = project();
+  notes(dir, "E1.md", ["- [ ] E1-A: cited", "- [?] E1-B: asked (Q7)", "- [x] E1-C: done", "- [-] E1-D: dropped", "- [>] E1-E: parked"]);
+  state(dir, ["E1-A is running.", "", "## Questions", "", "- Q7: which layout?"]);
+  assert.equal(message(run(dir, {})), [LOAD_SKILL, HEADER].join("\n"));
+  assert.equal(message(run(dir, { source: "startup" })), LOAD_SKILL);
+});
+
+test("E59 T2: five cases at most, newest file then highest line first", () => {
+  const dir = project();
+  const filler = Array.from({ length: 19 }, () => "text");
+  // Alphabetical order and line numbers both point at the older file.
+  notes(dir, "a-old.md", [...filler, "- [ ] E1-A: one", "- [ ] E1-B: two", "- [?] E1-C: three (Q9)", "- [ ] E1-D: four"], 10);
+  notes(dir, "z-new.md", ["title", "- [ ] E2-A: five", "- [ ] E2-B: six", "- [ ] E2-C: seven", "- [ ] E2-D: cited", "- [x] E2-E: done"]);
+  state(dir, ["E2-D is running."]);
+  assert.deepEqual(block(run(dir, {})), [
+    head(7, 7, 1),
+    "- E2-C (notes/z-new.md:4): seven",
+    "- E2-B (notes/z-new.md:3): six",
+    "- E2-A (notes/z-new.md:2): five",
+    "- E1-D (notes/a-old.md:23): four",
+    "- E1-C (notes/a-old.md:22): three (Q9)",
+    "+2 more",
+  ]);
+  const transcript_path = join(tmp(), "s.jsonl");
+  const lines = message(run(dir, { source: "startup", transcript_path })).split("\n");
+  assert.equal(lines[1], head(7, 7, 1));
+  assert.equal(lines.at(-1), `Transcript of this conversation: ${transcript_path}`);
+});
+
+test("E59: the block stays under 1 KB with long multibyte texts, dropping cases into +k more", () => {
+  const dir = project();
+  const long = (i) => `- [ ] E${i}-${"x".repeat(80)}: ${"é".repeat(200)}`;
+  notes(dir, `${"n".repeat(90)}.md`, [...Array.from({ length: 7 }, (_, i) => long(i)), "- [ ] broken", "- [ ] E9-Z: short"]);
+  const lines = block(run(dir, {}));
+  assert.ok(Buffer.byteLength(lines.join("\n")) < 1024, String(Buffer.byteLength(lines.join("\n"))));
+  const cases = lines.filter((l) => l.startsWith("- "));
+  assert.ok(cases.length >= 1 && cases.length < 5, String(cases.length));
+  assert.ok(lines.includes(`+${8 - cases.length} more`), lines.join("\n"));
+  assert.equal(lines.at(-1), "Malformed boxes: 1 (orch-open --check)");
+  const long1 = cases.find((l) => !l.startsWith("- E9-Z"));
+  const [, id, path, text] = /^- (\S+) \((.*):\d+\): (.*)$/.exec(long1);
+  assert.deepEqual([id.length, path.length, text.length], [40, 60, 100]);
+});
+
+test("E59 T3: a case text is cleaned and cut, a lone carriage return makes the box malformed", () => {
+  const dir = project();
+  const hostile = `fix \u001b]0;PWNED\u0007\u001b[31m \u009b\u{e0049}${"y".repeat(300)}`;
+  notes(dir, "E1.md", [`- [ ] E1-A: ${hostile}`, "- [ ] E1-B: before\rINJECTED"]);
+  const r = run(dir, {});
+  const out = message(r);
+  assert.doesNotMatch(out, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u{e0000}-\u{e007f}]/u);
+  assert.doesNotMatch(out, /INJECTED/);
+  const lines = block(r);
+  const text = lines[1].slice("- E1-A (notes/E1.md:1): ".length);
+  assert.ok(text.startsWith("fix ]0;PWNED[31m yyy"), text);
+  assert.equal([...text].length, 100);
+  assert.ok(text.endsWith("…"));
+  assert.equal(lines[2], "Malformed boxes: 1 (orch-open --check)");
+});
+
+test("E59 T4: a box gone from every note is reported once", () => {
+  const dir = project();
+  const data = tmp();
+  const env = { CLAUDE_PLUGIN_DATA: data };
+  notes(dir, "E1.md", ["- [ ] E1-A: a", "- [?] E1-B: b", "- [>] E1-C: c"]);
+  state(dir, ["E1-A E1-B"]);
+  // First pass: nothing to compare with.
+  assert.deepEqual(message(run(dir, {}, { env })), [LOAD_SKILL, HEADER].join("\n"));
+  assert.deepEqual(JSON.parse(readFileSync(snapshotOf(data, dir), "utf8")).ids, ["E1-A", "E1-B", "E1-C"]);
+  notes(dir, "E1.md", ["nothing left"]);
+  assert.deepEqual(block(run(dir, {}, { env })), [vanishedLine("E1-A, E1-B, E1-C")]);
+  assert.equal(message(run(dir, {}, { env })), [LOAD_SKILL, HEADER].join("\n"));
+});
+
+test("E59 T4: a box marked done, moved to another note or broken has not vanished", () => {
+  const dir = project();
+  const data = tmp();
+  const env = { CLAUDE_PLUGIN_DATA: data };
+  notes(dir, "E1.md", ["- [ ] E1-A: a", "- [ ] E1-B: b", "- [ ] E1-C: c"]);
+  state(dir, ["E1-A E1-B E1-C"]);
+  run(dir, {}, { env });
+  notes(dir, "E1.md", ["- [x] E1-A: a", "- [ ] E1-C without colon"]);
+  notes(dir, "E2.md", ["- [-] E1-B: b"]);
+  assert.deepEqual(block(run(dir, {}, { env })), ["Malformed boxes: 1 (orch-open --check)"]);
+  // A done box was not waiting: deleting it later says nothing.
+  notes(dir, "E1.md", ["empty"]);
+  notes(dir, "E2.md", ["empty"]);
+  assert.ok(!message(run(dir, {}, { env })).includes("E1-A"));
+});
+
+test("E59 T4: at most five vanished ids are named", () => {
+  const dir = project();
+  const env = { CLAUDE_PLUGIN_DATA: tmp() };
+  const ids = Array.from({ length: 7 }, (_, i) => `E1-V${i}`);
+  notes(dir, "E1.md", ids.map((id) => `- [ ] ${id}: a`));
+  run(dir, {}, { env });
+  rmSync(join(dir, "notes"), { recursive: true });
+  assert.deepEqual(block(run(dir, {}, { env })), [vanishedLine("E1-V0, E1-V1, E1-V2, E1-V3, E1-V4, +2 more")]);
+});
+
+test("E59 T5: an unusable data folder or snapshot gives the block without Vanished", () => {
+  const dir = project();
+  notes(dir, "E1.md", ["- [ ] E1-B: still there"]);
+  const expected = [head(1, 1, 0), "- E1-B (notes/E1.md:1): still there"];
+
+  // A file where the data folder should be: nothing can be read or written.
+  const notAFolder = join(tmp(), "data");
+  writeFileSync(notAFolder, "x");
+  for (let pass = 0; pass < 2; pass++) assert.deepEqual(block(run(dir, {}, { env: { CLAUDE_PLUGIN_DATA: notAFolder } })), expected);
+
+  const data = tmp();
+  const env = { CLAUDE_PLUGIN_DATA: data };
+  mkdirSync(join(data, "open-items"), { recursive: true });
+  for (const content of ["{broken", "null", '{"ids":"E1-A"}', '{"ids":[1,null,"not an id","E1-A\\nx"]}']) {
+    writeFileSync(snapshotOf(data, dir), content);
+    assert.deepEqual(block(run(dir, {}, { env })), expected, content);
+    // Replaced by a sound one.
+    assert.deepEqual(JSON.parse(readFileSync(snapshotOf(data, dir), "utf8")).ids, ["E1-B"]);
+  }
+  rmSync(snapshotOf(data, dir));
+  mkdirSync(snapshotOf(data, dir));
+  assert.deepEqual(block(run(dir, {}, { env })), expected);
+  assert.deepEqual(readdirSync(join(data, "open-items")).filter((n) => n.endsWith(".tmp")), []);
+});
+
+test("E59: an unread note claims nothing vanished and keeps the previous ids", () => {
+  const dir = project();
+  const env = { CLAUDE_PLUGIN_DATA: tmp() };
+  notes(dir, "E1.md", ["- [ ] E1-A: a"]);
+  state(dir, ["E1-A"]);
+  run(dir, {}, { env });
+  notes(dir, "E1.md", ["x".repeat(4 * 1024 * 1024 + 1)]);
+  assert.deepEqual(block(run(dir, {}, { env })), ["Notes not read: 1 file(s), open items may be missing (orch-open --check)"]);
+  rmSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(join(dir, "notes"), "not a folder");
+  assert.deepEqual(block(run(dir, {}, { env })), ["Notes not read, open items may be missing (orch-open --check)"]);
+  rmSync(join(dir, "notes"));
+  assert.deepEqual(block(run(dir, {}, { env })), [vanishedLine("E1-A")]);
+});
+
+test("E59 T6: no box line without an approved profile, nor in the hub", () => {
+  const data = tmp();
+  const env = { CLAUDE_PLUGIN_DATA: data };
+  const uncited = (dir) => notes(dir, "E1.md", ["- [ ] E1-A: secret box", "- [ ] broken"]);
+
+  for (const content of ["{}", "{not json"]) {
+    const dir = tmp();
+    withProfile(dir, { approve: false });
+    writeFileSync(join(dir, ".claude", "orchestration", "profile.json"), content);
+    uncited(dir);
+    const lines = message(run(dir, {}, { env })).split("\n");
+    assert.equal(lines.length, 1, content);
+    assert.doesNotMatch(lines[0], /E1-A|Malformed/);
+  }
+
+  const home = tmp();
+  const hub = hubIn(home);
+  writeFileSync(join(hub, ".claude", "orchestration", "profile.json"), "{}");
+  approveProfile(home, hub);
+  uncited(hub);
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ session_id: "s1", cwd: hub, source: "startup" }),
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_PROJECT_DIR: hub, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: data },
+  });
+  assert.equal(message(r), HUB_LINE);
+  assert.ok(!existsSync(join(data, "open-items")));
+});
+
+test("E59 T7: malformed boxes give one count line", () => {
+  const dir = project();
+  notes(dir, "E1.md", ["- [ ] no id here", "- [x] E1-A missing colon", "```", "- [ ] in a fence", "```"]);
+  assert.deepEqual(block(run(dir, {})), ["Malformed boxes: 2 (orch-open --check)"]);
+});
+
+test("E59: from an agent worktree the notes and state of the main worktree are read", () => {
+  const dir = tmp();
+  repoWith(dir);
+  const open = join(dir, ".claude", "worktrees", "agent-open");
+  git(dir, "worktree", "add", "-q", "-b", "feat/open", open);
+  mkdirSync(join(open, ".claude", "orchestration"), { recursive: true });
+  writeFileSync(join(open, ".claude", "orchestration", "profile.json"), "{}");
+  notes(dir, "E1.md", ["- [ ] E1-MAIN: main box"]);
+  notes(open, "E1.md", ["- [ ] E1-WT: worktree box"]);
+  state(open, ["E1-MAIN"]);
+  const out = message(run(open, {}));
+  assert.match(out, /- E1-MAIN \(notes\/E1\.md:1\): main box/);
+  assert.doesNotMatch(out, /E1-WT/);
+  // The main worktree has no profile: nothing is approved there.
+  rmSync(join(dir, ".claude", "orchestration"), { recursive: true });
+  assert.doesNotMatch(message(run(open, {})), /E1-MAIN|Open items/);
+});
+
+test("E59: a failure in the boxes leaves the rest of the output", () => {
+  const dir = project();
+  notes(dir, "E1.md", ["- [ ] E1-A: a"]);
+  const preload = join(tmp(), "throw.js");
+  writeFileSync(preload, `require(${JSON.stringify(join(ROOT, "scripts", "open-items.js"))}).missingItems = () => {\n  throw new Error("boom");\n};\n`);
+  const transcript_path = join(tmp(), "s.jsonl");
+  const r = run(dir, { transcript_path }, { preload });
+  assert.equal(message(r), [LOAD_SKILL, HEADER, `Transcript of this conversation: ${transcript_path}`].join("\n"));
 });

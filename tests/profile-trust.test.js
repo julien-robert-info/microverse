@@ -475,7 +475,7 @@ function hook(dir, h) {
   return spawnSync(process.execPath, [join(ROOT, "scripts", "after-compact.js")], {
     input: JSON.stringify({ session_id: "s1", cwd: dir, source: "startup" }),
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...envOf(h) },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...envOf(h), CLAUDE_PLUGIN_DATA: join(h, "data") },
   });
 }
 
