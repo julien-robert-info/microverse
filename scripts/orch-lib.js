@@ -13,7 +13,7 @@ const { statuslineObservations, sinceReset, risingOnly, currentReading, fmtAge, 
 const { quotaModeFile, readQuotaMarker, quotaMode } = require("./quota/mode.js");
 const { projectPriority, priorityLine } = require("./quota/priority.js");
 const { AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, paceDecision, paceAdvice, QUOTA_DEFAULTS, quotaLimits, quotaPeriods, quotaState } = require("./quota/pace.js");
-const { loadEvents, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce } = require("./quota/events.js");
+const { COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce } = require("./quota/events.js");
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
@@ -1104,5 +1104,6 @@ module.exports = {
   COMPACT_OFFSET, failAsJson, run, git, fail, parseArgs, repoRoot, loadProfile, loadOrganisation, allowedModels, organisationLine, ALLOWED_MODELS, MODEL_ALIASES, defaultBase, worktreeFor, normPath, listProcesses, lastContext, readTail, paceAdvice,
   AHEAD, BEHIND, AGENT_COST, FIVE_HOUR_RESUME, FIVE_HOUR_COST, agentFinished, lastActivity, readRequests, executorCost, advisorSteps, priceOf, priceModel, requestCost, agentInfo, projectSlug, projectsRoot, walkTranscripts,
   countRunning, computeCalibration, ROLE_DEFAULTS, LAUNCH_ROLES, agentCell, agentCostOf, runningCost, CONVERSATION_COST, runningTotalCost, launchCost, calibrationFile, loadCalibration, saveCalibration, calibrationStale, fmtRatio,
-  loadEvents, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce,
+  COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce,
+  eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce,
 };
