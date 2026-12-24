@@ -82,7 +82,7 @@ function main() {
   if (decided.mode !== "metered") return;
   const { week, f, w } = lib.mergeReadings({ extensionObs, statuslineObs, historyObs, now });
   const events = lib.loadEvents();
-  const state = lib.quotaState({ week, f, w, now, target, reserve: lib.eventReserve(events, reserve, w?.resetAt), reserveDays });
+  const state = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
   if (!state) return;
 
   const counted = lib.countRunning(lib.walkTranscripts(), { now, currentSlug: lib.projectSlug(projectDir) });

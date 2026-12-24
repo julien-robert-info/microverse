@@ -265,7 +265,7 @@ test("a ratio three times the stored one is reported and used, one and a half ti
   const oldPlan = SIX.slice(0, 6).map((iv, i) => ({ ...iv, points: iv.dollars * 2, start: Date.now() - 10 * 24 * HOUR + i * 6 * HOUR }));
   const recent = SIX.slice(0, 6).map((iv, i) => ({ ...iv, points: iv.dollars * 6, start: Date.now() - 40 * HOUR + i * 6 * HOUR }));
   const intervals = [...oldPlan, ...recent];
-  const old = { at: Date.now() - 24 * HOUR, normalized: true, ratio5: 2, n5: 8, ratio7: null, n7: 0, since: null, change: null, roles: {} };
+  const old = { at: Date.now() - 24 * HOUR, eventsKey: "[]", ratio5: 2, n5: 8, ratio7: null, n7: 0, base5: 2, base7: null, since: null, change: null, roles: {} };
   let fx = accountWith(intervals, 0);
   mkdirSync(fx.acc.data, { recursive: true });
   writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify(old));
@@ -281,7 +281,7 @@ test("a ratio three times the stored one is reported and used, one and a half ti
 
   fx = accountWith(intervals, 0);
   mkdirSync(fx.acc.data, { recursive: true });
-  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ ...old, ratio5: 4 }));
+  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ ...old, ratio5: 4, base5: 4 }));
   r = run(fx, ["--calibrate"]);
   assert.doesNotMatch(r.out, /Calibration changed/);
   assert.ok(Math.abs(stored(fx.acc).ratio5 - 2) < 1e-9);
@@ -296,7 +296,7 @@ const plans = () => [
 ];
 const withStored = (fx, cal) => {
   mkdirSync(fx.acc.data, { recursive: true });
-  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ at: 0, normalized: true, n5: 8, n7: 8, since: null, change: null, roles: {}, ...cal }));
+  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ at: 0, eventsKey: "[]", n5: 8, n7: 8, base5: cal.ratio5, base7: cal.ratio7, since: null, change: null, roles: {}, ...cal }));
 };
 
 test("a plan change seen on only three recent intervals stores the recent ratio", () => {

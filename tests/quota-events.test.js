@@ -98,7 +98,7 @@ const intervalsAt = (t0, ratios, factor = 1, dollars = 2) => ratios.map((r, i) =
 
 const RATIOS = [1, 4, 2, 6, 3, 5];
 
-test("T3 normal and halved intervals give the ratio of an all-normal series", () => {
+test("T3 normal and halved intervals give the factor 1 ratio of an all-normal series", () => {
   const now = Date.now();
   const promo = now - 4 * DAY;
   const events = loaded(entry(promo, now + DAY));
@@ -112,49 +112,88 @@ test("T3 normal and halved intervals give the ratio of an all-normal series", ()
   const plain = series(intervalsAt(now - 7 * DAY, RATIOS, 1, 1.5));
   const a = lib.computeCalibration({ ...mixed, now, events });
   const b = lib.computeCalibration({ ...plain, now, events: [] });
-  for (const key of ["ratio5", "ratio7"]) {
-    assert.ok(Math.abs(b[key] - 2.25) < 1e-9, `${key} plain ${b[key]}`);
-    assert.ok(Math.abs(a[key] - b[key]) < 1e-9, `${key} mixed ${a[key]}`);
+  const observed = lib.computeCalibration({ ...mixed, now, events: [] });
+  for (const n of ["5", "7"]) {
+    assert.ok(Math.abs(b[`ratio${n}`] - 2.25) < 1e-9, `plain ratio${n} ${b[`ratio${n}`]}`);
+    assert.ok(Math.abs(a[`base${n}`] - 2.25) < 1e-9, `mixed base${n} ${a[`base${n}`]}`);
+    // The observed ratio takes every interval, unfactored.
+    assert.equal(a[`ratio${n}`], observed[`ratio${n}`]);
+    assert.ok(a[`ratio${n}`] < 2, `mixed ratio${n} ${a[`ratio${n}`]}`);
   }
-  assert.equal(a.n5, 6);
-  assert.equal(a.normalized, true);
-  const ignored = lib.computeCalibration({ ...mixed, now, events: [] });
-  assert.ok(ignored.ratio5 < 2, `without the event the series reads low: ${ignored.ratio5}`);
+  assert.equal(a.n5, 7);
 });
 
-test("T3 the recent intervals that detect a plan change are normalized too", () => {
+test("T3 base is null under 5 usable intervals, and the observed ratio is no substitute", () => {
+  const now = Date.now();
+  const events = loaded(entry(now - 3 * DAY, now + DAY));
+  const fx = series([...intervalsAt(now - 5 * DAY, [3, 3, 3, 3]), { start: now - 3 * DAY - HOUR / 2, dollars: 2, points: 6 }]);
+  const cal = lib.computeCalibration({ ...fx, now, events });
+  assert.ok(Math.abs(cal.ratio5 - 3) < 1e-9);
+  assert.equal(cal.base5, null);
+  assert.equal(cal.base7, null);
+  assert.equal(lib.calibrationInForce(cal, events, now).ratio5, null);
+});
+
+// A calibration of an earlier computation with `events`.
+const previousWith = (events, over) => ({ at: Date.now() - DAY, source: "extension", eventsKey: lib.eventsKey(events), ratio5: 9, n5: 8, ratio7: 9, n7: 8, base5: 4, base7: 4, since: null, change: null, roles: {}, ...over });
+
+test("T3 a plan change is detected at factor 1, not on the observed ratios", () => {
   const now = Date.now();
   const events = loaded(entry(now - 3 * DAY, now + DAY));
   // Observed 1.5 points/$, 3 at factor 1: within x2 of the stored 4.
   const fx = series(intervalsAt(now - 40 * HOUR, [3, 3, 3, 3, 3, 3], 2));
-  const previous = { at: now - DAY, normalized: true, source: "extension", ratio5: 4, n5: 8, ratio7: 4, n7: 8, since: null, change: null, roles: {} };
-  const cal = lib.computeCalibration({ ...fx, now, previous, events });
-  assert.equal(cal.change, null);
-  assert.equal(cal.since, null);
-  assert.ok(Math.abs(cal.ratio5 - 3) < 1e-9);
+  const same = lib.computeCalibration({ ...fx, now, previous: previousWith(events), events });
+  assert.equal(same.change, null);
+  assert.equal(same.since, null);
+  assert.ok(Math.abs(same.ratio5 - 1.5) < 1e-9);
+  assert.ok(Math.abs(same.base5 - 3) < 1e-9);
+  const moved = lib.computeCalibration({ ...fx, now, previous: previousWith(events, { base5: 12, base7: 12 }), events });
+  assert.match(moved.change, /12(\.0+)?→3/);
+  assert.equal(moved.since, now - 48 * HOUR);
+  assert.ok(Math.abs(moved.ratio5 - 1.5) < 1e-9);
+  assert.ok(Math.abs(moved.base5 - 3) < 1e-9);
+  // Three recent intervals are too few for a ratio of their own: the change
+  // itself puts them in place of the stored ones.
+  const few = series(intervalsAt(now - 40 * HOUR, [3, 3, 3], 2));
+  const early = lib.computeCalibration({ ...few, now, previous: previousWith(events, { base5: 12, base7: 12 }), events });
+  assert.ok(Math.abs(early.ratio5 - 1.5) < 1e-9, `${early.ratio5}`);
+  assert.ok(Math.abs(early.base5 - 3) < 1e-9, `${early.base5}`);
+  assert.ok(Math.abs(early.base7 - 3) < 1e-9, `${early.base7}`);
+});
+
+test("T3 after a plan change both stored ratios stand until enough intervals exist", () => {
+  const now = Date.now();
+  const events = loaded(entry(now - 3 * DAY, now + DAY));
+  const cal = lib.computeCalibration({ ...series([]), now, previous: previousWith(events, { since: now - DAY }), events });
+  assert.equal(cal.ratio5, 9);
+  assert.equal(cal.base5, 4);
+  assert.equal(cal.ratio7, 9);
+  assert.equal(cal.base7, 4);
 });
 
 const runs = (n, median) => ({ n, median });
 // At factor 1: a morty 5 $ x 4 = 20 points (no council, so no review share), a
-// rick 6 $ x 4 = 24.
+// rick 6 $ x 4 = 24. The observed ratios differ, as after a promotion.
 const stored = (over = {}) => ({
   at: Date.now(),
-  normalized: true,
   source: "extension",
-  ratio5: 4,
+  ratio5: 3,
   n5: 8,
-  ratio7: 0.5,
+  ratio7: 0.4,
   n7: 8,
+  base5: 4,
+  base7: 0.5,
   since: null,
   change: null,
   roles: { rick: runs(9, 6), morty: runs(9, 5), council: runs(0, null) },
   cells: {},
   ...over,
 });
+const keyOf = (file) => lib.eventsKey(lib.loadEvents(file));
 
 // A project with a profile, both counters read now, and a stored calibration
 // where the guard looks for it.
-function account({ five = 20, week = 10, weekReset = 48 * HOUR, cal = stored() } = {}) {
+function account({ five = 20, week = 10, weekReset = 48 * HOUR, cal = stored(), events = NONE } = {}) {
   const acc = makeAccount();
   const project = acc.project("proj-a");
   mkdirSync(join(project, ".claude", "orchestration"), { recursive: true });
@@ -162,7 +201,7 @@ function account({ five = 20, week = 10, weekReset = 48 * HOUR, cal = stored() }
   const data = join(acc.home, ".claude", "microverse");
   mkdirSync(data, { recursive: true });
   const calFile = join(data, "calibration.json");
-  writeFileSync(calFile, JSON.stringify(cal));
+  writeFileSync(calFile, JSON.stringify({ eventsKey: keyOf(events), ...cal }));
   const now = Date.now();
   const file = join(acc.home, "quota.json");
   writeFileSync(
@@ -197,21 +236,31 @@ function guard(fx, events) {
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
 }
 
-test("T4 agents cost half during the event, the whole again right after, and the file is not touched", () => {
-  const fx = account();
-  // One running agent without a cell of its own: it counts as the dearest launch.
-  fx.acc.agent("proj-a", "x", "general-purpose", [{ ts: Date.now(), dollars: 1 }]);
-  const before = readFileSync(fx.calFile, "utf8");
-  const during = reading(fx, DURING, ["--launch", "morty"]);
-  const after = reading(fx, OVER, ["--launch", "morty"]);
-  assert.equal(during.agentCost.points, 10);
-  assert.equal(after.agentCost.points, 20);
-  assert.equal(during.running.points, 12);
-  assert.equal(after.running.points, 24);
-  assert.equal(readFileSync(fx.calFile, "utf8"), before);
+test("T4 agents cost half during the event, the whole again after it, and the file is not touched", () => {
+  const read = (events) => {
+    const fx = account({ events });
+    // One running agent without a cell of its own: it counts as the dearest launch.
+    fx.acc.agent("proj-a", "x", "general-purpose", [{ ts: Date.now(), dollars: 1 }]);
+    const before = readFileSync(fx.calFile, "utf8");
+    const out = reading(fx, events, ["--launch", "morty"]);
+    assert.equal(readFileSync(fx.calFile, "utf8"), before);
+    return [out.agentCost.points, out.running.points];
+  };
+  assert.deepEqual(read(DURING), [10, 12]);
+  assert.deepEqual(read(OVER), [20, 24]);
 });
 
-test("T4 a calibration computed during the event is stored at factor 1 and halved once", () => {
+test("T4 a morty already running is counted at the cost in force", () => {
+  const read = (events) => {
+    const fx = account({ events });
+    fx.acc.agent("proj-a", "x", "microverse:morty", [{ ts: Date.now(), dollars: 1 }]);
+    return reading(fx, events).running.points;
+  };
+  assert.equal(read(DURING), 10);
+  assert.equal(read(OVER), 20);
+});
+
+test("T4 a calibration computed during the event keeps the observed ratios and is halved once", () => {
   const now = Date.now();
   // The counter shows 2 points/$: 4 at factor 1.
   const fx = series(intervalsAt(now - 40 * HOUR, [4, 4, 4, 4, 4, 4], 2), ["five-hour"]);
@@ -220,103 +269,168 @@ test("T4 a calibration computed during the event is stored at factor 1 and halve
   writeFileSync(file, JSON.stringify({ observations: [...fx.observations, { periodType: "seven-day", usedFraction: 0.1, resetAt: now + 2 * DAY, observedAt: now }] }));
   const events = eventsFile([entry(now - 3 * DAY, now + DAY)]);
   const run = () => JSON.parse(script("orch-quota", ["--file", file, "--calibrate", "--json", "--launch", "morty"], fx.cwd, { ...fx.acc.env, MICROVERSE_EVENTS_FILE: events }).out);
+  const check = (cal) => {
+    assert.ok(Math.abs(cal.ratio5 - 2) < 1e-9, `${cal.ratio5}`);
+    assert.ok(Math.abs(cal.base5 - 4) < 1e-9, `${cal.base5}`);
+    assert.equal(cal.eventsKey, keyOf(events));
+  };
   for (const out of [run(), run()]) {
-    assert.ok(Math.abs(out.calibration.ratio5 - 4) < 1e-9, `${out.calibration.ratio5}`);
+    check(out.calibration);
     assert.equal(out.agentCost.points, 10);
   }
-  const saved = JSON.parse(readFileSync(join(fx.acc.data, "calibration.json"), "utf8"));
-  assert.ok(Math.abs(saved.ratio5 - 4) < 1e-9);
-  assert.equal(saved.normalized, true);
+  check(JSON.parse(readFileSync(join(fx.acc.data, "calibration.json"), "utf8")));
 });
 
 test("T4 a missing ratio stays null during the event and the default cost is kept", () => {
-  const cal = stored({ ratio5: null, ratio7: null });
-  const copy = lib.calibrationInForce(cal, loaded(entry(T, T + DAY)), T);
+  const events = loaded(entry(T, T + DAY));
+  const copy = lib.calibrationInForce(stored({ eventsKey: lib.eventsKey(events), base5: null, base7: null }), events, T);
   assert.equal(copy.ratio5, null);
   assert.equal(copy.ratio7, null);
-  assert.equal(reading(account({ cal }), DURING, ["--launch", "morty"]).agentCost.points, 15);
+  assert.equal(reading(account({ cal: stored({ base5: null }), events: DURING }), DURING, ["--launch", "morty"]).agentCost.points, 15);
 });
 
 test("T4 the ratios in force are a copy, divided once", () => {
   const events = loaded(entry(T, T + DAY));
-  const cal = stored();
+  const cal = stored({ eventsKey: lib.eventsKey(events) });
   const copy = lib.calibrationInForce(cal, events, T);
   assert.equal(copy.ratio5, 2);
   assert.equal(copy.ratio7, 0.25);
-  assert.equal(cal.ratio5, 4);
+  assert.equal(cal.ratio5, 3);
+  assert.equal(cal.base5, 4);
   assert.equal(lib.calibrationInForce(copy, events, T).ratio5, 2);
-  const unmarked = stored({ normalized: undefined });
-  assert.equal(lib.calibrationInForce(unmarked, events, T).ratio5, 4);
+  assert.equal(lib.calibrationInForce(stored(), events, T).ratio5, 3);
 });
 
-test("T5 a calibration without the mark is recomputed and compared with nothing", () => {
+test("T5 a calibration computed with other events is recomputed and compared with nothing", () => {
   const now = Date.now();
   const fx = series(intervalsAt(now - 40 * HOUR, [3, 3, 3, 3, 3, 3]), ["five-hour"]);
   const file = join(fx.acc.home, "quota.json");
   writeFileSync(file, JSON.stringify({ observations: [...fx.observations, { periodType: "seven-day", usedFraction: 0.1, resetAt: now + 2 * DAY, observedAt: now }] }));
   // Fresh, ten times the current ratio, with a plan change three days ago.
-  const old = { at: now, ratio5: 30, n5: 8, ratio7: null, n7: 0, since: now - 3 * DAY, change: null, roles: {} };
-  assert.equal(lib.calibrationStale(old, now), true);
-  assert.equal(lib.calibrationStale({ ...old, normalized: true }, now), false);
+  const old = { at: now, ratio5: 30, n5: 8, ratio7: null, n7: 0, base5: 30, base7: null, since: now - 3 * DAY, change: null, roles: {} };
+  const key = lib.eventsKey([]);
+  assert.equal(lib.calibrationStale({ ...old, eventsKey: key }, now, []), false);
+  assert.equal(lib.calibrationStale(old, now, []), true);
+  assert.equal(lib.calibrationStale({ ...old, eventsKey: "other" }, now, []), true);
+  assert.equal(lib.calibrationStale({ ...old, eventsKey: key, base5: undefined }, now, []), true);
+  assert.equal(lib.calibrationStale({ ...old, eventsKey: key, base7: undefined }, now, []), true);
   mkdirSync(fx.acc.data, { recursive: true });
-  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify(old));
+  writeFileSync(join(fx.acc.data, "calibration.json"), JSON.stringify({ ...old, eventsKey: "other" }));
   const r = script("orch-quota", ["--file", file], fx.cwd, fx.acc.env);
   assert.equal(r.code, 0, r.out);
   assert.doesNotMatch(r.out, /Calibration changed/);
   const saved = JSON.parse(readFileSync(join(fx.acc.data, "calibration.json"), "utf8"));
-  assert.equal(saved.normalized, true);
+  assert.equal(saved.eventsKey, key);
   assert.equal(saved.since, null);
   assert.ok(Math.abs(saved.ratio5 - 3) < 1e-9);
 });
 
-test("T5 the hook does not divide a calibration without the mark", () => {
-  // 10 points left, a morty at 20: halved it would still not fit at 16.
-  const cal = stored({ roles: { rick: runs(9, 4), morty: runs(9, 4), council: runs(0, null) } });
-  assert.equal(guard(account({ five: 80, cal }), DURING), null);
-  assert.equal(guard(account({ five: 80, cal: { ...cal, normalized: undefined } }), DURING).permissionDecision, "ask");
+test("T5 the events fingerprint ignores order and follows every field", () => {
+  const a = entry(T, T + DAY);
+  const b = entry(T + 2 * DAY, T + 3 * DAY, { id: "next" });
+  const key = (...entries) => lib.eventsKey(loaded(...entries));
+  assert.equal(key(a, b), key(b, a));
+  assert.equal(key(a), key({ ...a, counters: [...BOTH].reverse() }));
+  for (const over of [{ id: "x" }, { start: iso(T + HOUR) }, { end: iso(T + 2 * DAY) }, { factor: 3 }, { counters: ["five-hour"] }]) {
+    assert.notEqual(key({ ...a, ...over }), key(a), JSON.stringify(over));
+  }
+  assert.equal(lib.eventsKey([]), lib.eventsKey(lib.loadEvents(join(tmpdir(), "microverse-no-such-events.json"))));
+  assert.notEqual(lib.eventsKey([]), key(a));
 });
 
-test("T6 the reserve drops only when one weekly event covers the whole window", () => {
-  const events = loaded(entry(T, T + 10 * DAY));
-  const at = (reset) => lib.eventReserve(events, 30, reset);
-  assert.equal(at(T + 7 * DAY), 0);
-  assert.equal(at(T + 10 * DAY), 0);
-  assert.equal(at(T + 10 * DAY + HOUR), 30);
-  assert.equal(at(T + 7 * DAY - HOUR), 30);
-  const halves = loaded(entry(T, T + 4 * DAY), entry(T + 4 * DAY, T + 10 * DAY, { id: "next" }));
-  assert.equal(lib.eventReserve(halves, 30, T + 8 * DAY), 30);
+test("T5 the hook does not divide a calibration computed with other events", () => {
+  // 10 points left, a morty at 16: halved to 8 it fits.
+  const cal = stored({ ratio5: 4, roles: { rick: runs(9, 4), morty: runs(9, 4), council: runs(0, null) } });
+  assert.equal(guard(account({ five: 80, cal, events: DURING }), DURING), null);
+  assert.equal(guard(account({ five: 80, cal, events: NONE }), DURING).permissionDecision, "ask");
 });
 
-test("T6 orch-quota keeps the reserve option and shows its effect in the periods", () => {
+// The event starts, and its entry only reaches the file two days later.
+for (const factor of [2, 3]) {
+  test(`T5 a calibration stored before the entry of a x${factor} event is never divided`, () => {
+    const now = Date.now();
+    const fx = series(intervalsAt(now - 40 * HOUR, [4, 4, 4, 4, 4, 4], factor), ["five-hour"]);
+    for (let i = 0; i < 5; i++) fx.acc.agent("proj-b", `m${i}`, "microverse:morty", [{ ts: now - 3 * DAY, dollars: 5 }], HOUR);
+    const project = fx.cwd;
+    mkdirSync(join(project, ".claude", "orchestration"), { recursive: true });
+    writeFileSync(join(project, ".claude", "orchestration", "profile.json"), "{}");
+    const file = join(fx.acc.home, "quota.json");
+    const five = factor === 2 ? 83 : 85;
+    writeFileSync(
+      file,
+      JSON.stringify({
+        observations: [
+          ...fx.observations,
+          { periodType: "seven-day", usedFraction: 0.1, resetAt: now + 2 * DAY, observedAt: now },
+          { periodType: "five-hour", usedFraction: five / 100, resetAt: now + 2 * HOUR, observedAt: now },
+        ],
+      }),
+    );
+    const env = { ...fx.acc.env, CLAUDE_PLUGIN_DATA: "", APPDATA: fx.acc.home };
+    const calFile = join(fx.acc.home, ".claude", "microverse", "calibration.json");
+    const events = eventsFile([entry(now - 2 * DAY, now + DAY, { factor })]);
+    const run = (eventsNow) => {
+      const r = script("orch-quota", ["--file", file, "--json", "--launch", "morty"], project, { ...env, MICROVERSE_EVENTS_FILE: eventsNow });
+      assert.equal(r.code, 0, r.out);
+      return JSON.parse(r.out);
+    };
+    const cost = 20 / factor;
+    assert.equal(run(NONE).agentCost.points, Math.round(cost));
+    const between = readFileSync(calFile, "utf8");
+    const reason = guard({ project, file, env }, events).permissionDecisionReason;
+    assert.match(reason, new RegExp(`${90 - five} points left before the 5h limit, about ${Math.round(cost)}\\b`));
+    assert.equal(readFileSync(calFile, "utf8"), between);
+    const out = run(events);
+    assert.equal(out.agentCost.points, Math.round(cost));
+    const saved = JSON.parse(readFileSync(calFile, "utf8"));
+    assert.equal(saved.eventsKey, keyOf(events));
+    assert.equal(saved.change, null);
+    assert.equal(saved.since, null);
+    assert.ok(Math.abs(saved.base5 - 4) < 1e-9);
+  });
+}
+
+test("T6 an event covering the whole window leaves the reserve and the periods alone", () => {
   const fx = account();
   const reset = Date.now() + 48 * HOUR;
   const covered = reading(fx, eventsFile([entry(reset - 8 * DAY, reset + DAY)]));
+  const without = reading(fx, NONE);
   assert.equal(covered.limits.reserve, 30);
-  assert.deepEqual(covered.periods.map((p) => [p.name, p.target]), [["whole window", 98]]);
-  const short = reading(fx, eventsFile([entry(reset - 8 * DAY, reset - HOUR)]));
-  assert.equal(short.periods.length, 2);
-  assert.equal(short.periods[0].target, 68);
+  assert.equal(covered.limits.reserve, without.limits.reserve);
+  assert.equal(covered.periods.length, 2);
+  assert.deepEqual(covered.periods, without.periods);
 });
 
 test("T7 orch-quota and the hook give the same level: the cost decides", () => {
   // 10 points of 5h left: a morty is 16 points, 8 during the event.
   const cal = stored({ roles: { rick: runs(9, 4), morty: runs(9, 4), council: runs(0, null) } });
-  const fx = account({ five: 80, cal });
-  assert.equal(reading(fx, NONE, ["--launch", "morty"]).advice.level, "no-room");
-  assert.match(guard(fx, NONE).permissionDecisionReason, /10 points left before the 5h limit, about 16/);
-  assert.equal(reading(fx, DURING, ["--launch", "morty"]).advice.level, "launch");
+  const without = account({ five: 80, cal });
+  assert.equal(reading(without, NONE, ["--launch", "morty"]).advice.level, "no-room");
+  assert.match(guard(without, NONE).permissionDecisionReason, /10 points left before the 5h limit, about 16/);
+  const during = account({ five: 80, cal, events: DURING });
+  assert.equal(reading(during, DURING, ["--launch", "morty"]).advice.level, "launch");
+  assert.equal(guard(during, DURING), null);
+});
+
+test("T7 orch-quota and the hook count a running morty at the cost in force", () => {
+  // 18 points of 5h left: one running and one to launch take 16 during the
+  // event, 24 if the running one were counted at factor 1.
+  const fx = account({ five: 72, events: DURING, cal: stored({ ratio5: 4, roles: { rick: runs(9, 4), morty: runs(9, 4), council: runs(0, null) } }) });
+  fx.acc.agent("proj-a", "x", "microverse:morty", [{ ts: Date.now(), dollars: 1 }]);
+  const out = reading(fx, DURING, ["--launch", "morty"]);
+  assert.equal(out.running.points, 8);
+  assert.equal(out.advice.level, "launch");
   assert.equal(guard(fx, DURING), null);
 });
 
-test("T7 orch-quota and the hook give the same level: the reserve decides", () => {
+test("T7 orch-quota and the hook give the same level: the event leaves the reserve alone", () => {
   // Two days left at 80 %: on pace with the reserve (about 85 % expected),
-  // ahead of the single line without it (70 %).
-  const fx = account({ week: 80 });
-  const covered = eventsFile([entry(Date.now() - 8 * DAY, Date.now() + 4 * DAY)]);
-  assert.equal(reading(fx, NONE, ["--launch", "morty"]).advice.level, "launch");
-  assert.equal(guard(fx, NONE), null);
-  assert.equal(reading(fx, covered, ["--launch", "morty"]).advice.level, "smooth");
-  assert.match(guard(fx, covered).additionalContext, /Quota: /);
+  // ahead of a single line without it (70 %).
+  const events = eventsFile([entry(Date.now() - 8 * DAY, Date.now() + 4 * DAY)]);
+  for (const [fx, file] of [[account({ week: 80 }), NONE], [account({ week: 80, events }), events]]) {
+    assert.equal(reading(fx, file, ["--launch", "morty"]).advice.level, "launch");
+    assert.equal(guard(fx, file), null);
+  }
 });
 
 test("T8 no file, broken JSON or another shape give no promotion and no error", () => {
@@ -365,24 +479,28 @@ test("T9 the JSON and the text name the event in force, and nothing without one"
 
 test("T10 an event on one counter leaves the other alone", () => {
   const reset = Date.now() + 48 * HOUR;
-  const only = (counter) => eventsFile([entry(reset - 8 * DAY, reset + DAY, { counters: [counter] })]);
-  const fx = account();
-  const five = reading(fx, only("five-hour"), ["--launch", "morty"]);
+  const read = (counter) => {
+    const events = eventsFile([entry(reset - 8 * DAY, reset + DAY, { counters: [counter] })]);
+    return reading(account({ events }), events, ["--launch", "morty"]);
+  };
+  const five = read("five-hour");
   assert.equal(five.agentCost.points, 10);
   assert.equal(five.periods.length, 2);
-  const week = reading(fx, only("seven-day"), ["--launch", "morty"]);
+  const week = read("seven-day");
   assert.equal(week.agentCost.points, 20);
-  assert.equal(week.periods.length, 1);
+  assert.equal(week.periods.length, 2);
 });
 
-test("T10 only the counter of the event is normalized and divided", () => {
+test("T10 only the counter of the event is brought to factor 1 and divided", () => {
   const now = Date.now();
   const events = loaded(entry(now - 3 * DAY, now + DAY, { counters: ["seven-day"] }));
   const fx = series(intervalsAt(now - 40 * HOUR, [3, 3, 3, 3, 3, 3]));
   const cal = lib.computeCalibration({ ...fx, now, events });
   assert.ok(Math.abs(cal.ratio5 - 3) < 1e-9);
-  assert.ok(Math.abs(cal.ratio7 - 6) < 1e-9);
+  assert.ok(Math.abs(cal.ratio7 - 3) < 1e-9);
+  assert.ok(Math.abs(cal.base5 - 3) < 1e-9);
+  assert.ok(Math.abs(cal.base7 - 6) < 1e-9);
   const copy = lib.calibrationInForce(cal, events, now);
-  assert.equal(copy.ratio5, cal.ratio5);
+  assert.equal(copy.ratio5, cal.base5);
   assert.ok(Math.abs(copy.ratio7 - 3) < 1e-9);
 });

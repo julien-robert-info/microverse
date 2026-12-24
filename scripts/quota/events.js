@@ -7,7 +7,6 @@
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-const WINDOW = 7 * 24 * 3600e3;
 const COUNTERS = ["five-hour", "seven-day"];
 // A date without a zone would be read as local time.
 const UTC_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
@@ -53,24 +52,24 @@ function intervalFactor(events, counter, from, to) {
 // The one event to show: the largest factor, then the one that ends last.
 const currentEvent = (events, now) => activeAt(events, now).sort((a, b) => b.factor - a.factor || b.end - a.end || a.id.localeCompare(b.id))[0] ?? null;
 
-// The end reserve of the weekly window that resets at `resetAt`: none when one
-// event covers the whole window, as nothing used in it then counts in full.
-function eventReserve(events, reserve, resetAt) {
-  const covered = events.some((e) => e.counters.includes("seven-day") && e.start <= resetAt - WINDOW && resetAt <= e.end);
-  return covered ? 0 : reserve;
-}
+// What a calibration records of the events it was computed with, whatever
+// their order in the file.
+const eventsKey = (events) => JSON.stringify(events.map((e) => JSON.stringify([e.id, e.start, e.end, e.factor, [...e.counters].sort()])).sort());
 
-// A stored calibration is at factor 1; agents are costed with the ratios of the
-// moment. The copy loses `normalized`, so it cannot be divided twice. A
-// calibration without the mark is returned as it is, and a missing ratio stays
-// null (`null / 2` is 0).
+// Whether `cal` has ratios at factor 1 computed with these very events. One
+// computed before an entry reached the file holds promotion usage as ordinary.
+const calibrationCurrent = (cal, events) => !!cal && cal.base5 !== undefined && cal.base7 !== undefined && cal.eventsKey === eventsKey(events);
+
+// The calibration to cost agents with: a copy whose ratios are those at factor
+// 1 divided by the factor of the moment. The copy loses `base*`, so it cannot
+// be divided twice, and a missing ratio stays null (`null / 2` is 0). One that
+// is not current is returned as it is, its observed ratios undivided.
 function calibrationInForce(cal, events, now) {
-  if (cal?.normalized !== true) return cal;
-  const { normalized, ...copy } = cal;
-  for (const [key, counter] of [["ratio5", "five-hour"], ["ratio7", "seven-day"]]) {
-    if (copy[key] != null) copy[key] /= eventFactor(events, counter, now);
-  }
+  if (!calibrationCurrent(cal, events)) return cal;
+  const { base5, base7, eventsKey: _, ...copy } = cal;
+  copy.ratio5 = base5 === null ? null : base5 / eventFactor(events, "five-hour", now);
+  copy.ratio7 = base7 === null ? null : base7 / eventFactor(events, "seven-day", now);
   return copy;
 }
 
-module.exports = { loadEvents, eventFactor, intervalFactor, currentEvent, eventReserve, calibrationInForce };
+module.exports = { loadEvents, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce };

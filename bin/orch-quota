@@ -68,9 +68,8 @@
 // it is unset --weekday-reserve (its old name) is read, else 30. A reserve or
 // a number of days of 0 gives one even pace over the whole window.
 //
-// During a dated promotion (scripts/quota/events.json) the calibration is kept
-// at factor 1 and agents are costed at the ratios divided by the factor of the
-// moment. An event covering the whole weekly window also drops the end reserve.
+// During a dated promotion (scripts/quota/events.json) agents are costed at the
+// calibration's ratios at factor 1 divided by the factor of the moment.
 "use strict";
 
 const { existsSync, readFileSync } = require("node:fs");
@@ -279,7 +278,7 @@ const source = extensionObs.some((o) => o.observedAt >= now - 48 * HOUR) || !his
 const events = lib.loadEvents();
 let cal = lib.loadCalibration();
 let calNote = null;
-if (opts.calibrate || lib.calibrationStale(cal, now)) {
+if (opts.calibrate || lib.calibrationStale(cal, now, events)) {
   try {
     cal = lib.computeCalibration({ files, observations: source === "extension" ? observations : historyObs, now, previous: cal, source, events });
   } catch (e) {
@@ -304,8 +303,8 @@ const launch =
   launchArg.length >= 1 && launchArg.length <= 3 && lib.LAUNCH_ROLES.includes(launchArg[0].split(":").at(-1))
     ? { role: launchArg[0], model: launchArg[1] || undefined, effort: launchArg[2] || undefined }
     : null;
-// Agents are costed at the ratios of the moment; `cal` itself, the one stored
-// and printed, stays at factor 1.
+// Agents are costed at the ratios of the moment, on a copy: `cal` is the one
+// stored and printed.
 const inForce = lib.calibrationInForce(cal, events, now);
 const launched = lib.launchCost(inForce, launch);
 // Agents without a cell of a costed role count as the dearest launch, as in the hook.
@@ -346,7 +345,7 @@ const { priority, problem: priorityProblem } = lib.projectPriority(here, detecte
 if (priorityProblem) calNotes.push(priorityProblem);
 const priorityLine = lib.priorityLine(priority);
 
-const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve: lib.eventReserve(events, reserve, w.resetAt), reserveDays });
+const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const event = lib.currentEvent(events, now);
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
