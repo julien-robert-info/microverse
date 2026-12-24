@@ -34,7 +34,7 @@ own conversation. Hub folder, registry and marker:
 
 ## State file
 
-`CLAUDE.local.md` of this folder, under 60 lines and 6 KB, with the sections
+`CLAUDE.local.md` of this folder, under 80 lines and 6 KB, with the sections
 `## Questions` (what waits for the user) and `## Resume` (where you stand, what
 to do next after a compaction), and optionally `## Notes`. Never copy the
 priorities there: they live in the registry; write at most the line

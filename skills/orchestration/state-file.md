@@ -70,7 +70,7 @@ this repository).
 
 The `## Resume` heading holds free text to restart from. `orch-status` shows the
 sections whose title starts with missions, questions, resume or reprise. Keep
-the whole state file under 60 lines and 6 KB: `context-guard` warns past either.
+the whole state file under 80 lines and 6 KB: `context-guard` warns past either.
 
 ## What state-guard checks
 
