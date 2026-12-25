@@ -6,13 +6,15 @@
 // quota guard read it with the list shipped with the plugin.
 //
 //   orch-event list
-//   orch-event add --end <date> [--start <date>] [--factor 2]
+//   orch-event add --start <date|now> --end <date> [--factor 2]
 //                  [--counters five-hour,seven-day] [--id <name>] [--source <text>]
 //   orch-event end <name> [--at <date>]
 //   orch-event refuse <name>
 //   orch-event restore <name>
 //
-// A date is ISO-8601 with Z or an offset (2027-01-20T00:00+01:00). `end`
+// A date is ISO-8601 with Z or an offset (2027-01-20T00:00+01:00). The start is
+// required: usage of a promotion already running, declared from now, would be
+// counted at half price twice. `end`
 // without --at stops the running promotion now; its past usage keeps the factor.
 // `refuse` removes it everywhere. Nothing is erased from the file. Exit 0 on
 // success, 2 on refused input (nothing written), 1 when the file cannot be read
@@ -101,8 +103,24 @@ function save(data) {
   }
 }
 
-const overlapMessage = (other) =>
-  `it would overlap ${other.id} (${shown(other.start)} to ${shown(other.end)}) on a same counter; change that one first: orch-event end ${other.id} --at <date>, or orch-event refuse ${other.id}`;
+// An end of `other` must follow its start: one that starts with or after `mine`
+// cannot be ended out of its way.
+function overlapMessage(other, mine) {
+  const drop = `orch-event refuse ${other.id}`;
+  let way = `change that one first: orch-event end ${other.id} --at <date>, or ${drop}`;
+  if (other.start === mine.start) way = drop;
+  else if (other.start > mine.start) way = `${drop}, or give an end no later than ${shown(other.start)}`;
+  return `it would overlap ${other.id} (${shown(other.start)} to ${shown(other.end)}) on a same counter; ${way}`;
+}
+
+// A change can lift what hid another entry: it applies again, and the user who
+// removed the promotion has to know.
+function reportBack(before, data, name) {
+  const wasInForce = new Set(before.filter(lib.inForce).map((e) => `${e.origin} ${e.id}`));
+  for (const e of lib.resolveEvents(data))
+    if (e.id !== name && lib.inForce(e) && !wasInForce.has(`${e.origin} ${e.id}`))
+      console.log(`Back in force: ${e.id} (${e.origin}) x${e.factor} on ${e.counters.join(",")} from ${shown(e.start)} to ${shown(e.end)}`);
+}
 
 function list() {
   const { state, data } = lib.readDeclarations();
@@ -124,9 +142,10 @@ function list() {
 function add(given) {
   const now = Date.now();
   if (given["--end"] === undefined) refuse("give the end of the promotion: --end <date>");
-  const start = given["--start"] === undefined ? now : date("--start", given["--start"]);
+  if (given["--start"] === undefined) refuse("give the real start of the promotion: --start <date>, or --start now if it begins now; one already running and declared from now is counted twice");
+  const start = given["--start"] === "now" ? now : date("--start", given["--start"]);
   const end = date("--end", given["--end"]);
-  if (end <= start) refuse(`the end ${shown(end)} is not after the start ${shown(start)}; check --end, or give --start`);
+  if (end <= start) refuse(`the end ${shown(end)} is not after the start ${shown(start)}; check --start and --end`);
   if (end - start > MAX_LENGTH) refuse("a promotion lasts 60 days at most; check --start and --end");
   if (end < now - MAX_AGE) refuse(`the end ${shown(end)} is more than 14 days past; such a promotion no longer changes any cost`);
 
@@ -149,7 +168,7 @@ function add(given) {
   const entry = { id, start: iso(start), end: iso(end), factor, counters, source: given["--source"] ?? "user" };
   const added = { id, start, end, counters };
   const others = all.filter((e) => !e.refused && e.end > e.start && lib.overlaps(added, e));
-  if (others.length) refuse(overlapMessage(others.find(lib.inForce) ?? others[0]));
+  if (others.length) refuse(overlapMessage(others.find(lib.inForce) ?? others[0], added));
 
   data.events.push(entry);
   save(data);
@@ -171,21 +190,24 @@ function end(name, given) {
   }
   const to = at ?? now;
   if (to <= target.start) refuse(`--at ${shown(to)} is not after the start of ${name}, ${shown(target.start)}; to drop it entirely: orch-event refuse ${name}`);
-  if (to - target.start > MAX_LENGTH) refuse("a promotion lasts 60 days at most; check --at");
+  // Stopping or shortening a longer shipped promotion stays possible.
+  if (to > target.end && to - target.start > MAX_LENGTH) refuse("a promotion lasts 60 days at most; check --at");
 
   // Only an overlap this change creates.
   const changed = { ...target, end: to };
   const other = all.find((e) => e.id !== name && !e.refused && e.end > e.start && lib.overlaps(changed, e) && !lib.overlaps(target, e));
-  if (other) refuse(overlapMessage(other));
+  if (other) refuse(overlapMessage(other, changed));
 
   data.ends[name] = iso(to);
   save(data);
   console.log(`${name} now ends ${shown(to)}`);
+  reportBack(all, data, name);
 }
 
 function setRefused(name, refused) {
   const data = writable();
-  const known = lib.resolveEvents(data).some((e) => e.id === name);
+  const before = lib.resolveEvents(data);
+  const known = before.some((e) => e.id === name);
   const listed = data.refused.includes(name);
   // A name may stay refused after its entry left the shipped list.
   if (!known && (refused || !listed)) refuse(`no promotion named ${JSON.stringify(name)} (see orch-event list)`);
@@ -193,6 +215,7 @@ function setRefused(name, refused) {
   data.refused = refused ? [...data.refused, name] : data.refused.filter((n) => n !== name);
   save(data);
   console.log(`${refused ? "Refused" : "Restored"} ${name}`);
+  reportBack(before, data, name);
 }
 
 try {

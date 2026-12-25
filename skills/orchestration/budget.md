@@ -130,9 +130,11 @@ validated, start with the most expensive one. Tell the user when nothing more
 is ready. The advice, the ceiling and the reserve still apply.
 
 A promotion the user reports and `orch-event list` does not show: ask for its
-end date with its time zone, run `orch-event add --end <date>`, then
-`orch-quota` again. It ended early or moved: `orch-event end <name>`; it does
-not cover their plan: `orch-event refuse <name>`.
+start and end dates with their time zone, run `orch-event add --start <date>
+--end <date>`, then `orch-quota` again. It ended early or moved: `orch-event end
+<name>`; it does not cover their plan: `orch-event refuse <name>`. Then read
+`orch-event list` again: a declaration it covered may apply again, so refuse
+that one too when the plan is not covered.
 
 ## Cost, to decide
 

@@ -598,8 +598,14 @@ test("E49d3a T8 an unreadable declarations file leaves the shipped list", () => 
 test("E49d3a T10 with the variable empty, the declaration goes to the home folder and both readers see it", () => {
   const fx = account(TIGHT());
   fx.env.MICROVERSE_USER_EVENTS_FILE = "";
-  const r = script("orch-event", ["add", "--end", iso(Date.now() + DAY), "--id", "mine"], fx.project, { ...fx.env, MICROVERSE_EVENTS_FILE: NONE });
+  // The hook drops CLAUDE_PLUGIN_DATA and the Bash tool never gets it: a path
+  // built on it would split the readers.
+  fx.env.CLAUDE_PLUGIN_DATA = mkdtempSync(join(tmpdir(), "microverse-plugin-data-"));
+  const r = script("orch-event", ["add", "--start", "now", "--end", iso(Date.now() + DAY), "--id", "mine"], fx.project, { ...fx.env, MICROVERSE_EVENTS_FILE: NONE });
   assert.equal(r.code, 0, r.out);
   const written = JSON.parse(readFileSync(join(fx.acc.home, ".claude", "microverse", "quota-events.json"), "utf8"));
-  assertDivided(fx, lib.loadEvents(eventsFile(written.events)));
+  const list = lib.loadEvents(eventsFile(written.events));
+  // orch-quota looks for its calibration there, the hook in the home folder.
+  writeFileSync(join(fx.env.CLAUDE_PLUGIN_DATA, "calibration.json"), JSON.stringify({ ...JSON.parse(readFileSync(fx.calFile, "utf8")), eventsKey: lib.eventsKey(list) }));
+  assertDivided(fx, list);
 });

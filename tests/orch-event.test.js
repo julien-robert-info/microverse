@@ -121,13 +121,15 @@ test("E49d3a T6 a refused add writes nothing", () => {
   const start = iso(now + 30 * DAY);
   const add = (...args) => ["add", "--start", start, "--end", end, ...args];
   fx.refused(["add"], /--end/);
-  fx.refused(["add", "--end", "2030-01-10T12:00:00"], /ISO-8601 date with Z or an offset/);
-  fx.refused(["add", "--end", "2030-01-10"], /ISO-8601/);
-  fx.refused(["add", "--end", "2030-02-30T12:00Z"], /ISO-8601/);
+  fx.refused(["add", "--end", end], /give the real start/);
+  fx.refused(["add", "--start", start, "--end", "2030-01-10T12:00:00"], /ISO-8601 date with Z or an offset/);
+  fx.refused(["add", "--start", start, "--end", "2030-01-10"], /ISO-8601/);
+  fx.refused(["add", "--start", start, "--end", "2030-02-30T12:00Z"], /ISO-8601/);
+  fx.refused(["add", "--start", start, "--end", "now"], /ISO-8601/);
   fx.refused(["add", "--start", "2030-01-10T12:00:00", "--end", end], /--start/);
   fx.refused(["add", "--start", end, "--end", start], /not after the start/);
   fx.refused(["add", "--start", start, "--end", start], /not after the start/);
-  fx.refused(["add", "--end", iso(now - HOUR)], /give --start/);
+  fx.refused(["add", "--start", "now", "--end", iso(now - HOUR)], /not after the start/);
   fx.refused(["add", "--start", start, "--end", iso(now + 90 * DAY + HOUR)], /60 days/);
   fx.refused(["add", "--start", iso(now - 40 * DAY), "--end", iso(now - 15 * DAY)], /14 days past/);
   for (const factor of ["1", "0.5", "10.5", "-2", "x2", ""]) fx.refused(add("--factor", factor), /--factor/);
@@ -156,7 +158,7 @@ test("E49d3a T6 a refused end, refuse or restore writes nothing", () => {
 
 test("E49d3a T6 the limits themselves are accepted, and a refusal creates no file", () => {
   const fx = setup();
-  fx.refused(["add", "--end", "soon"], /ISO-8601/);
+  fx.refused(["add", "--start", "now", "--end", "soon"], /ISO-8601/);
   assert.equal(fx.bytes(), null);
   fx.ok("add", "--start", iso(now + DAY), "--end", iso(now + 61 * DAY), "--factor", "10", "--id", "a".repeat(40));
   fx.ok("add", "--start", iso(now - 20 * DAY), "--end", iso(now - 13 * DAY), "--id", "constructor");
@@ -168,14 +170,14 @@ test("E49d3a T6 the limits themselves are accepted, and a refusal creates no fil
 test("E49d3a add writes the defaults, and the day of the start as a name", () => {
   const fx = setup();
   const before = Date.now();
-  fx.ok("add", "--end", iso(now + DAY));
+  fx.ok("add", "--start", "now", "--end", iso(now + DAY));
   const [e] = fx.stored().events;
   const start = Date.parse(e.start);
   assert.ok(start >= before && start <= Date.now());
   assert.deepEqual(e, { id: `manual-${e.start.slice(0, 10)}`, start: e.start, end: iso(now + DAY), factor: 2, counters: BOTH, source: "user" });
   fx.ok("refuse", e.id);
-  fx.refused(["add", "--end", iso(now + DAY)], /already used; give another with --id/);
-  fx.ok("add", "--end", iso(now + DAY), "--id", "again", "--counters", "seven-day,seven-day", "--source", "a friend");
+  fx.refused(["add", "--start", "now", "--end", iso(now + DAY)], /already used; give another with --id/);
+  fx.ok("add", "--start", "now", "--end", iso(now + DAY), "--id", "again", "--counters", "seven-day,seven-day", "--source", "a friend");
   assert.deepEqual(fx.stored().events[1].counters, ["seven-day"]);
   assert.equal(fx.stored().events[1].source, "a friend");
 });
@@ -206,7 +208,7 @@ test("E49d3a T8 a file that cannot be written ends with code 1", () => {
   const fx = setup();
   // A folder under a plain file cannot be created.
   writeFileSync(join(fx.dir, "plain"), "");
-  const r = script("orch-event", ["add", "--end", iso(now + DAY)], fx.dir, { MICROVERSE_USER_EVENTS_FILE: join(fx.dir, "plain", "quota-events.json") });
+  const r = script("orch-event", ["add", "--start", "now", "--end", iso(now + DAY)], fx.dir, { MICROVERSE_USER_EVENTS_FILE: join(fx.dir, "plain", "quota-events.json") });
   assert.equal(r.code, 1, r.out);
 });
 
@@ -226,7 +228,7 @@ test("E49d3a T9 restore undoes refuse, a second refuse writes the name once, the
 
 test("E49d3a T9 a name whose shipped entry is gone stays reserved and can be restored", () => {
   const fx = setup({ declarations: file([], { refused: ["gone"], ends: { older: iso(now) } }) });
-  for (const id of ["gone", "older"]) fx.refused(["add", "--end", iso(now + DAY), "--id", id], /already used/);
+  for (const id of ["gone", "older"]) fx.refused(["add", "--start", "now", "--end", iso(now + DAY), "--id", id], /already used/);
   fx.ok("restore", "gone");
   assert.deepEqual(fx.stored().refused, []);
 });
@@ -252,4 +254,68 @@ test("E49d3a list gives the origin and the state of each entry, and writes nothi
   const empty = setup();
   assert.match(empty.ok("list"), /No promotion\./);
   assert.equal(empty.bytes(), null);
+});
+
+// "ship" covers "mine", which outlasts it, and "other" runs after "ship".
+const covered = () =>
+  setup({
+    shipped: [entry("ship", now - DAY, now + 2 * DAY)],
+    declarations: file([entry("mine", now - HOUR, now + 9 * DAY), entry("other", now + 4 * DAY, now + 6 * DAY)]),
+  });
+
+test("E49d3a end, refuse and restore name each entry that comes back in force", () => {
+  const back = /^Back in force: mine \(declared\) x2 on five-hour,seven-day from \S+ to \S+$/m;
+  const refusedShip = covered();
+  const out = refusedShip.ok("refuse", "ship");
+  assert.match(out, back);
+  assert.equal(out.match(/Back in force/g).length, 1);
+  assert.doesNotMatch(refusedShip.ok("restore", "ship"), /Back in force/);
+
+  // Ended before "mine" starts, the shipped entry hides it no more.
+  assert.match(covered().ok("end", "ship", "--at", iso(now - 2 * HOUR)), back);
+  assert.doesNotMatch(covered().ok("end", "ship"), /Back in force/);
+});
+
+test("E49d3a end may stop or shorten a promotion longer than 60 days, not extend it", () => {
+  const long = [entry("ship", now - 70 * DAY, now + 20 * DAY)];
+  for (const args of [[], ["--at", iso(now - DAY)], ["--at", iso(now + 10 * DAY)]]) setup({ shipped: long }).ok("end", "ship", ...args);
+  setup({ shipped: long }).refused(["end", "ship", "--at", iso(now + 21 * DAY)], /60 days/);
+});
+
+test("E49d3a the overlap message advises only what lifts the overlap", () => {
+  const fx = setup({ shipped: [entry("x", now + 5 * DAY, now + 15 * DAY)] });
+  const add = (from, to) => ["add", "--start", iso(from), "--end", iso(to)];
+  const later = iso(now + 5 * DAY).replace(".000Z", "Z").replaceAll(".", "\\.");
+  fx.refused(add(now + DAY, now + 10 * DAY), new RegExp(`; orch-event refuse x, or give an end no later than ${later}`));
+  fx.refused(add(now + 5 * DAY, now + 10 * DAY), /counter; orch-event refuse x\s*$/);
+  fx.refused(add(now + 8 * DAY, now + 20 * DAY), /change that one first: orch-event end x --at <date>, or orch-event refuse x/);
+  const extended = setup({ shipped: SHIPPED });
+  extended.refused(["end", "live", "--at", iso(now + 11 * DAY)], /overlap next .*; orch-event refuse next, or give an end no later than/);
+});
+
+test("E49d3a T6 an add is refused against a covered declaration too", () => {
+  covered().refused(["add", "--start", iso(now + 7 * DAY), "--end", iso(now + 8 * DAY)], /overlap mine /);
+});
+
+test("E49d3a T6 the overlap message cites the entry in force before a covered one", () => {
+  covered().refused(["add", "--start", iso(now + 3 * DAY), "--end", iso(now + 5 * DAY)], /overlap other /);
+});
+
+test("E49d3a T6 the name of an invalid declaration is taken", () => {
+  setup({ declarations: file([{ id: "half" }]) }).refused(["add", "--start", "now", "--end", iso(now + DAY), "--id", "half"], /already used/);
+});
+
+test("E49d3a T5 a refused entry blocks no end", () => {
+  const fx = setup({ shipped: SHIPPED, declarations: file([], { refused: ["next"] }) });
+  fx.ok("end", "live", "--at", iso(now + 11 * DAY));
+});
+
+test("E49d3a T5 end without --at refuses a covered or refused entry", () => {
+  covered().refused(["end", "mine"], /is not running/);
+  setup({ declarations: file([entry("mine", now - HOUR, now + DAY)], { refused: ["mine"] }) }).refused(["end", "mine"], /is not running/);
+});
+
+test("E49d3a T5 an entry of the same name is no overlap for end", () => {
+  const fx = setup({ shipped: [entry("same", now - DAY, now + DAY)], declarations: file([entry("same", now + 3 * DAY, now + 4 * DAY)]) });
+  fx.ok("end", "same", "--at", iso(now + 5 * DAY));
 });
