@@ -223,6 +223,152 @@ function quotaAccount() {
 const run = (fx, extra = []) => script("orch-quota", ["--file", fx.file, ...extra], fx.cwd, fx.acc.env);
 const lineOf = (r, prefix) => r.out.split("\n").find((l) => l.startsWith(prefix));
 
+const seen = (out, type) => out.filter((x) => x.periodType === type).map((x) => [x.observedAt, x.usedFraction, x.resetAt, x.reset === true]);
+const reading = (periodType, observedAt, usedFraction, resetAt, reset) => ({ periodType, observedAt, usedFraction, resetAt, ...(reset && { reset: true }) });
+
+test("by window T1: an old window's line between two current readings does not hide a counter reset", () => {
+  const fx = quotaAccount();
+  const now = Date.now();
+  const W = 7 * DAY;
+  const R = now + DAY;
+  const t = R - 6 * DAY;
+  const week = (at, used, resetsAt, reset) => ({ at, type: "seven-day", used, resetsAt, ...(reset && { reset: true }) });
+  writeHistory(fx.acc.home, [
+    week(t - 2 * HOUR, 80, R - W),
+    week(t, 60, R),
+    week(t + HOUR, 80, R - W),
+    week(t + 2 * HOUR, 4, R, true),
+    week(t + 4 * HOUR, 12, R),
+    week(now - MIN, 15, R),
+  ]);
+  const r = run(fx, ["--json"]);
+  assert.equal(r.code, 0, r.out);
+  const out = JSON.parse(r.out);
+  assert.equal(out.counters.week.used, 15);
+  assert.deepEqual(out.history, [
+    { at: t, used: 60 },
+    { at: t + 2 * HOUR, used: 4, reset: true },
+    { at: t + 4 * HOUR, used: 12 },
+    { at: now - MIN, used: 15 },
+  ]);
+});
+
+test("by window T2: interleaved windows keep their own highest value and resets, per counter", () => {
+  const A = 1e12;
+  const B = A + 7 * DAY;
+  const C = 2e12;
+  const D = C + 5 * HOUR;
+  const five = (...a) => reading("five-hour", ...a);
+  const week = (...a) => reading("seven-day", ...a);
+  const out = lib.risingOnly([
+    week(1, 0.8, A),
+    five(2, 0.3, C),
+    week(3, 0.6, B),
+    five(4, 0.7, D),
+    week(5, 0.7, A), // under A's max, above B's
+    week(6, 0.04, B, true), // reset of B
+    five(7, 0.5, C),
+    week(8, 0.5, A, true), // reset of A
+    five(9, 0.1, D, true), // reset of D
+    week(10, 0.04, B), // equal to B's max since its reset
+    week(11, 0.12, B),
+    five(12, 0.4, C), // under C's max
+    week(13, 0.55, A),
+    five(14, 0.2, D),
+    week(15, 0.11, B, true), // 1 point under B's max: not a reset
+  ]);
+  assert.deepEqual(seen(out, "seven-day"), [
+    [1, 0.8, A, false],
+    [3, 0.6, B, false],
+    [6, 0.04, B, true],
+    [8, 0.5, A, true],
+    [11, 0.12, B, false],
+    [13, 0.55, A, false],
+  ]);
+  assert.deepEqual(seen(out, "five-hour"), [
+    [2, 0.3, C, false],
+    [4, 0.7, D, false],
+    [7, 0.5, C, false],
+    [9, 0.1, D, true],
+    [14, 0.2, D, false],
+  ]);
+  // Both counters can share a reset time, not their windows.
+  const same = lib.risingOnly([week(1, 0.3, A), five(2, 0.6, A), week(3, 0.4, A), five(4, 0.7, A)]);
+  assert.deepEqual(seen(same, "seven-day"), [[1, 0.3, A, false], [3, 0.4, A, false]]);
+  assert.deepEqual(seen(same, "five-hour"), [[2, 0.6, A, false], [4, 0.7, A, false]]);
+});
+
+test("by window T3: after the new window started, the old one repeats nothing, keeps a rise and leaves the current max alone", () => {
+  const A = 1e12;
+  const B = A + 7 * DAY;
+  const o = (...a) => reading("seven-day", ...a);
+  const out = lib.risingOnly([
+    o(1, 0.8, A),
+    o(2, 0.6, B),
+    o(3, 0.8, A), // repeat of the old window's highest value
+    o(4, 0.9, A), // a real rise of the old window
+    o(5, 0.6, B), // repeat of the current one
+    o(6, 0.65, B), // under the old window's max, above the current one's
+    o(7, 0.85, A), // above the current max, under the old one's
+    o(8, 0.7, B),
+  ]);
+  assert.deepEqual(seen(out, "seven-day"), [
+    [1, 0.8, A, false],
+    [2, 0.6, B, false],
+    [4, 0.9, A, false],
+    [6, 0.65, B, false],
+    [8, 0.7, B, false],
+  ]);
+});
+
+test("by window T4: seconds of jitter are one window, resets an hour apart are two, the nearest wins", () => {
+  const A = 1e12;
+  const B = A + HOUR;
+  const o = (...a) => reading("five-hour", ...a);
+  const jitter = lib.risingOnly([
+    o(1, 0.5, A),
+    o(2, 0.2, A + 5 * HOUR),
+    o(3, 0.5, A + 3000),
+    o(4, 0.4, A - 3000),
+    o(5, 0.6, A + 2000),
+    o(6, 0.2, A + 5 * HOUR - 4000),
+  ]);
+  assert.deepEqual(jitter.map((x) => x.observedAt), [1, 2, 5]);
+  const apart = lib.risingOnly([o(1, 0.5, A), o(2, 0.2, B), o(3, 0.4, A), o(4, 0.3, B)]);
+  assert.deepEqual(apart.map((x) => x.observedAt), [1, 2, 4]);
+  // Both windows are under an hour away: the reading belongs to the nearer one.
+  const near = lib.risingOnly([o(1, 0.5, A), o(2, 0.2, A + 1.5 * HOUR), o(3, 0.3, A + 0.9 * HOUR), o(4, 0.4, A + 0.6 * HOUR)]);
+  assert.deepEqual(near.map((x) => x.observedAt), [1, 2, 3]);
+});
+
+test("by window T5: readings without a usable reset are grouped only with the one just before", () => {
+  const o = (...a) => reading("five-hour", ...a);
+  for (const none of [undefined, NaN, Infinity]) {
+    const out = lib.risingOnly([o(1, 0.5, none), o(2, 0.5, none), o(3, 0.2, none, true)]);
+    assert.deepEqual(out.map((x) => [x.observedAt, "reset" in x]), [[1, false], [2, false], [3, false]], String(none));
+  }
+  // Two null resets in a row compare as equal.
+  const R = 1e12;
+  const out = lib.risingOnly([
+    o(1, 0.5, null),
+    o(2, 0.4, null),
+    o(3, 0.6, null),
+    o(4, 0.1, null, true),
+    o(5, 0.3, R),
+    o(6, 0.05, null),
+  ]);
+  assert.deepEqual(seen(out, "five-hour"), [
+    [1, 0.5, null, false],
+    [3, 0.6, null, false],
+    [4, 0.1, null, true],
+    [5, 0.3, R, false],
+    [6, 0.05, null, false],
+  ]);
+  // A reading that rejoins its window is still the one just before the next.
+  const rejoin = lib.risingOnly([o(1, 0.5, null), o(2, 0.3, R), o(3, 0.4, null), o(4, 0.35, R), o(5, 0.2, null)]);
+  assert.deepEqual(rejoin.map((x) => x.observedAt), [1, 2, 3, 4, 5]);
+});
+
 test("T8: the usage at the start of the weekday period comes from the history", () => {
   const now = Date.now();
   // A reset two days ahead keeps `now` inside the reserve period on any day of

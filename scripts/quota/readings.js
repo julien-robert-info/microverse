@@ -45,23 +45,49 @@ function sinceReset(observations) {
 // The observations that raise a counter: per counter, the first reading of
 // each window, every reading strictly above the highest value seen in it, and
 // the counter resets, which restart that highest value.
-// A window is a run of readings (by time) whose reset stays within an hour of
-// the run's first one. Sessions append to the history independently, so it
-// holds duplicates and stale lower values that would fake intervals.
+// A reading belongs to the window whose first reading (by time) has a reset less
+// than an hour from its own, the nearest one if several do; each window keeps
+// its own highest value, as an idle session can write a line of an old window
+// between two of the current one. A reading without a finite reset shares a
+// window only with the reading just before it. Sessions append to the history
+// independently, so it holds duplicates and stale lower values that would fake
+// intervals.
 function risingOnly(observations) {
   const out = [];
   for (const type of ["five-hour", "seven-day"]) {
     const obs = observations
       .filter((o) => o.periodType === type)
       .sort((a, b) => a.observedAt - b.observedAt || a.usedFraction - b.usedFraction);
-    let first = null;
-    let max = -Infinity;
+    // The windows with a finite reset, by the hour of their first reset: those
+    // within an hour of a reading are in its hour or a neighbouring one, which
+    // spares a scan of every window of a long history. `rank`, the order of
+    // creation, gives an equal distance to the older window across hours.
+    const byHour = new Map(); // hour -> [{ first, max, rank }]
+    let rank = 0;
+    let last = null; // the window of the previous reading
     for (const o of obs) {
-      const same = first && Math.abs(o.resetAt - first.resetAt) < HOUR;
-      const reset = same && isReset(o, max);
-      if (same && !reset && o.usedFraction <= max) continue;
-      if (!same) first = o;
-      max = o.usedFraction;
+      const gap = (w) => Math.abs(o.resetAt - w.first.resetAt);
+      const hour = Math.floor(o.resetAt / HOUR);
+      let window = null;
+      if (Number.isFinite(o.resetAt)) {
+        for (let h = hour - 1; h <= hour + 1; h++) {
+          for (const w of byHour.get(h) ?? []) {
+            if (gap(w) >= HOUR) continue;
+            if (!window || gap(w) < gap(window) || (gap(w) === gap(window) && w.rank < window.rank)) window = w;
+          }
+        }
+      } else if (last && gap(last) < HOUR) window = last;
+      if (window) last = window;
+      const reset = window !== null && isReset(o, window.max);
+      if (window && !reset && o.usedFraction <= window.max) continue;
+      if (!window) {
+        last = window = { first: o, rank: rank++ };
+        if (Number.isFinite(o.resetAt)) {
+          if (!byHour.has(hour)) byHour.set(hour, []);
+          byHour.get(hour).push(window);
+        }
+      }
+      window.max = o.usedFraction;
       // The mark stays only on a reset that counts.
       const { reset: _, ...rest } = o;
       out.push(reset ? o : rest);
