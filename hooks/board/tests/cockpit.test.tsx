@@ -3,6 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import { WIDE_AT, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
+import { STATE, type State } from '../tokens'
 
 type Kit = Parameters<TestBody>
 
@@ -412,6 +413,7 @@ type Direct = {
   // Null: the roster could not be read.
   agents?: number | null
   table?: boolean
+  detail?: { kind: string; id: string } | null
 }
 
 const direct = (scene: Direct = {}): Node => {
@@ -428,6 +430,7 @@ const direct = (scene: Direct = {}): Node => {
     questions = 0,
     agents = 0,
     table = true,
+    detail = null,
   } = scene
   const base = status(off ? { off: 'quota_mode=off' } : {})
   const quota = failed
@@ -478,7 +481,7 @@ const direct = (scene: Direct = {}): Node => {
     activity: {},
     answer: { pending: null, sent: [] },
     heavy: { status: { value: { ...base, quota }, at: START } },
-    view: { tab: 'cockpit', detail: null, toggled: [], answers: {}, picks: {}, sent: [] },
+    view: { tab: 'cockpit', detail, toggled: [], answers: {}, picks: {}, sent: [] },
   }
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button', Link: 'Link', ...(surface === 'desktop' ? { Svg: 'Svg' } : {}) } as never,
@@ -498,50 +501,63 @@ const direct = (scene: Direct = {}): Node => {
 const tileOf = (tree: Node, key: string) => texts(byKey(tree, `tile:${key}`)!)
 const wordOf = (scene: Direct, key: string) => tileOf(direct(scene), key)[1]
 
+// The word, and the colour of the card around it; null is a card of no state.
+const expectTile = (scene: Direct, key: string, word: string, state: State | null) => {
+  const tile = byKey(direct(scene), `tile:${key}`)!
+  const border = all(tile).find(one => one.props?.borderColor !== undefined)?.props?.borderColor
+
+  expect(texts(tile)[1]).toBe(word)
+  if (state === null) {
+    expect(Object.values(STATE) as unknown[]).not.toContain(border)
+  } else {
+    expect(border).toBe(STATE[state])
+  }
+}
+
 test('T1 the 5 h word follows the limit, and the raw value without a setting', () => {
-  const cases: [Direct, string][] = [
-    [{}, 'No reading'],
-    [{ five: 74 }, 'OK'],
-    [{ five: 75 }, 'Near the limit'],
-    [{ five: 89 }, 'Near the limit'],
-    [{ five: 90 }, 'Limit reached'],
-    [{ five: 79, fiveLimit: 95 }, 'OK'],
-    [{ five: 80, fiveLimit: 95 }, 'Near the limit'],
-    [{ five: 69, failed: true }, 'OK'],
-    [{ five: 70, failed: true }, 'High'],
-    [{ five: 89, failed: true }, 'High'],
-    [{ five: 90, failed: true }, 'Very high'],
+  const cases: [Direct, string, State | null][] = [
+    [{}, 'No reading', null],
+    [{ five: 74 }, 'OK', 'well'],
+    [{ five: 75 }, 'Near the limit', 'waiting'],
+    [{ five: 89 }, 'Near the limit', 'waiting'],
+    [{ five: 90 }, 'Limit reached', 'blocked'],
+    [{ five: 79, fiveLimit: 95 }, 'OK', 'well'],
+    [{ five: 80, fiveLimit: 95 }, 'Near the limit', 'waiting'],
+    [{ five: 69, failed: true }, 'OK', 'well'],
+    [{ five: 70, failed: true }, 'High', 'waiting'],
+    [{ five: 89, failed: true }, 'High', 'waiting'],
+    [{ five: 90, failed: true }, 'Very high', 'blocked'],
   ]
 
-  for (const [scene, word] of cases) {
-    expect(wordOf(scene, 'five')).toBe(word)
+  for (const [scene, word, state] of cases) {
+    expectTile(scene, 'five', word, state)
   }
 })
 
 test('T1 the week word: advice before pace, pace before the raw value', () => {
-  const cases: [Direct, string][] = [
-    [{}, 'No reading'],
-    [{ week: 20, level: 'stop', delta: -5 }, 'Target reached'],
-    [{ week: 20, level: 'week-limit', delta: -5 }, 'Near the target'],
-    [{ week: 20, delta: 5 }, 'On pace'],
-    [{ week: 20, delta: 6 }, 'Ahead of pace'],
-    [{ week: 95, delta: -3 }, 'On pace'],
-    [{ week: 69, delta: null }, 'OK'],
-    [{ week: 70, delta: null }, 'High'],
-    [{ week: 90, failed: true }, 'Very high'],
+  const cases: [Direct, string, State | null][] = [
+    [{}, 'No reading', null],
+    [{ week: 20, level: 'stop', delta: -5 }, 'Target reached', 'blocked'],
+    [{ week: 20, level: 'week-limit', delta: -5 }, 'Near the target', 'waiting'],
+    [{ week: 20, delta: 5 }, 'On pace', 'well'],
+    [{ week: 20, delta: 6 }, 'Ahead of pace', 'waiting'],
+    [{ week: 95, delta: -3 }, 'On pace', 'well'],
+    [{ week: 69, delta: null }, 'OK', 'well'],
+    [{ week: 70, delta: null }, 'High', 'waiting'],
+    [{ week: 90, failed: true }, 'Very high', 'blocked'],
   ]
 
-  for (const [scene, word] of cases) {
-    expect(wordOf(scene, 'week')).toBe(word)
+  for (const [scene, word, state] of cases) {
+    expectTile(scene, 'week', word, state)
   }
 })
 
 test('T1 the missions word says what waits, and an unread roster is not an idle one', () => {
-  expect(wordOf({}, 'missions')).toBe('Nothing running')
-  expect(wordOf({ agents: 1 }, 'missions')).toBe('1 agent running')
-  expect(wordOf({ agents: 3 }, 'missions')).toBe('3 agents running')
-  expect(wordOf({ questions: 2 }, 'missions')).toBe('2 to answer')
-  expect(wordOf({ agents: null }, 'missions')).toBe('No reading')
+  expectTile({}, 'missions', 'Nothing running', null)
+  expectTile({ agents: 1 }, 'missions', '1 agent running', 'progress')
+  expectTile({ agents: 3 }, 'missions', '3 agents running', 'progress')
+  expectTile({ questions: 2 }, 'missions', '2 to answer', 'waiting')
+  expectTile({ agents: null }, 'missions', 'No reading', null)
   expect(tileOf(direct({}), 'missions')[2]).toBe('0')
   expect(tileOf(direct({ table: false }), 'missions')[2]).toBe('—')
 })
@@ -611,3 +627,58 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     await ui.unmount()
   })
 }
+
+// `Bar` and `StackedBar` number their runs inside their own row.
+const repeatedKeys = (tree: Node) => {
+  const keys = all(tree)
+    .map(one => String(one.key ?? one.props?.key ?? ''))
+    .filter(key => key !== '' && !key.startsWith('run:') && !key.startsWith('part:'))
+
+  return keys.filter((key, index) => keys.indexOf(key) !== index)
+}
+
+// The box that holds the three tiles.
+const rowOf = (tree: Node) =>
+  all(tree).find(one => kids(one).some(child => String(child.key ?? child.props?.key) === 'tile:five'))!
+
+test('T6 three tiles abreast from 68 columns, stacked under, with no key twice', () => {
+  const drawer = { kind: 'agent', id: 'a0' }
+  const scenes: [number, string, Direct['detail']][] = [
+    [60, 'column', null],
+    [70, 'row', null],
+    [77, 'row', null],
+    [160, 'row', null],
+    [160, 'row', drawer],
+  ]
+
+  for (const [columns, direction, detail] of scenes) {
+    const tree = direct({ columns, detail, five: 40, week: 40, agents: 12 })
+
+    expect(byKey(tree, 'drawer') !== undefined).toBe(detail !== null)
+    expect(rowOf(tree).props?.flexDirection).toBe(direction)
+    expect(repeatedKeys(tree)).toEqual([])
+  }
+})
+
+test('T6 every word of a tile wraps instead of being cut', () => {
+  const scenes: Direct[] = [
+    {},
+    { five: 40, week: 20 },
+    { five: 80, week: 20, level: 'week-limit' },
+    { five: 95, week: 20, level: 'stop' },
+    { five: 70, week: 70, failed: true, agents: 12 },
+    { five: 95, week: 20, delta: 9, questions: 12 },
+    { agents: null },
+  ]
+
+  for (const scene of scenes) {
+    const tree = direct({ ...scene, columns: 70 })
+
+    for (const key of ['five', 'week', 'missions']) {
+      const tile = byKey(tree, `tile:${key}`)!
+      const word = texts(tile)[1]
+
+      expect(all(tile).find(one => one.type === 'Text' && texts(one)[0] === word)?.props?.wrap).toBe('wrap')
+    }
+  }
+})

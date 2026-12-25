@@ -386,7 +386,7 @@ export const StatTile = (
             <Text {...roleProps(ui, 'figure')}>{value}</Text>
             {gauge !== undefined && state !== undefined && Gauge(ui, { ...gauge, cells, state })}
             {notes.map((note, index) => (
-              <Text key={`note:${index}`} {...roleProps(ui, 'caption')} wrap="wrap">
+              <Text key={`${keyName}:note:${index}`} {...roleProps(ui, 'caption')} wrap="wrap">
                 {note}
               </Text>
             ))}
