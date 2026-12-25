@@ -70,6 +70,8 @@
 //
 // During a dated promotion (scripts/quota/events.json) agents are costed at the
 // calibration's ratios at factor 1 divided by the factor of the moment.
+// --json also gives the next one to begin (`nextEvent`). With `orch-event watch
+// on`, the text says when a check for new promotions is due.
 "use strict";
 
 const { existsSync, readFileSync } = require("node:fs");
@@ -347,6 +349,7 @@ const priorityLine = lib.priorityLine(priority);
 
 const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const event = lib.currentEvent(events, now);
+const nextEvent = lib.nextEvent(events, now);
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
 
@@ -380,6 +383,7 @@ if (json) {
     project: lib.mainRoot(process.cwd()) ?? process.cwd(),
     counters: { five: counter(f, used5), week: counter(w, used7) },
     event,
+    nextEvent,
     limits: { target, reserve, reserveDays, fiveHour: fiveLimit },
     period: { name: period.name, start: period.start, end: period.end, target: period.target },
     periods: periods.map((p) => ({ name: p.name, start: p.start, end: p.end, target: p.target })),
@@ -416,6 +420,8 @@ if (opts.calibrate && cal) {
 for (const l of calNotes) console.log(l);
 console.log(`Counters: 5h ${used5} %${f ? ` (resets ${fmt(f.resetAt)}; ${src(f)})` : ""}, week ${used7} % (resets ${fmt(w.resetAt)}; ${src(w)})`);
 if (event) console.log(`Event: ${event.id}, usage counts 1/${lib.fmtRatio(event.factor)} until ${fmt(event.end)}`);
+// For the one who reads the text only: the JSON has nothing to show for it.
+if (lib.checkDue(now)) console.log('Promotion check due: follow "Watch for promotions" in budget.md');
 for (const l of lateNotes) console.log(l);
 console.log(`Period: ${period.name} until ${fmt(period.end)}, ${hours(period.end - now)} left, target ${period.target} %`);
 console.log(`Pace: expected ${Math.round(expected)} % by now, actual ${used7} % (${delta >= 0 ? "+" : ""}${Math.round(delta)} points); ${left} points left for the period`);

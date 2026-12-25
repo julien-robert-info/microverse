@@ -158,8 +158,9 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 (the `board_autoopen` option changes this). The Cockpit tab shows the launch pace, the context,
 the series cost and the running agents; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
-agent runs. While a quota promotion runs, the header shows it, and the Usage
-curve marks the part of the week it covers. The Settings tab lists the plugin options with the file each value
+agent runs. The header announces a quota promotion from 7 days before its start
+and shows it while it runs; the Usage curve then marks the part of the week it
+covers. The Settings tab lists the plugin options with the file each value
 comes from (`orch-config`), and edits the common ones in two steps: pick or type
 a value, then press `Apply`. The write goes through the same setting as
 `/config`, so it applies to every project; a value another file overrides, or a
@@ -212,7 +213,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 |---|---|
 | `orch-quota` | reads the quota counters and advises the launch pace; `--launch role[/model[/effort]]` prices the launch by its cell; with a hub registry, keeps room for active projects of a better rank and stops a paused project (`priority` in `--json`); `--calibrate`, `--mode auto\|off`, `--no-write`, `--json` |
 | `orch-reading` | under Claude Desktop, records counters from `get_usage` as a reading; `--none` records that the plan has no quota windows |
-| `orch-event` | declares a quota promotion by hand: `list`, `add --start <date\|now> --end <date>`, `end`, `refuse`, `restore` |
+| `orch-event` | declares a quota promotion by hand: `list`, `add --start <date\|now> --end <date>`, `end`, `refuse`, `restore`; `watch on\|off` has new ones looked for on official pages (off by default), `checked` notes such a check |
 | `orch-usage` | tokens and cost per model, per agent run (`--agents`) or per session (`--context`) |
 | `orch-report` | series report in Markdown; `--json` |
 | `orch-status` | plain-text overview behind `/microverse:status`, with an `Event:` line while a quota promotion runs |

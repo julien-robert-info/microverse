@@ -11,6 +11,15 @@
 //   orch-event end <name> [--at <date>]
 //   orch-event refuse <name>
 //   orch-event restore <name>
+//   orch-event watch on|off
+//   orch-event checked
+//
+// `watch on` makes orch-quota remind, every 2 days, to look for a new
+// promotion; `checked` records that it was looked for, in
+// quota-events-checked.json beside the declarations. `add --watch` is for what
+// that search finds: it requires --start as a date, --end, --factor, --counters
+// and a --source that is an https page of an official Anthropic host, with no
+// query nor fragment and only letters, digits and /._~- in its path.
 //
 // A date is ISO-8601 with Z or an offset (2027-01-20T00:00+01:00). The start is
 // required: usage of a promotion already running, declared from now, would be
@@ -30,14 +39,20 @@ const MAX_LENGTH = 60 * DAY;
 const MAX_AGE = 14 * DAY;
 const ISO = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const NAME = /^[a-z0-9-]{1,40}$/;
+// Not claude.ai nor claude.site: they serve pages written by users.
+const OFFICIAL_HOSTS = ["support.claude.com", "claude.com", "www.claude.com", "support.anthropic.com", "anthropic.com", "www.anthropic.com"];
 
 const COMMANDS = {
   list: { names: 0, flags: [] },
-  add: { names: 0, flags: ["--end", "--start", "--factor", "--counters", "--id", "--source"] },
+  add: { names: 0, flags: ["--end", "--start", "--factor", "--counters", "--id", "--source", "--watch"] },
   end: { names: 1, flags: ["--at"] },
   refuse: { names: 1, flags: [] },
   restore: { names: 1, flags: [] },
+  watch: { names: 1, flags: [] },
+  checked: { names: 0, flags: [] },
 };
+// The flags that take no value.
+const SWITCHES = ["--watch"];
 
 class Failed extends Error {
   constructor(message, code = 2) {
@@ -74,9 +89,15 @@ function parse([command, ...args]) {
     }
     if (!flags.includes(arg)) refuse(`unknown argument ${JSON.stringify(arg)} for ${command}`);
     if (Object.hasOwn(given, arg)) refuse(`${arg} given twice`);
-    if (i + 1 >= args.length) refuse(`${arg} needs a value`);
+    if (SWITCHES.includes(arg)) {
+      given[arg] = true;
+      continue;
+    }
+    // A value left out must not swallow the option after it, `--watch` included.
+    if (i + 1 >= args.length || args[i + 1].startsWith("--")) refuse(`${arg} needs a value`);
     given[arg] = args[++i];
   }
+  if (command === "watch" && (positional.length !== 1 || !["on", "off"].includes(positional[0]))) refuse("watch takes on or off");
   if (positional.length !== names) refuse(names ? `${command} takes one promotion name (see orch-event list)` : `${command} takes no name, got ${JSON.stringify(positional[0])}`);
   return { command, given, name: positional[0] };
 }
@@ -88,8 +109,7 @@ function writable() {
   return data;
 }
 
-function save(data) {
-  const file = lib.userEventsFile();
+function save(data, file = lib.userEventsFile()) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
@@ -139,7 +159,22 @@ function list() {
   if (state === "invalid") throw new Failed(`${lib.userEventsFile()} cannot be read; only the shipped promotions apply`, 1);
 }
 
+// The authority is compared as written: a user name, a port (which `new URL`
+// drops when it is the default one) or a look-alike host all differ from it.
+// The source comes from the web and `list` prints it back: the path holds no
+// query, fragment, escape, space or line break.
+const official = (source) => OFFICIAL_HOSTS.includes(/^https:\/\/([^/]*)(?:\/[A-Za-z0-9/._~-]*)?$/.exec(source)?.[1]);
+
+// What the watch adds must all come from the page it read: no default applies.
+function requireFromPage(given) {
+  const missing = ["--start", "--end", "--factor", "--counters", "--source"].filter((flag) => given[flag] === undefined);
+  if (missing.length) refuse(`--watch needs ${missing.join(", ")}: what the official page itself gives`);
+  if (given["--start"] === "now") refuse("--watch needs --start as a date: the official page must give the start itself");
+  if (!official(given["--source"])) refuse(`--watch takes as --source an https page of ${OFFICIAL_HOSTS.join(", ")}, with only letters, digits and /._~- in its path, got ${JSON.stringify(given["--source"])}`);
+}
+
 function add(given) {
+  if (given["--watch"]) requireFromPage(given);
   const now = Date.now();
   if (given["--end"] === undefined) refuse("give the end of the promotion: --end <date>");
   if (given["--start"] === undefined) refuse("give the real start of the promotion: --start <date>, or --start now if it begins now; one already running and declared from now is counted twice");
@@ -157,7 +192,8 @@ function add(given) {
   if (!counters.every((c) => lib.COUNTERS.includes(c))) refuse(`--counters takes ${lib.COUNTERS.join(" and ")}, comma separated, got ${JSON.stringify(given["--counters"])}`);
 
   const id = given["--id"] ?? `manual-${iso(start).slice(0, 10)}`;
-  if (!NAME.test(id)) refuse(`--id takes 1 to 40 characters among a-z, 0-9 and -, got ${JSON.stringify(id)}`);
+  // A name starting with "-" reads as an option: it could not be refused or ended.
+  if (!NAME.test(id) || id.startsWith("-")) refuse(`--id takes 1 to 40 characters among a-z, 0-9 and -, not starting with -, got ${JSON.stringify(id)}`);
 
   const data = writable();
   const all = lib.resolveEvents(data);
@@ -204,6 +240,21 @@ function end(name, given) {
   reportBack(all, data, name);
 }
 
+function setWatch(on) {
+  const data = writable();
+  if ((data.watch === true) === on) return console.log(`The watch for promotions is already ${on ? "on" : "off"}; nothing changed`);
+  if (on) data.watch = true;
+  else delete data.watch;
+  save(data);
+  console.log(`The watch for promotions is ${on ? "on" : "off"}`);
+}
+
+function checked() {
+  const at = iso(Date.now());
+  save({ v: 1, at }, lib.checkedFile());
+  console.log(`Promotions checked ${at}`);
+}
+
 function setRefused(name, refused) {
   const data = writable();
   const before = lib.resolveEvents(data);
@@ -223,6 +274,8 @@ try {
   if (command === "list") list();
   else if (command === "add") add(given);
   else if (command === "end") end(name, given);
+  else if (command === "watch") setWatch(name === "on");
+  else if (command === "checked") checked();
   else setRefused(name, command === "refuse");
 } catch (e) {
   if (!(e instanceof Failed)) throw e;

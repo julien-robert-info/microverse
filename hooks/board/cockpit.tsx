@@ -58,11 +58,20 @@ const resetOf = (kind: 'five' | 'week', ms: number | undefined) =>
 type Promo = NonNullable<QuotaMetered['event']>
 
 // The quota promotion in force at `now`, its end excluded. A status can be
-// older than the promotion it carries: the event alone proves nothing.
-export const promoOf = (quota: QuotaMetered | undefined, now: number): Promo | undefined => {
-  const event = quota?.event
+// older than the promotion it carries, and older than its start: both the event
+// and the next one are tested against the clock of the Board, and when both
+// hold the pick is that of `orch-quota`. An older install gives no `nextEvent`.
+export const promoOf = (quota: QuotaMetered | undefined, now: number): Promo | undefined =>
+  [quota?.event, quota?.nextEvent]
+    .filter((one): one is Promo => one != null && one.factor > 1 && one.start <= now && now < one.end)
+    .sort((a, b) => b.factor - a.factor || b.end - a.end)[0]
 
-  return event != null && event.factor > 1 && event.start <= now && now < event.end ? event : undefined
+// The next promotion when it begins within a week: the header badge alone
+// announces it.
+const soonOf = (quota: QuotaMetered | undefined, now: number): Promo | undefined => {
+  const next = quota?.nextEvent
+
+  return next != null && next.factor > 1 && now < next.start && next.start - now <= 7 * DAY ? next : undefined
 }
 
 export const promoFactor = (factor: number) => `x${Number(factor.toPrecision(3))}`
@@ -75,6 +84,9 @@ const promoPill = (event: Promo, now: number) => {
   const only = event.counters.length === 1 ? event.counters[0] : undefined
   const what = only === 'seven-day' ? 'Week quota' : only === 'five-hour' ? '5 h quota' : 'Quota'
   const name = `${what} ${promoFactor(event.factor)}`
+  if (now < event.start) {
+    return { label: `${name} from ${promoDate(event.start)}`, hue: PALETTE.blue }
+  }
   const left = event.end - now
   if (left > DAY) {
     return { label: `${name} until ${promoDate(event.end)}`, hue: PALETTE.blue }
@@ -188,7 +200,7 @@ export const renderCockpit = (context: CockpitContext) => {
   const isOff = quota !== undefined && !isFailed(quota) && quota.mode === 'off'
   const hasQuota = quota !== undefined && !isFailed(quota) && quota.mode !== 'off'
   const readAt = light?.at ?? Date.now()
-  const promo = hasQuota ? promoOf(quota, readAt) : undefined
+  const promo = hasQuota ? (promoOf(quota, readAt) ?? soonOf(quota, readAt)) : undefined
 
   const header = (
     <Box flexDirection="column">

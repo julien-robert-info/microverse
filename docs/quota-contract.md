@@ -56,6 +56,7 @@ first, then `mode`.
     "week": { "used": 42, "resetsAt": 1900172800000, "observedAt": 1900000000000, "source": "statusline" }
   },
   "event": null,
+  "nextEvent": null,
   "limits": { "target": 98, "reserve": 30, "reserveDays": 5, "fiveHour": 90 },
   "period": { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 },
   "periods": [
@@ -85,6 +86,7 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `counters.*.observedAt` | number, ms epoch | never absent | same |
 | `counters.*.source` | `"extension"` or `"statusline"` (the status line readings, `orch-reading` and the history all say `"statusline"`) | never absent | same |
 | `event` | `{id, factor, start, end, counters, source}` or `null`: the dated promotion in force (3.5); `start` and `end` are ms epoch, `counters` lists `"five-hour"` and/or `"seven-day"` | `null`: none in force | `currentEvent` |
+| `nextEvent` | same shape as `event`: the next promotion to begin, the soonest `start` after now (3.5), never one refused or covered | `null`: none to come | `nextEvent` |
 | `limits.target` | number, % (weekly target, default 98) | never absent | option `--target` |
 | `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve` |
 | `limits.reserveDays` | integer 0-6, days (default 5) | never absent | option `--reserve-days` |
@@ -172,7 +174,7 @@ form; `advice.more` never exceeds `max(0, maxAgents - running.total)`. In the
 off form `running` has the metered shape, `points` always `null`.
 
 Exit code 0, and no `error` key: off is a normal answer, not a failure.
-Absent: `counters`, `event`, `limits`, `period`, `periods`, `pace`, `agentCost`,
+Absent: `counters`, `event`, `nextEvent`, `limits`, `period`, `periods`, `pace`, `agentCost`,
 `history`. `warnings` is absent when there is none (unlike metered, where it is
 an empty array). `reason` is one of `quota_mode=off`, `no quota windows, from
 get_usage`, `no quota windows, said by the user`, `no counter source`. The text
@@ -373,9 +375,11 @@ in force on a counter the largest factor applies, not the product.
 The user's declarations are in `~/.claude/microverse/quota-events.json`, one
 file for the account; `MICROVERSE_USER_EVENTS_FILE` names another one (tests;
 empty or unset, the path above):
-`{ "v": 1, "events": [], "ends": {}, "refused": [] }`. `events` has the form of
-the shipped list, `ends` gives a corrected end (UTC) by name, `refused` lists
-names. Both readers (`orch-quota`, `quota-guard`) build the list in force in
+`{ "v": 1, "events": [], "ends": {}, "refused": [], "watch": true }`. `events`
+has the form of the shipped list, `ends` gives a corrected end (UTC) by name,
+`refused` lists names, `watch` asks for new promotions to be looked for (absent:
+off). Every write keeps the fields it does not change, unknown ones included.
+Both readers (`orch-quota`, `quota-guard`) build the list in force in
 this order:
 
 1. the valid shipped entries, and the valid declared ones;
@@ -403,7 +407,23 @@ never an error.
 - `refuse <name>` removes it everywhere, past usage included; `restore <name>`
   undoes it.
 
+- `add --watch`: the same, for a promotion read on an official page. It takes
+  `--start` (a date, not `now`), `--end`, `--factor`, `--counters` and
+  `--source`, none by default, the source being `https://` followed by exactly
+  `support.claude.com`, `claude.com`, `www.claude.com`,
+  `support.anthropic.com`, `anthropic.com` or `www.anthropic.com` (no port, no
+  user name), then nothing or a path in `[A-Za-z0-9/._~-]` (no query, no
+  fragment, no `%`, no space, no line break);
+- `watch on|off` sets or removes `watch`;
+- `checked` writes `{ "v": 1, "at": "<UTC date>" }` to
+  `quota-events-checked.json`, beside the declarations file, which it leaves
+  alone.
+
 `end`, `refuse` and `restore` name each other entry that comes back in force.
+
+While `watch` is `true` and the counters are read, the text reading of
+`orch-quota` has a `Promotion check due:` line when that file gives no date, a
+date in the future, or one more than 2 days old. `--json` has nothing for it.
 
 A covered declaration is dropped whole, even after the end of the shipped entry.
 To keep that part: `end <shipped> --at <date>`, or `refuse <declared>` then `add
@@ -419,8 +439,9 @@ change); 2 refused, nothing written; 1 the file cannot be read or written (an
 unreadable one is never overwritten). Refused: a date without a zone, an end
 not after the start, more than 60 days (`end`: only when it moves the end later), an end more than
 14 days past (`add`),
-a factor outside ]1, 10], an unknown counter, a name already used or outside
-`[a-z0-9-]{1,40}`, an unknown name, an `add` overlapping on a same counter an
+a factor outside ]1, 10], an unknown counter, a name already used, outside
+`[a-z0-9-]{1,40}` or starting with `-`, an option whose value is missing or
+starts with `--`, an unknown name, an `add` overlapping on a same counter an
 entry that is not refused, and an `end --at` that would create such an overlap.
 
 - Agents are costed, by `orch-quota` and the hook, at the calibration's ratios
@@ -435,6 +456,8 @@ entry that is not refused, and an `end --at` that would create such an overlap.
   agents are costed too low until they leave the window.
 - While an event is in force the text reading has `Event: <id>, usage counts
   1/<factor> until <date>` after `Counters:`.
+- `--json` gives the event in force as `event` and the next one to begin, from
+  the same list in force, as `nextEvent`.
 
 ## 4. Calibration: `calibration.json`
 

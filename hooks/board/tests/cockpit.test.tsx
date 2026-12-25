@@ -93,6 +93,7 @@ const status = (shape: Shape = {}) => {
       : { five: null, week: null },
     limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
     event: null,
+    nextEvent: null,
     period: window,
     periods: [window],
     pace: { expected: 40, actual: 35, delta: -5, left: 63 },
