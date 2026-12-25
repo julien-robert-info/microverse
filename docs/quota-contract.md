@@ -196,13 +196,18 @@ current. `error` is a sanitised single-line string, for display. No other key.
 
 ## 2. Readings and records
 
+The quoca plugin keeps the same three records, in the same formats, under
+`~/.claude/quoca/`. microverse reads them there as well and writes, prunes,
+replaces and creates nothing in that folder.
+
 ### 2.1 Reading file: `~/.claude/microverse/statusline/<session>.json`
 
 - Producers: `scripts/statusline.js` (status line command, session = the
   `session_id` of the input), `bin/orch-reading` (session `desktop`; the Board
   also feeds a payload to `statusline.js`).
 - Readers: `orch-quota`, `quota-guard`, `orch-doctor` (through
-  `readReadings`).
+  `readReadings`, which returns the files of this folder then those of
+  `~/.claude/quoca/statusline/`, each folder read on its own).
 - Version: `v: 1`. One file per session, replaced whole (temp file and rename).
   A file that is truncated, of another `v`, or without a numeric `at` is
   skipped. Readings older than 8 days are deleted by `orch-quota` (not with
@@ -231,8 +236,9 @@ the reader.
 - Producers: `statusline.js` and `orch-reading` (`historyLines`, `appendHistory`).
   The file name is the UTC day of `at`.
 - Readers: `orch-quota`, `quota-guard`, `orch-doctor` (`readHistory`, 15 days by
-  default, any age for the mode check). Only `orch-quota` deletes files older
-  than 365 days, whatever the days read.
+  default, any age for the mode check), which reads this folder and
+  `~/.claude/quoca/statusline-history/`. Only `orch-quota` deletes files older
+  than 365 days, whatever the days read, and only in this folder.
 - Version: `v: 1`. One JSON object per line; torn, foreign-version and
   non-numeric lines are skipped.
 
@@ -255,12 +261,16 @@ read since the previous reset; the readings before it are then ignored.
 A line is written only when the counter rose: first value of a session for that
 counter, a new window (reset moved by an hour or more), or a strictly higher
 rounded value than the session's previous reading. Repeats and falls append
-nothing.
+nothing. That previous reading is the session's file in this folder; the one
+of `~/.claude/quoca/` serves only when there is none here, so a file that
+exists but cannot be read means no previous reading.
 
 ### 2.3 Marker: `~/.claude/microverse/quota-mode.json`
 
 - Producer: `orch-reading --none [--source get_usage|user]`.
-- Readers: `orch-quota`, `quota-guard`, `orch-doctor` (`readQuotaMarker`).
+- Readers: `orch-quota`, `quota-guard`, `orch-doctor` (`readQuotaMarker`,
+  which returns the newer of this marker and `~/.claude/quoca/quota-mode.json`,
+  this one on a tie; a marker of quoca dated in the future is ignored).
 - Version: `v: 1`.
 
 ```json
