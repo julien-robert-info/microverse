@@ -285,3 +285,47 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+
+// Twelve agents give the longest word of the tiles.
+const CROWD: Scene = {
+  ...SCENE,
+  agents: Array.from({ length: 12 }, (_, index) => ({
+    id: `c${index}`,
+    type: 'demo:worker',
+    description: `task ${index}`,
+  })),
+}
+
+const widths = async (ui: Mounted) => {
+  const found = await Promise.all(['tile:five', 'tile:week', 'tile:missions'].map(key => ui.find({ key })))
+
+  return found.map(one => one?.props?.width)
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  // Columns, then the width of one tile: three abreast from 68 columns.
+  for (const [columns, width] of [[60, 60], [70, 22], [77, 25], [160, 52]]) {
+    test(`T6 the three tiles at ${columns} columns are ${width} wide (${surface})`, async ($, on) => {
+      await start($, on, CROWD)
+      const ui = await $.ui.mount(pane(surface, columns))
+
+      expect(await widths(ui)).toEqual([width, width, width])
+      expect((await ui.find({ type: 'Text', text: /^12 agents running$/ }))?.props?.wrap).toBe('wrap')
+      await ui.unmount()
+    })
+  }
+
+  test(`T6 with a drawer the tiles take the width left (${surface})`, async ($, on) => {
+    await start($, on, CROWD)
+    const ui = await $.ui.mount(pane(surface, 160))
+    await ui.press({ key: 'open:E7' })
+    await settle()
+
+    expect(await ui.find({ key: 'drawer' })).toBeDefined()
+    const [five, week, missions] = await widths(ui)
+    expect(five).toBeGreaterThanOrEqual(22)
+    expect(five).toBeLessThan(52)
+    expect([week, missions]).toEqual([five, five])
+    await ui.unmount()
+  })
+}

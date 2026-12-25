@@ -696,8 +696,8 @@ const screen = (
 // The header badge, the only text of the screen that speaks of a quota and `x`.
 const badges = (tree: Node) =>
   all(tree)
-    .filter(one => one.type === 'Text' && one.props?.color !== undefined)
-    .filter(one => /quota x/i.test(texts(one).join('')))
+    .filter(one => one.type === 'Text')
+    .filter(one => /^(Week quota|5 h quota|Quota) x[\d.]+ /.test(texts(one).join('')))
 const badgeOf = (tree: Node) => badges(tree).map(one => ({ label: texts(one)[0], color: one.props?.color }))
 
 const sourceOf = (tree: Node) => String(all(tree).find(one => one.type === 'Svg')!.props?.source)
@@ -711,14 +711,14 @@ for (const surface of SURFACES) {
   test(`E49d2-T1 during a promotion the three tabs show the badge with its end date (${surface})`, async () => {
     for (const tab of ['cockpit', 'usage', 'settings'] as const) {
       expect(badgeOf(screen(surface, promoScene(), tab))).toEqual([
-        { label: `Quota x2 until ${DATE}`, color: textColor(PALETTE.blue) },
+        { label: `Quota x2 until ${DATE}`, color: undefined },
       ])
     }
   })
 
   test(`E49d2-T2 the badge counts down in the last 24 h (${surface})`, async () => {
     const cases: [number, string, string][] = [
-      [DAY + 1, `Quota x2 until ${DATE}`, PALETTE.blue],
+      [DAY + 1, `Quota x2 until ${DATE}`, TONE.muted],
       [DAY, 'Quota x2 · 24 h left', TONE.warning],
       [5 * HOUR + 30 * MINUTE, 'Quota x2 · 5 h left', TONE.warning],
       [HOUR, 'Quota x2 · 1 h left', TONE.warning],
@@ -728,7 +728,7 @@ for (const surface of SURFACES) {
 
     for (const [left, label, hue] of cases) {
       expect(badgeOf(screen(surface, promoScene({ at: PROMO_END - left })))).toEqual([
-        { label, color: textColor(hue) },
+        { label, color: hue === TONE.muted ? undefined : textColor(hue) },
       ])
     }
   })
@@ -860,7 +860,7 @@ for (const surface of SURFACES) {
   test(`E49d3b-T6 a promotion 7 days ahead or less is announced with its start (${surface})`, async () => {
     for (const at of [PROMO_START - 7 * DAY, PROMO_START - DAY, PROMO_START - 1]) {
       expect(badgeOf(screen(surface, soonScene(at)))).toEqual([
-        { label: `Quota x2 from ${WHEN}`, color: textColor(PALETTE.blue) },
+        { label: `Quota x2 from ${WHEN}`, color: undefined },
       ])
     }
     for (const at of [PROMO_START - 7 * DAY - 1, PROMO_START - 8 * DAY]) {
@@ -889,7 +889,7 @@ for (const surface of SURFACES) {
       const scene = soonScene(PROMO_START, PROMO, { event })
 
       expect(badgeOf(screen(surface, scene))).toEqual([
-        { label: `Quota x2 until ${DATE}`, color: textColor(PALETTE.blue) },
+        { label: `Quota x2 until ${DATE}`, color: undefined },
       ])
       const curve = draw(surface, scene)
       expect(texts(curve).join(' ')).toContain(`, quota x2 until ${DATE}`)
@@ -904,7 +904,7 @@ for (const surface of SURFACES) {
     const scene = promoScene({ at: PROMO_END - 2 * DAY, next })
 
     expect(badgeOf(screen(surface, scene))).toEqual([
-      { label: `Quota x2 until ${DATE}`, color: textColor(PALETTE.blue) },
+      { label: `Quota x2 until ${DATE}`, color: undefined },
     ])
   })
 
