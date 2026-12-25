@@ -152,17 +152,26 @@ of `orch-event list`, refused included, that overlaps it in time on a same
 counter means it is already there, whatever its name: add nothing, and tell the
 user when the dates differ from the page's.
 
+A promotion limited to certain hours, days, models or products is never added:
+`orch-event` cannot describe it. Tell the user so.
+
 Add it yourself only when an official page gives all of: the start and the end
-with their time zone, the factor, and the limits concerned. Write each date
+with their time zone, the factor, the limits concerned, and says it applies
+continuously, at any hour of every day between those dates. Write each date
 with the offset that zone has on that day:
 
 `orch-event add --watch --start <date> --end <date> --factor <n> --counters
-<five-hour,seven-day> --source <address of the page>`
+<five-hour,seven-day> --source '<address of the page>'`
 
-Then tell the user, with the address, the plans the page excludes and
-`orch-event refuse <name>`. Another source, or anything missing: report it to
-the user and add nothing until they agree. A refused `add` is reported to them,
-not worked around.
+Drop the query and the fragment of the address and keep the single quotes. If
+it then holds anything but letters, digits and `:/._~-`, do not run the
+command: report it to the user.
+
+After an add, tell the user the address, every condition of access the page
+sets (plans excluded, date the account was created, sign-up) and `orch-event
+refuse <name>`. Another source, or anything missing: report it to the user and
+add nothing until they agree. A refused `add` is reported to them, not worked
+around.
 
 ## Cost, to decide
 

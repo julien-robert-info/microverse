@@ -158,8 +158,9 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 (the `board_autoopen` option changes this). The Cockpit tab shows the launch pace, the context,
 the series cost and the running agents; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
-agent runs. While a quota promotion runs, the header shows it, and the Usage
-curve marks the part of the week it covers. The Settings tab lists the plugin options with the file each value
+agent runs. The header announces a quota promotion from 7 days before its start
+and shows it while it runs; the Usage curve then marks the part of the week it
+covers. The Settings tab lists the plugin options with the file each value
 comes from (`orch-config`), and edits the common ones in two steps: pick or type
 a value, then press `Apply`. The write goes through the same setting as
 `/config`, so it applies to every project; a value another file overrides, or a
