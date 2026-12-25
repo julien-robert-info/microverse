@@ -292,6 +292,10 @@ test("by window T2: interleaved windows keep their own highest value and resets,
     [9, 0.1, D, true],
     [14, 0.2, D, false],
   ]);
+  // Both counters can share a reset time, not their windows.
+  const same = lib.risingOnly([week(1, 0.3, A), five(2, 0.6, A), week(3, 0.4, A), five(4, 0.7, A)]);
+  assert.deepEqual(seen(same, "seven-day"), [[1, 0.3, A, false], [3, 0.4, A, false]]);
+  assert.deepEqual(seen(same, "five-hour"), [[2, 0.6, A, false], [4, 0.7, A, false]]);
 });
 
 test("by window T3: after the new window started, the old one repeats nothing, keeps a rise and leaves the current max alone", () => {
@@ -360,6 +364,9 @@ test("by window T5: readings without a usable reset are grouped only with the on
     [5, 0.3, R, false],
     [6, 0.05, null, false],
   ]);
+  // A reading that rejoins its window is still the one just before the next.
+  const rejoin = lib.risingOnly([o(1, 0.5, null), o(2, 0.3, R), o(3, 0.4, null), o(4, 0.35, R), o(5, 0.2, null)]);
+  assert.deepEqual(rejoin.map((x) => x.observedAt), [1, 2, 3, 4, 5]);
 });
 
 test("T8: the usage at the start of the weekday period comes from the history", () => {
