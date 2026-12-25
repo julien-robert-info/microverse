@@ -31,6 +31,10 @@ const {
 const { homedir } = require("node:os");
 const { join } = require("node:path");
 
+// Raise it at each change of this file: the installed copy is only replaced by
+// a version at least as high, and several sources may install it.
+const COPY_VERSION = 1;
+
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -284,23 +288,42 @@ const same = (a, b) => {
   }
 };
 
-// Copies the running file to the data folder when absent or different, and
-// returns the `statusLine` setting that runs the copy. No refreshInterval: it
-// would rerun the script with the same rate_limits and make `at` look recent.
+// The version of a copy, read from its text: running it is not safe. A file
+// without the line is older than any version; null when it cannot be read.
+function versionOf(file) {
+  try {
+    const m = /^const COPY_VERSION = (\d+);$/m.exec(readFileSync(file, "utf8"));
+    return m ? Number(m[1]) : 0;
+  } catch {
+    return null;
+  }
+}
+
+// Copies the running file to the data folder unless the copy there is identical
+// or of a higher version, and returns the `statusLine` setting that runs the
+// copy. No refreshInterval: it would rerun the script with the same rate_limits
+// and make `at` look recent.
 function install() {
   const dest = installedPath();
   if (dest !== __filename && !same(__filename, dest)) {
-    mkdirSync(dataDir(), { recursive: true });
-    copyFileSync(__filename, dest);
+    const installed = versionOf(dest);
+    if (installed === null || installed <= COPY_VERSION) {
+      mkdirSync(dataDir(), { recursive: true });
+      copyFileSync(__filename, dest);
+    }
   }
   // Forward slashes and quotes: the command runs through Git Bash or PowerShell.
   return { type: "command", command: `node "${dest.replace(/\\/g, "/")}"` };
 }
 
-// Updates the copy only when it already exists and differs; true if it wrote.
+// Replaces an existing copy of a strictly lower version; true if it wrote. An
+// equal version stays: two differing files would otherwise overwrite each other
+// in turn.
 function refreshInstalled() {
   const dest = installedPath();
-  if (dest === __filename || !existsSync(dest) || same(__filename, dest)) return false;
+  if (dest === __filename) return false;
+  const installed = versionOf(dest);
+  if (installed === null || installed >= COPY_VERSION) return false;
   try {
     copyFileSync(__filename, dest);
     return true;
