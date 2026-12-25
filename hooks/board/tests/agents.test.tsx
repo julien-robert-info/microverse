@@ -721,7 +721,7 @@ const direct = (surface: 'terminal' | 'desktop', render: typeof renderAgents, br
           ],
         },
       },
-      answer: { pending: null, sent: [] },
+      answer: { sent: [] },
       activity: {
         a1: {
           lastTool: 'Bash',

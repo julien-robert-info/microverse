@@ -380,10 +380,13 @@ export type QuotaSent = {
   week: { used: number; resetsAt: number } | null
 }
 
-// The answer in progress (an option marked, not yet sent), and the questions
+// The answers picked on the Board (not yet in the box), and the questions
 // whose answer was already sent.
 export type AnswerState = {
-  pending: { question: string; option: string } | null
+  // One per question, in the order picked. Optional: absent means none.
+  picks?: AnswerPick[]
+  // Questions whose pick the last fill left out because it no longer applied.
+  dropped?: string[]
   // `<Q id>@<stamp of the state file>`: a question can be answered again once
   // the state file has changed.
   sent: string[]
@@ -392,20 +395,25 @@ export type AnswerState = {
   refusal?: {
     question: string
     // `unknown`: the engine refused without a cause. Never read as `no_composer`.
-    cause: 'dialog' | 'no_composer' | 'draft' | 'unknown'
+    // `unread`: the files could not be read again, nothing was filled.
+    cause: 'dialog' | 'no_composer' | 'draft' | 'unknown' | 'unread'
   } | null
   // The answers the box waits to send, in the order they were given. Optional:
   // an older stored value has none (empty list).
-  answers?: AnswerToken[]
+  answers?: AnswerPick[]
   // The last text the board wrote into the box; null (or absent) when the box
   // holds nothing of ours.
   filled?: string | null
 }
 
+// A picked answer; `option` is the letter of an option pick, absent for the
+// user's own words.
+export type AnswerPick = AnswerToken & { option?: string }
+
 // One question's answer as it appears in the box: `Q37 a` or `Q37 <free text>`.
 export type AnswerToken = { question: string; token: string }
 
-// Questions to Julien (hooks/board/questions.tsx).
+// Questions to the user (hooks/board/questions.tsx).
 export type QuestionOption = { letter: string; title: string; effect: string }
 
 // A fenced block or a Markdown table of a question block, lines kept as written.
@@ -533,15 +541,17 @@ export type BoardActions = {
   toggle: (key: string) => unknown
   // Opens the detail of a question and, once, reads the notes files for its block.
   openQuestion: (id: string) => unknown
-  // First press: marks the option. Nothing is written to the prompt box.
+  // Picks an option, or removes it when it is already the pick. Nothing is
+  // written to the prompt box.
   chooseAnswer: (id: string, letter: string) => unknown
-  // Second press: fills the prompt box with what `chooseAnswer` marked. It takes
-  // no text: the text is built from the marked question and option.
-  sendAnswer: () => unknown
-  // Adds the recommended option of every pending question to the box at once.
-  sendRecommended: () => unknown
-  // Julien's own words, from an `Input`; the only text a render hands over.
-  sendFreeAnswer: (id: string, text: string) => unknown
+  // Picks the recommended option of every open question without an answer.
+  chooseRecommended: () => unknown
+  // The user's own words, from an `Input`; the only text a render hands over.
+  addFreeAnswer: (id: string, text: string) => unknown
+  removeAnswer: (id: string) => unknown
+  // Fills the prompt box with the picks. It takes no text: the text is built
+  // from the picks, checked against the files as they stand.
+  sendAnswers: () => unknown
   // E33g: opens an agent's detail and reads its brief and branch; runs
   // agent-check on a branch.
   openAgent: (id: string) => unknown

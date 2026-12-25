@@ -274,7 +274,7 @@ const boardOf = (scene: Scene = {}, tab: 'usage' | 'cockpit' | 'settings' = 'usa
     },
     view: { tab, detail: null, toggled: [] },
     checks: {},
-    answer: { pending: null, sent: [] },
+    answer: { sent: [] },
     activity: {},
   } as never
 }

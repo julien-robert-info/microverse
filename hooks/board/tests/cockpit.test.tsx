@@ -262,7 +262,7 @@ test('T4 no coloured Text sits inside a Text on the desktop Cockpit', async () =
         heavy: { project: ROOT, status: sensed(status({ report: true }) as never), failure: null },
         view: { tab: 'cockpit', detail: null, toggled: [] },
         checks: {},
-        answer: { pending: null, sent: [] },
+        answer: { sent: [] },
         activity: {},
       },
     }) as Node
@@ -479,7 +479,7 @@ const direct = (scene: Direct = {}): Node => {
       },
     },
     activity: {},
-    answer: { pending: null, sent: [] },
+    answer: { sent: [] },
     heavy: { status: { value: { ...base, quota }, at: START } },
     view: { tab: 'cockpit', detail, toggled: [], answers: {}, picks: {}, sent: [] },
   }
