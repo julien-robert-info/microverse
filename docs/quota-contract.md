@@ -375,9 +375,11 @@ in force on a counter the largest factor applies, not the product.
 The user's declarations are in `~/.claude/microverse/quota-events.json`, one
 file for the account; `MICROVERSE_USER_EVENTS_FILE` names another one (tests;
 empty or unset, the path above):
-`{ "v": 1, "events": [], "ends": {}, "refused": [] }`. `events` has the form of
-the shipped list, `ends` gives a corrected end (UTC) by name, `refused` lists
-names. Both readers (`orch-quota`, `quota-guard`) build the list in force in
+`{ "v": 1, "events": [], "ends": {}, "refused": [], "watch": true }`. `events`
+has the form of the shipped list, `ends` gives a corrected end (UTC) by name,
+`refused` lists names, `watch` asks for new promotions to be looked for (absent:
+off). Every write keeps the fields it does not change, unknown ones included.
+Both readers (`orch-quota`, `quota-guard`) build the list in force in
 this order:
 
 1. the valid shipped entries, and the valid declared ones;
@@ -405,7 +407,22 @@ never an error.
 - `refuse <name>` removes it everywhere, past usage included; `restore <name>`
   undoes it.
 
+- `add --watch`: the same, for a promotion read on an official page. It takes
+  `--start` (a date, not `now`), `--end`, `--factor`, `--counters` and
+  `--source`, none by default, the source being `https://` followed by exactly
+  `support.claude.com`, `claude.com`, `www.claude.com`,
+  `support.anthropic.com`, `anthropic.com` or `www.anthropic.com` (no port, no
+  user name);
+- `watch on|off` sets or removes `watch`;
+- `checked` writes `{ "v": 1, "at": "<UTC date>" }` to
+  `quota-events-checked.json`, beside the declarations file, which it leaves
+  alone.
+
 `end`, `refuse` and `restore` name each other entry that comes back in force.
+
+While `watch` is `true` and the counters are read, the text reading of
+`orch-quota` has a `Promotion check due:` line when that file gives no date, a
+date in the future, or one more than 2 days old. `--json` has nothing for it.
 
 A covered declaration is dropped whole, even after the end of the shipped entry.
 To keep that part: `end <shipped> --at <date>`, or `refuse <declared>` then `add
@@ -437,6 +454,8 @@ entry that is not refused, and an `end --at` that would create such an overlap.
   agents are costed too low until they leave the window.
 - While an event is in force the text reading has `Event: <id>, usage counts
   1/<factor> until <date>` after `Counters:`.
+- `--json` gives the event in force as `event` and the next one to begin, from
+  the same list in force, as `nextEvent`.
 
 ## 4. Calibration: `calibration.json`
 

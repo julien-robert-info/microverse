@@ -70,6 +70,8 @@
 //
 // During a dated promotion (scripts/quota/events.json) agents are costed at the
 // calibration's ratios at factor 1 divided by the factor of the moment.
+// --json also gives the next one to begin (`nextEvent`). With `orch-event watch
+// on`, the text says when a check for new promotions is due.
 "use strict";
 
 const { existsSync, readFileSync } = require("node:fs");

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quota promotions announced before they start: `orch-quota --json` adds `nextEvent`, the next one to begin, and the Board shows `Quota x2 from …` during the 7 days before. Optional watch, off until `orch-event watch on`: `orch-quota` then says when a check is more than 2 days old, `budget.md` says how to look for a promotion on official pages, `orch-event checked` notes the check and `orch-event add --watch` takes only what such a page gives.
+
 - New `orch-event list|add|end|refuse|restore`: declare a quota promotion the plugin does not know of (`add` takes its start, a date or `now`, and its end), stop or extend one, or refuse one that does not cover your plan. Declarations are kept in `~/.claude/microverse/quota-events.json`, apart from the plugin; `orch-quota` and the `quota-guard` hook read them with the shipped list, which wins over a declaration overlapping it.
 
 - Board: the quota types (`types/board.d.ts`) say what `orch-quota --json` prints, the error form apart, and a test compares both ways; the output does not change.
