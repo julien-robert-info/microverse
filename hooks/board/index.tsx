@@ -3,8 +3,9 @@ import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type {
   Activity,
+  AnswerPick,
   AnswerState,
-  AnswerToken,
+  QuestionsLight,
   BoardActions,
   CheckResult,
   Heavy,
@@ -41,9 +42,10 @@ import {
   parseBlocks,
   readBlockFiles,
   readQuestionsLight,
-  recommendedTokens,
+  openRecommended,
   sentKey,
   submittedIn,
+  withAnswers,
 } from './questions'
 import {
   autoOpenOf,
@@ -81,8 +83,8 @@ const quotaSentAtom = atom({ plugin: 'microverse', key: 'quotaSent' } as const, 
 })
 const answerAtom = atom(
   { plugin: 'microverse', key: 'answer' } as const,
-  { pending: null, sent: [] },
-  { shape: 'answer-1' },
+  { sent: [] } as AnswerState,
+  { shape: 'answer-2' },
 )
 const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}, {
   shape: 'activity-1',
@@ -184,7 +186,23 @@ const stop = (run: Run) => {
 const isPaneOpen = async ($: EngineInterface) =>
   (await $.ui.panes().catch(() => [])).some(pane => pane.id === PANE)
 
-// Marks an option: the first press of an answer. Nothing reaches the prompt box.
+// The pick of one question, replaced where it stands; a question picked again
+// is no longer reported as changed.
+const withPick = (answer: AnswerState, pick: AnswerPick): AnswerState => ({
+  ...answer,
+  picks: withAnswers(answer.picks ?? [], [pick]),
+  dropped: (answer.dropped ?? []).filter(id => id !== pick.question),
+  refusal: null,
+})
+
+const withoutPick = (answer: AnswerState, id: string): AnswerState => ({
+  ...answer,
+  picks: (answer.picks ?? []).filter(one => one.question !== id),
+  refusal: null,
+})
+
+// Picks an option, or removes the pick when it is that option. Nothing reaches
+// the prompt box.
 async function markAnswer($: EngineInterface, id: string, letter: string) {
   const questions = (await read($, lightAtom))?.questions
   const question = questions?.pending.find(one => one.id === id)
@@ -192,73 +210,146 @@ async function markAnswer($: EngineInterface, id: string, letter: string) {
     return
   }
   const block = blockOf(questions, question)
+  const token = optionText(id, letter)
   if (
     block === null ||
     !block.options.some(one => one.letter === letter) ||
-    optionText(id, letter) === null ||
+    token === null ||
     (await read($, answerAtom)).sent.includes(sentKey(id, questions.stateStamp))
   ) {
     return
   }
-  await update($, answerAtom, (answer: AnswerState) => ({
-    ...answer,
-    pending: { question: id, option: letter },
-    refusal: null,
-  }))
+  // Decided on the value being written: quick presses must not lose a pick.
+  await update($, answerAtom, (answer: AnswerState) =>
+    (answer.picks ?? []).some(one => one.question === id && one.option === letter)
+      ? withoutPick(answer, id)
+      : withPick(answer, { question: id, token, option: letter }),
+  )
 }
 
-// The only place that fills the prompt box (the second press, or a free answer).
-// What it writes is rebuilt here from the marked question and option, checked
-// against the light reading as it stands now, never taken from a render.
-// A function declaration: the engine follows `$` only through those.
-async function fillFor(
-  $: EngineInterface,
-  run: Run,
-  source: { id: string; text: string } | 'marked' | 'recommended',
-) {
+async function addFree($: EngineInterface, id: string, text: string) {
+  const questions = (await read($, lightAtom))?.questions
+  const token = freeText(id, text)
+  if (
+    questions === undefined ||
+    !questions.pending.some(one => one.id === id) ||
+    token === null ||
+    (await read($, answerAtom)).sent.includes(sentKey(id, questions.stateStamp))
+  ) {
+    return
+  }
+  await update($, answerAtom, (answer: AnswerState) => withPick(answer, { question: id, token }))
+}
+
+async function pickRecommended($: EngineInterface) {
+  const questions = (await read($, lightAtom))?.questions
+  if (questions === undefined) {
+    return
+  }
+  await update($, answerAtom, (answer: AnswerState) =>
+    openRecommended(questions, answer).reduce(withPick, answer),
+  )
+}
+
+async function removePick($: EngineInterface, id: string) {
+  await update($, answerAtom, (answer: AnswerState) => withoutPick(answer, id))
+}
+
+// The questions as the files stand now, kept in the light reading. Null when
+// they cannot be read: nothing is then filled from the older reading.
+async function rereadQuestions($: EngineInterface): Promise<QuestionsLight | null> {
+  const light = await read($, lightAtom)
+  if (light === null || light.questions === undefined) {
+    return null
+  }
+  const failures: string[] = []
+  const questions = await readQuestionsLight($, light.root, light.questions, failures)
+  await update($, lightAtom, (current: Light | null) =>
+    current === null
+      ? current
+      : {
+          ...current,
+          questions: failures.length === 0 ? questions : current.questions,
+          failures: [...current.failures.filter(item => !failures.includes(item)), ...failures],
+        },
+  )
+
+  return failures.length === 0 ? questions : null
+}
+
+// The only place that fills the prompt box. What it writes is rebuilt here from
+// the picks, checked against the files as they stand now, never taken from a
+// render. A function declaration: the engine follows `$` only through those.
+async function fillPicks($: EngineInterface, run: Run) {
   // Taken before the first await: a second press arriving meanwhile finds it held.
   if (run.isFilling) {
     return
   }
   run.isFilling = true
   try {
-    const questions = (await read($, lightAtom))?.questions
     const current = await read($, answerAtom)
-    if (questions === undefined) {
+    const picks = current.picks ?? []
+    if (picks.length === 0) {
       return
     }
-    const isOpen = (id: string) =>
-      !current.sent.includes(sentKey(id, questions.stateStamp)) &&
-      questions.pending.some(one => one.id === id)
-    let added: AnswerToken[] = []
-    if (source === 'recommended') {
-      added = recommendedTokens(questions).filter(one => isOpen(one.question))
-    } else {
-      const id = source === 'marked' ? current.pending?.question : source.id
-      const question = questions.pending.find(one => one.id === id)
-      const letter = current.pending?.option
-      const text =
-        question === undefined || !isOpen(question.id)
-          ? null
-          : source !== 'marked'
-            ? freeText(question.id, source.text)
-            : letter !== undefined &&
-                blockOf(questions, question)?.options.some(one => one.letter === letter)
-              ? optionText(question.id, letter)
-              : null
-      added = question === undefined || text === null ? [] : [{ question: question.id, token: text }]
-    }
-    if (added.length === 0) {
+    const questions = await rereadQuestions($)
+    if (questions === null) {
+      await update($, answerAtom, (answer: AnswerState) => ({
+        ...answer,
+        refusal: { question: picks[0].question, cause: 'unread' as const },
+      }))
+
       return
     }
-    const result = await fillAnswer($, current, added)
-    // A refusal changes neither the list nor the marked option; the question
-    // is sent only once the message leaves (`markSubmitted`).
-    await update($, answerAtom, (answer: AnswerState) =>
-      result.refusal === null
-        ? { ...answer, pending: null, answers: result.answers, filled: result.filled, refusal: null }
-        : { ...answer, refusal: { question: added[0].question, cause: result.refusal } },
-    )
+    const applies = (one: AnswerPick) => {
+      const question = questions.pending.find(item => item.id === one.question)
+
+      return (
+        question !== undefined &&
+        !current.sent.includes(sentKey(one.question, questions.stateStamp)) &&
+        (one.option === undefined ||
+          blockOf(questions, question)?.options.some(item => item.letter === one.option) === true)
+      )
+    }
+    const valid = picks.filter(applies)
+    const gone = picks.filter(one => !applies(one))
+    // An answer already in the box is written again: it is checked too. A
+    // waiting token carries no letter, so it is read back from the token.
+    const waiting = (current.answers ?? []).filter(one => {
+      const letter = new RegExp(`^${one.question} ([a-z])$`).exec(one.token)?.[1]
+
+      return applies({ ...one, option: letter })
+    })
+    const result =
+      valid.length === 0
+        ? null
+        : await fillAnswer(
+            $,
+            { answers: waiting, filled: current.filled },
+            valid.map(one => ({ question: one.question, token: one.token })),
+          )
+    // What left the picks: the stale ones, and those the box took. A pick made
+    // during the fill is neither.
+    const left = result !== null && result.refusal === null ? [...gone, ...valid] : gone
+    // An answer the new text leaves out of the box is reported too.
+    const erased =
+      result !== null && result.refusal === null
+        ? (current.answers ?? []).filter(one => !waiting.includes(one))
+        : []
+    await update($, answerAtom, (answer: AnswerState) => ({
+      ...answer,
+      picks: (answer.picks ?? []).filter(
+        one => !left.some(item => item.question === one.question && item.token === one.token),
+      ),
+      dropped: [...new Set([...gone, ...erased].map(one => one.question))].filter(
+        id => !valid.some(one => one.question === id),
+      ),
+      ...(result === null
+        ? { refusal: null }
+        : result.refusal === null
+          ? { answers: result.answers, filled: result.filled, refusal: null }
+          : { refusal: { question: valid[0].question, cause: result.refusal } }),
+    }))
   } finally {
     run.isFilling = false
   }
@@ -281,6 +372,7 @@ async function markSubmitted($: EngineInterface, text: unknown) {
 
       return {
         ...answer,
+        picks: (answer.picks ?? []).filter(one => !gone.some(item => item.question === one.question)),
         answers: left,
         filled: left.length === 0 ? null : (answer.filled ?? null),
         sent: [...answer.sent, ...keys.filter(key => !answer.sent.includes(key))],
@@ -1030,9 +1122,10 @@ export const register: Register = (on, options) => {
           }
         }),
       chooseAnswer: (id, letter) => guarded($, 'answer', () => markAnswer($, id, letter)),
-      sendAnswer: () => guarded($, 'answer', () => fillFor($, run, 'marked')),
-      sendRecommended: () => guarded($, 'answer', () => fillFor($, run, 'recommended')),
-      sendFreeAnswer: (id, text) => guarded($, 'answer', () => fillFor($, run, { id, text })),
+      chooseRecommended: () => guarded($, 'answer', () => pickRecommended($)),
+      addFreeAnswer: (id, text) => guarded($, 'answer', () => addFree($, id, text)),
+      removeAnswer: id => guarded($, 'answer', () => removePick($, id)),
+      sendAnswers: () => guarded($, 'answer', () => fillPicks($, run)),
       ...agentActions($, watch),
     }
     // Logged when the width changes, not at every redraw.

@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type {
+  AnswerPick,
   AnswerState,
   AnswerToken,
   AnsweredQuestion,
@@ -297,9 +298,14 @@ export async function readBlockFiles(
   wanted: string[] | null,
   previous: QuestionsLight['files'],
 ): Promise<QuestionsLight['files']> {
-  const entries = await $.fs
-    .list(at(root, NOTES_DIR))
-    .catch(() => [] as Awaited<ReturnType<Engine['fs']['list']>>)
+  const entries = await $.fs.list(at(root, NOTES_DIR)).catch(async (error: unknown) => {
+    // A folder that is there and cannot be listed is not an empty one.
+    if (await $.fs.exists(at(root, NOTES_DIR))) {
+      throw error
+    }
+
+    return [] as Awaited<ReturnType<Engine['fs']['list']>>
+  })
   const files: QuestionsLight['files'] = {}
   for (const entry of entries) {
     if (
@@ -418,14 +424,18 @@ export const freeText = (id: string, text: string): string | null => {
   return cleaned === '' ? null : Array.from(`${id} ${cleaned}`).slice(0, MAX_LINE).join('').trimEnd()
 }
 
-export type Refusal = 'dialog' | 'no_composer' | 'draft' | 'unknown'
+export type Refusal = 'dialog' | 'no_composer' | 'draft' | 'unknown' | 'unread'
 
-// Tokens are joined with a comma: `Q96 a, Q97 b`.
-const joinTokens = (answers: AnswerToken[]) => answers.map(one => one.token).join(', ')
+// Option tokens are joined with a comma: `Q96 a, Q97 b`. The user's own words
+// may hold commas: with one of them, each answer gets its own line.
+const joinTokens = (answers: AnswerToken[]) =>
+  answers
+    .map(one => one.token)
+    .join(answers.every(one => /^Q\d+ [a-z]$/.test(one.token)) ? ', ' : '\n')
 
 // What the engine hands back from the box may differ from what `fill` wrote by
-// a line end or a trailing space.
-const bare = (text: string) => text.replace(/\s+$/, '')
+// its line ends or a trailing space.
+const bare = (text: string) => text.replace(/\r\n/g, '\n').replace(/\s+$/, '')
 
 // An answer for a question already in the list replaces it in place; another
 // question goes last.
@@ -480,14 +490,26 @@ export const counterText = (count: number) =>
     ? '1 answer waits in your input box: press Enter there to send it.'
     : `${count} answers wait in your input box: press Enter there to send them.`
 
-// The recommended option of every pending question that has a readable one.
-export const recommendedTokens = (questions: QuestionsLight): AnswerToken[] =>
-  questions.pending.flatMap(question => {
+// The recommended option of every open question that has a readable one and no
+// answer yet: not sent, not picked, not waiting in the box.
+export const openRecommended = (
+  questions: QuestionsLight,
+  answer: AnswerState,
+): AnswerPick[] => {
+  const answered = [...(answer.picks ?? []), ...(answer.answers ?? [])].map(one => one.question)
+
+  return questions.pending.flatMap(question => {
     const letter = blockOf(questions, question)?.recommended ?? null
     const token = letter === null ? null : optionText(question.id, letter)
 
-    return token === null ? [] : [{ question: question.id, token }]
+    return letter === null ||
+      token === null ||
+      answered.includes(question.id) ||
+      answer.sent.includes(sentKey(question.id, questions.stateStamp))
+      ? []
+      : [{ question: question.id, token, option: letter }]
   })
+}
 
 // ---- Renders ---------------------------------------------------------------
 
@@ -496,18 +518,53 @@ const REFUSALS: Record<Refusal, string> = {
   no_composer: 'This session has no input box here: type the answer yourself.',
   draft: 'Your input box holds a draft: send or clear it, then fill again.',
   unknown: 'The input box did not take the text.',
+  unread: 'The questions could not be read again: nothing was filled.',
 }
 
 const missionOf = (file: string | null) => file?.slice(`${NOTES_DIR}/`.length).split('.')[0] ?? null
 
-// The answer buttons of one question, on the two-press principle: the first
-// press marks, "Fill Q37 a" appears, the second fills the box.
-const answerParts = (context: BoardContext, question: PendingQuestion, block: QuestionBlock | null) => {
+// The one button that fills the box with every pick, and what the last press
+// left out or was refused. Null when there is nothing to say.
+const fillFoot = (context: BoardContext, keyName: string) => {
+  const { ui, board, actions } = context
+  const { Box, Text } = ui
+  const count = board.answer.picks?.length ?? 0
+  const dropped = board.answer.dropped ?? []
+  const refusal = board.answer.refusal?.cause ?? null
+  if (count === 0 && dropped.length === 0 && refusal === null) {
+    return null
+  }
+
+  return (
+    <Box flexDirection="column" minWidth={0}>
+      {count > 0 &&
+        Action(ui, {
+          keyName,
+          label: count === 1 ? 'Fill 1 answer' : `Fill ${count} answers`,
+          primary: true,
+          onPress: () => actions.sendAnswers(),
+        })}
+      {dropped.map(id => (
+        <Text key={`dropped:${id}`} color="warning" wrap="wrap">{`${id} changed: choose again`}</Text>
+      ))}
+      {refusal !== null && <Text color="warning" wrap="wrap">{REFUSALS[refusal]}</Text>}
+    </Box>
+  )
+}
+
+// The answer controls of one question: a press picks an option, a second press
+// removes it. `suffix` keeps the keys of the detail apart from the list's, both
+// being drawn when the pane is wide.
+const answerParts = (
+  context: BoardContext,
+  question: PendingQuestion,
+  block: QuestionBlock | null,
+  suffix: '' | ':detail',
+) => {
   const { ui, board, actions } = context
   const { Box, Text } = ui
   const questions = board.light?.questions
-  const marked = board.answer.pending?.question === question.id ? board.answer.pending.option : null
-  const refusal = board.answer.refusal?.question === question.id ? board.answer.refusal.cause : null
+  const pick = board.answer.picks?.find(one => one.question === question.id)
   const isSent = board.answer.sent.includes(sentKey(question.id, questions?.stateStamp ?? null))
   // Where the surface ignores `variant`, the label alone carries the advice.
   const hasVariant = lookOf(ui).hasVariant
@@ -517,8 +574,8 @@ const answerParts = (context: BoardContext, question: PendingQuestion, block: Qu
     const isRecommended = block?.recommended === option.letter
 
     return Action(ui, {
-      keyName: `answer:${question.id}:${option.letter}`,
-      label: `${marked === option.letter ? '● ' : ''}${title}${isRecommended && !hasVariant ? ' (recommended)' : ''}`,
+      keyName: `answer:${question.id}:${option.letter}${suffix}`,
+      label: `${pick?.option === option.letter ? '● ' : ''}${title}${isRecommended && !hasVariant ? ' (recommended)' : ''}`,
       primary: isRecommended,
       onPress: () => actions.chooseAnswer(question.id, option.letter),
     })
@@ -527,18 +584,24 @@ const answerParts = (context: BoardContext, question: PendingQuestion, block: Qu
   return {
     isSent,
     optionAction,
-    // What follows the options: the second press and a refusal.
+    // What follows the options: the user's own words, once added.
     tail: (
       <Box flexDirection="column" minWidth={0}>
         {isSent && <Text color="success">{`${question.id} was sent.`}</Text>}
-        {!isSent && marked !== null &&
-          Action(ui, {
-            keyName: `fill:${question.id}`,
-            label: `Fill ${question.id} ${marked}`,
-            primary: true,
-            onPress: () => actions.sendAnswer(),
-          })}
-        {!isSent && refusal !== null && <Text color="warning" wrap="wrap">{REFUSALS[refusal]}</Text>}
+        {!isSent && pick !== undefined && pick.option === undefined && (
+          <Box flexDirection="row" gap={1} minWidth={0}>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text wrap="wrap">{`● ${pick.token.slice(question.id.length + 1)}`}</Text>
+            </Box>
+            <Box flexShrink={0}>
+              {Action(ui, {
+                keyName: `remove:${question.id}${suffix}`,
+                label: 'Remove',
+                onPress: () => actions.removeAnswer(question.id),
+              })}
+            </Box>
+          </Box>
+        )}
       </Box>
     ),
   }
@@ -551,14 +614,15 @@ export const renderQuestions = (context: BoardContext) => {
   const { ui, board, actions } = context
   const { Box, Text, Button } = ui
   const questions = board.light?.questions
-  if (questions === undefined || (questions.pending.length === 0 && questions.answered.length === 0)) {
+  if (
+    questions === undefined ||
+    (questions.pending.length === 0 && questions.answered.length === 0 && (board.answer.dropped?.length ?? 0) === 0)
+  ) {
     return null
   }
   const isOpen = board.view.toggled.includes('answered')
   const waiting = board.answer.answers?.length ?? 0
-  const recommended = recommendedTokens(questions).filter(
-    one => !board.answer.sent.includes(sentKey(one.question, questions.stateStamp)),
-  ).length
+  const recommended = openRecommended(questions, board.answer).length
 
   return (
     <Box flexDirection="column" gap={SPACE.section}>
@@ -567,16 +631,16 @@ export const renderQuestions = (context: BoardContext) => {
         {questions.pending.length === 0 && <Text dimColor>Nothing waits on you.</Text>}
         {waiting > 0 && <Text color="success" wrap="wrap">{counterText(waiting)}</Text>}
       </Box>
+      {fillFoot(context, 'fill:answers')}
       {recommended >= 2 &&
         Action(ui, {
-          keyName: 'fill:recommended',
-          label: 'Fill all recommended',
-          primary: true,
-          onPress: () => actions.sendRecommended(),
+          keyName: 'choose:recommended',
+          label: 'Choose all recommended',
+          onPress: () => actions.chooseRecommended(),
         })}
       {questions.pending.map(question => {
         const block = blockOf(questions, question)
-        const { isSent, optionAction, tail } = answerParts(context, question, block)
+        const { isSent, optionAction, tail } = answerParts(context, question, block, '')
 
         return (
           <Box key={`question:${question.id}`} flexDirection="column" minWidth={0}>
@@ -684,11 +748,12 @@ export const renderQuestionDetail = (context: BoardContext) => {
         <Text dimColor>
           {answer === undefined ? 'This question is no longer waiting.' : `Answered: ${answer.answer}`}
         </Text>
+        {fillFoot(context, 'fill:answers:detail')}
       </Box>
     )
   }
   const block = blockOf(questions, question)
-  const { isSent, optionAction, tail } = answerParts(context, question, block)
+  const { isSent, optionAction, tail } = answerParts(context, question, block, ':detail')
   const mission = missionOf(question.file)
   const paragraphs = (block?.context ?? '').split('\n\n').filter(one => one !== '')
   // A cache entry made before figures existed has none.
@@ -773,6 +838,7 @@ export const renderQuestionDetail = (context: BoardContext) => {
         </Box>
       )}
       {tail}
+      {fillFoot(context, 'fill:answers:detail')}
       {Input !== undefined && !isSent &&
         Card(ui, {
           children: (
@@ -780,8 +846,8 @@ export const renderQuestionDetail = (context: BoardContext) => {
               key={`free:${question.id}`}
               label="Your answer"
               placeholder="in your own words"
-              submitLabel="fill"
-              onSubmit={(text: string) => actions.sendFreeAnswer(question.id, text)}
+              submitLabel="add"
+              onSubmit={(text: string) => actions.addFreeAnswer(question.id, text)}
             />
           ),
         })}
