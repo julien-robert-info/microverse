@@ -908,6 +908,17 @@ for (const surface of SURFACES) {
     ])
   })
 
+  test(`E49d3b-T6 of two promotions both begun, the larger factor is shown, then the later end (${surface})`, async () => {
+    const event = { ...PROMO, counters: ['seven-day'] }
+    const begun = { ...PROMO, counters: ['five-hour'], start: PROMO_START + DAY }
+    const at = PROMO_START + 2 * DAY
+
+    const larger = promoScene({ at, event, next: { ...begun, factor: 3 } })
+    expect(badgeOf(screen(surface, larger))[0].label).toBe(`5 h quota x3 until ${DATE}`)
+    const longer = promoScene({ at, event, next: { ...begun, end: PROMO_END + DAY } })
+    expect(badgeOf(screen(surface, longer))[0].label).toMatch(/^5 h quota x2 until /)
+  })
+
   test(`E49d3b-T6 a status of an older install, without nextEvent, shows no badge (${surface})`, async () => {
     const scene = soonScene(PROMO_START - DAY, 'absent')
 
