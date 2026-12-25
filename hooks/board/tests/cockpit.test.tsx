@@ -39,6 +39,17 @@ type Shape = {
   off?: string
 }
 
+// Where `orch-quota` found each option: none is set.
+const OPTION_SOURCES = {
+  week_target: 'default',
+  end_reserve: 'default',
+  end_reserve_days: 'default',
+  five_hour_limit: 'default',
+  quota_file: 'default',
+  max_agents: 'default',
+  quota_mode: 'default',
+}
+
 // An `orch-status --json` answer with the parts the tests vary.
 const status = (shape: Shape = {}) => {
   const {
@@ -69,8 +80,11 @@ const status = (shape: Shape = {}) => {
     ],
     total: { cost: 3, advisor: { calls: 0, cost: 0 } },
   }
+  const window = { name: 'whole window', start: START - 120 * HOUR, end: START + 48 * HOUR, target: 98 }
   const metered = {
+    v: 1,
     mode: 'metered',
+    project: ROOT,
     counters: counters
       ? {
           five: { used: 61, resetsAt: START + 2 * HOUR, observedAt: START, source: 'statusline' },
@@ -78,10 +92,15 @@ const status = (shape: Shape = {}) => {
         }
       : { five: null, week: null },
     limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
-    period: null,
+    event: null,
+    period: window,
+    periods: [window],
     pace: { expected: 40, actual: 35, delta: -5, left: 63 },
-    running: { total: 1, others: 0 },
-    agentCost: { points: 2, runs: null },
+    running: { total: 1, others: 0, conversations: 0, points: 2 },
+    agentCost: { points: 2, runs: null, cell: null, source: 'default' },
+    priority: null,
+    maxAgents: 8,
+    optionSources: OPTION_SOURCES,
     advice: { level, text, more },
     warnings: [],
     history: [],
@@ -89,7 +108,15 @@ const status = (shape: Shape = {}) => {
   const quota =
     off === undefined
       ? metered
-      : { v: 1, mode: 'off', reason: off, advice: { level: 'off', text: 'no quota: no pacing', more: 0 } }
+      : {
+          v: 1,
+          mode: 'off',
+          reason: off,
+          running: { total: 1, others: 0, conversations: 0, points: null },
+          maxAgents: 8,
+          optionSources: OPTION_SOURCES,
+          advice: { level: 'off', text: 'no quota: no pacing', more: 0 },
+        }
   const context = {
     session: 's1',
     model: 'm',

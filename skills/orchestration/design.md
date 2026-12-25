@@ -25,6 +25,6 @@ small:
 The `rick` has no worktree, so the `after-compact` hook does not list it:
 the mission gets a line "design in progress (rick)" in the state file at
 launch. Add its notes file to the `NOTES.local.md` index yourself, sort its
-questions again (`questions.md`), put those left in the state file's list and
+questions again (`questions.md`), put those left under `## Questions` and
 its decisions settled alone in the next report, and launch its briefs once the
 questions they depend on are answered.

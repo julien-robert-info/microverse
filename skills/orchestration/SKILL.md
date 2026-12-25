@@ -23,6 +23,8 @@ loss:
   `NOTES.local.md` is only an index (one line per file). Read the index, then one
   section of one file, never a whole file. The state file stays short (the
   `context-guard` hook warns past 80 lines or 6 KB): history goes to the notes;
+- **leftovers** are boxes in the notes; `orch-open --syntax` gives the syntax,
+  `orch-open` lists them;
 - **project profile** (`.claude/orchestration/profile.json` and `rules.md`,
   unversioned by default; `rules.md` is copied into the worktrees by a
   `.worktreeinclude`): worktree setup, checks, servers, patterns to watch,
@@ -143,8 +145,7 @@ Agent(subagent_type: "microverse:meeseeks", model: "sonnet",
   letter (`d:`) makes the worktree creation fail: `cd "D:/…"`.
 - Work in another repository: a session, see
   `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/sessions.md`.
-- A `meeseeks` takes one question; several questions, several `meeseeks`. It does not
-  count toward parallelism.
+- A `meeseeks` takes one question and does not count toward parallelism.
 
 ## 3. When the report arrives
 
@@ -176,9 +177,10 @@ tool, never from PowerShell or cmd.exe.
 5. `agent-cleanup <branch>`: refuses while a process runs in the worktree or the
    branch is not merged.
 6. **State file**: the mission's line, merged commit, released reservation,
-   pending questions, and re-read the Resume line: drop what is done. Read `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/state-file.md`
-   before creating or restructuring the file: the Board reads fixed English
-   tokens in it, whatever the user's language.
+   pending questions, and re-read the Resume line: drop what is done. Check off
+   the boxes the merge closes; a new leftover becomes a box. Read
+   `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/state-file.md` before creating or restructuring the file: the Board reads fixed English
+   tokens in it.
 7. **Chain**: by default the series runs on its own (§ 7): after a merge, the
    next launchable mission starts without asking, after a fresh `orch-quota`.
    Between two reports, trace lines only (§ 6).
@@ -242,11 +244,9 @@ priorities, a risk to accept, an action or a fact only they have. What the
 code, the notes, a past answer or a cheap measurement settles is decided alone
 and listed in the report (§ 4, "To confirm"). Read
 `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/questions.md` before asking: the
-sort, the template (the concept first, a real example, what each option
-changes for the user, a figure when the subject is abstract), how a decision
-taken alone is reported. Each question has a number (Q1, Q2…) kept in the
-state file and the notes, and is answered without having read the
-conversation. A `rick`'s questions are sorted again and rewritten to that
+sort, the template and how a decision taken alone is reported. Each question
+has a number (Q1, Q2…) kept in the state file and the notes, and is answered
+without having read the conversation. A `rick`'s questions are sorted again and rewritten to that
 template, not relayed as it wrote them. The user answers "Q1 as recommended,
 Q2 b".
 
@@ -267,28 +267,24 @@ Pushing, deploying, any write on a production machine. Build and tests do not
 prove a screen renders: after a deployment that touches the interface, ask the
 user to open the screens.
 
-The state file holds **a single list** of what is asked of the user, one line
-per question (number, the question in a few words, the notes section with its
-options):
+A request to the user is a `[?]` box; the state file names its Id.
 
-- **verify yourself first** everything that can be (database, logs, local
-  rendering, `git`), through a `meeseeks` if needed; ask only what requires the
-  user: a screen, an action in the application, a decision;
-- **a request counts as done once made**: it leaves the list when the report is
-  delivered; only questions awaiting an answer stay;
-- **then verify the effect** of the requested actions when it can be read, and
-  say so in the next report; an action a mission depends on is verified before
-  launching it.
+- **verify yourself first** all that can be (database, logs, local rendering,
+  `git`), through a `meeseeks` if needed; ask only for a screen, an action in the
+  application or a decision;
+- **a request counts as done once made**: mark its box `[x]` when the report
+  carrying it is delivered; only unanswered questions stay;
+- **then verify the effect** when it can be read and say so in the next report;
+  an action a mission depends on is verified before launching it.
 
 ## 7. Running a series
 
-The series runs on its own as long as nothing blocks it. When it starts, write
-its goal in the state file (one line: what the user wants at the end). After
-each merge the next launchable mission starts without asking: planned missions
-first, then missions generated from defects (below). The series stops only
-when nothing is launchable, on the quota advice, or on the user's stop request
-(§ 8); it then ends with the series report (§ 4), which asks the questions that
-waited.
+When a series starts, write its goal in the state file (one line: what the user
+wants at the end). After each merge the next launchable mission starts without
+asking: planned missions first, then missions generated from defects (below).
+The series stops only when nothing is launchable, on the quota advice, or on the
+user's stop request (§ 8); it then ends with the series report (§ 4), which asks
+the questions that waited.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/series.md` before turning a
 defect met in a review, a report or a measurement into a mission.
@@ -297,6 +293,5 @@ defect met in a review, a report or a measurement into a mission.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/stop-resume.md` when the user
 announces, in any words, that they will stop soon, or when a new conversation
-starts and the `SessionStart` hook lists unmerged agent worktrees. It covers the
-stop procedure, the "Resume" section of the state file and the resuming of
-interrupted missions.
+starts and the `SessionStart` hook lists unmerged agent worktrees. It covers
+stopping, the "Resume" section and resuming interrupted missions.

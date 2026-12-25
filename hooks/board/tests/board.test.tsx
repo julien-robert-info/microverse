@@ -54,6 +54,17 @@ const agentRun = (model: string, cost: number) => ({
   finished: true,
 })
 
+// Where `orch-quota` found each option: none is set.
+const OPTION_SOURCES = {
+  week_target: 'default',
+  end_reserve: 'default',
+  end_reserve_days: 'default',
+  five_hour_limit: 'default',
+  quota_file: 'default',
+  max_agents: 'default',
+  quota_mode: 'default',
+}
+
 // A `orch-status --json` answer (schema v1) for the demo project.
 const status = (more: number) =>
   JSON.stringify({
@@ -71,13 +82,20 @@ const status = (more: number) =>
       total: { cost: 4, advisor: { calls: 0, cost: 0 } },
     },
     quota: {
+      v: 1,
+      mode: 'metered',
+      project: ROOT,
       counters: { five: null, week: null },
+      event: null,
       limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
-      period: null,
-      periods: [],
+      period: { name: 'whole window', start: START - 120 * 3_600_000, end: START + 48 * 3_600_000, target: 98 },
+      periods: [{ name: 'whole window', start: START - 120 * 3_600_000, end: START + 48 * 3_600_000, target: 98 }],
       pace: { expected: 40, actual: 35, delta: -5, left: 63 },
-      running: { total: 1, others: 0 },
-      agentCost: { points: 2, runs: null },
+      running: { total: 1, others: 0, conversations: 0, points: 2 },
+      agentCost: { points: 2, runs: null, cell: null, source: 'default' },
+      priority: null,
+      maxAgents: 8,
+      optionSources: OPTION_SOURCES,
       advice: { level: 'launch', text: 'Launch', more },
       warnings: [],
       history: [],

@@ -192,12 +192,6 @@ exists at all and the extension file was not explicitly named or is readable.
 Exit code 1. Raised when no source has any reading, or when no weekly window is
 current. `error` is a sanitised single-line string, for display. No other key.
 
-Known gap with `types/board.d.ts` (reported, not corrected): `QuotaMetered`
-has no `v`, no `project`; `running.others` is typed `number` (it can be
-`null`); `period` and `pace` are typed nullable (never `null` in the output);
-`QuotaOff.v` is optional (always present); `QuotaMetered.calibration` is not
-declared; the error form is `ErrorJson = { error: string }` without `v`.
-
 ## 2. Readings and records
 
 ### 2.1 Reading file: `~/.claude/microverse/statusline/<session>.json`
@@ -452,8 +446,8 @@ entry that is not refused, and an `end --at` that would create such an overlap.
   computed with other events than those loaded now (`eventsKey` differs or is absent, or `base5` or
   `base7` is absent), or with `--calibrate`; never with `--no-write`
   (it is then computed in memory).
-- Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`ratio5`,
-  `ratio7`). The division by the factor in force is made on a copy, never in the
+- Readers: `orch-quota`, `quota-guard` (agent cost), kumite (`base5`,
+  `base7`, else `ratio5`, `ratio7`). The division by the factor in force is made on a copy, never in the
   file. A calibration computed with other events is not divided: the hook, which
   does not recompute, costs agents at its `ratio5`.
 - Version: none stored today (`v` is absent from the file); the shape below is

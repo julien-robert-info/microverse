@@ -29,7 +29,7 @@ longer series takes more lines rather than losing an item. It opens with the
    report, then what only they can do, questions in the § 6 form.
 5. **Open points**: defects found and not fixed, surprising measurements. In
    full, the ones that change a decision or that the user will meet; the others
-   counted, with their notes section.
+   counted, with their notes section. Leftovers are boxes (`orch-open`).
 6. **Next**: task in progress or next, what awaits a decision, and as **a single
    question**: deploy and push what has been merged since the last deployment.
    The deployment steps (migrations, restarts) come once the user says yes.
