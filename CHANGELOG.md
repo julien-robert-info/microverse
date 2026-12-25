@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Board: answer several questions at once. A press picks an option and a second one removes it, `Choose all recommended` fills the gaps, your own words are added with Enter, and `Fill N answers` writes them all in your input box. The notes are read again first: an answer that no longer applies is left out and named. It replaces the per-question `Fill Q…` and `Fill all recommended` buttons.
-
 - The installed status line is no longer replaced by an older one: `statusline.js` carries a version, a command refreshes the copy only with a higher one, and `--install` keeps a higher copy.
+
+- Board: answer several questions at once. A press picks an option and a second one removes it, `Choose all recommended` fills the gaps, your own words are added with Enter, and `Fill N answers` writes them all in your input box. The notes are read again first: an answer that no longer applies is left out and named. It replaces the per-question `Fill Q…` and `Fill all recommended` buttons.
 
 - `calibration.json` is written aside and then renamed, so a reader never sees a truncated file. When Windows keeps refusing the replacement, the old file stays, `orch-quota` goes on with the computed calibration, and `--calibrate` says on stderr that it was not saved.
 

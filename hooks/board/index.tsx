@@ -289,14 +289,15 @@ async function fillPicks($: EngineInterface, run: Run) {
   try {
     const current = await read($, answerAtom)
     const picks = current.picks ?? []
-    if (picks.length === 0) {
+    const [first] = picks
+    if (first === undefined) {
       return
     }
     const questions = await rereadQuestions($)
     if (questions === null) {
       await update($, answerAtom, (answer: AnswerState) => ({
         ...answer,
-        refusal: { question: picks[0].question, cause: 'unread' as const },
+        refusal: { question: first.question, cause: 'unread' as const },
       }))
 
       return
@@ -348,7 +349,7 @@ async function fillPicks($: EngineInterface, run: Run) {
         ? { refusal: null }
         : result.refusal === null
           ? { answers: result.answers, filled: result.filled, refusal: null }
-          : { refusal: { question: valid[0].question, cause: result.refusal } }),
+          : { refusal: { question: (valid[0] ?? first).question, cause: result.refusal } }),
     }))
   } finally {
     run.isFilling = false

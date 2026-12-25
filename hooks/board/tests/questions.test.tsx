@@ -1039,7 +1039,7 @@ const PICKED = {
 }
 
 test('M10a T12 the list and the detail drawn together share no key, with or without Input', () => {
-  for (const components of [{}, { Input: undefined as never }]) {
+  for (const components of [{}, { Input: undefined }] as Record<string, never>[]) {
     const keys = [renderQuestions, renderQuestionDetail].flatMap(render =>
       collect(
         direct('desktop', render, 160, PICKED, { components }),
