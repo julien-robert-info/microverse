@@ -177,6 +177,8 @@ tool, never from PowerShell or cmd.exe.
    `git merge --no-ff <branch>` with the subject `merge: …`. The full check of
    the main branch (build included) runs once, before a deployment, with the
    commands of `orch-trust --commands checks`, never read from `profile.json`.
+   After each merge, add the line `Merged: <hash>, <YYYY-MM-DD>` to the
+   mission's notes file if it has one, in English whatever its language.
 5. `agent-cleanup <branch>`: refuses while a process runs in the worktree or the
    branch is not merged.
 6. **State file**: the mission's line, merged commit, released reservation,
