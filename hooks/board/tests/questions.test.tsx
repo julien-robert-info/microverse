@@ -74,16 +74,20 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   const files: Record<string, string> = Object.fromEntries(
     Object.entries(initial).map(([name, text]) => [`${ROOT}/${name}`, text]),
   )
-  const box = { draft: '', fills: [] as Fill[], result: { isFilled: true } as { isFilled: boolean; refusal?: string } }
+  const box = { draft: '', isBroken: false, fills: [] as Fill[], result: { isFilled: true } as { isFilled: boolean; refusal?: string } }
 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('session.root', () => ({ value: ROOT }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('fs.exists', (_, e) => ({ value: e.path.endsWith('profile.json') || norm(e.path) in files }))
-  on('fs.stat', (_, e) => ({
-    value: { kind: 'file', size: (files[norm(e.path)] ?? '').length, mtimeMs: 7, isLink: false },
-  }))
+  on('fs.stat', (_, e) => {
+    if (box.isBroken && e.path.endsWith('CLAUDE.local.md')) {
+      throw new Error('locked')
+    }
+
+    return { value: { kind: 'file', size: (files[norm(e.path)] ?? '').length, mtimeMs: 7, isLink: false } }
+  })
   on('fs.list', (_, e) => ({
     value: Object.entries(files)
       .filter(([path]) => path.startsWith(`${norm(e.path)}/`))
@@ -263,17 +267,18 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`T5 two presses fill exactly "Q37 a", one press alone writes nothing (${surface})`, async ($, on) => {
+  test(`T5 a pick then the fill write exactly "Q37 a", the pick alone writes nothing (${surface})`, async ($, on) => {
     const { box } = await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect(await has(ui, 'fill:Q37')).toBe(false)
+    expect(await has(ui, 'fill:answers')).toBe(false)
     await press(ui, 'answer:Q37:a')
     expect(box.fills).toEqual([])
-    expect((await ui.find({ key: 'fill:Q37' }))?.text).toBe('Fill Q37 a')
-    await press(ui, 'fill:Q37')
+    expect((await ui.find({ key: 'fill:answers' }))?.text).toBe('Fill 1 answer')
+    await press(ui, 'fill:answers')
     expect(box.fills).toEqual([{ text: 'Q37 a', mode: 'replace' }])
     expect(await shows(ui, /^1 answer waits in your input box: press Enter there to send it.$/)).toBe(true)
+    expect(await has(ui, 'fill:answers')).toBe(false)
     expect(await has(ui, 'answer:Q37:a')).toBe(true)
     await ui.unmount()
   })
@@ -285,6 +290,8 @@ for (const surface of SURFACES) {
     await press(ui, 'open:question:Q37')
     await ui.input({ key: 'free:Q37', text: `oui\u0007 mais\nplus tard​${'x'.repeat(600)}` })
     await settle()
+    expect(box.fills).toEqual([])
+    await press(ui, 'fill:answers')
     expect(box.fills).toHaveLength(1)
     const text = box.fills[0].text
     expect(text.startsWith('Q37 oui mais plus tard')).toBe(true)
@@ -328,19 +335,20 @@ for (const surface of SURFACES) {
     expect(await has(ui, 'answer:Q37:a')).toBe(false)
     await press(ui, 'open:question:Q38')
     // The scan finds a Q37 block, which is not Q38's.
-    expect(await has(ui, 'answer:Q38:a')).toBe(false)
+    expect(await has(ui, 'answer:Q38:a:detail')).toBe(false)
     expect(await shows(ui, /^No block found/)).toBe(true)
     await ui.unmount()
   })
 
-  test(`A1 a double press fills once (${surface})`, async ($, on) => {
-    const { box } = await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
+  test(`M10a T4 an immediate double press fills once (${surface})`, async ($, on) => {
+    const { box } = await start($, on, TWO)
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    await press(ui, 'answer:Q37:b')
-    await Promise.all([ui.press({ key: 'fill:Q37' }), ui.press({ key: 'fill:Q37' })])
+    await press(ui, 'answer:Q96:c')
+    await press(ui, 'answer:Q97:a')
+    await Promise.all([ui.press({ key: 'fill:answers' }), ui.press({ key: 'fill:answers' })])
     await settle()
-    expect(box.fills).toEqual([{ text: 'Q37 b', mode: 'replace' }])
+    expect(box.fills).toEqual([{ text: 'Q96 c, Q97 a', mode: 'replace' }])
     await ui.unmount()
   })
 
@@ -352,12 +360,12 @@ for (const surface of SURFACES) {
     // refusals carry one), so the cause reaching the panel here is "unknown".
     box.result = { isFilled: false, refusal: 'dialog' }
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:Q37')
+    await press(ui, 'fill:answers')
     expect(await shows(ui, /did not take the text/)).toBe(true)
-    expect(await has(ui, 'fill:Q37')).toBe(true)
+    expect(await has(ui, 'fill:answers')).toBe(true)
     expect(await shows(ui, /answer waits in your input box/)).toBe(false)
     box.result = { isFilled: true }
-    await press(ui, 'fill:Q37')
+    await press(ui, 'fill:answers')
     expect(box.fills.map(one => one.text)).toEqual(['Q37 a', 'Q37 a'])
     expect(await shows(ui, /^1 answer waits in your input box/)).toBe(true)
     await ui.unmount()
@@ -369,11 +377,11 @@ for (const surface of SURFACES) {
 
     box.draft = 'half typed'
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:Q37')
+    await press(ui, 'fill:answers')
     expect(box.fills).toEqual([])
     expect(await shows(ui, /holds a draft/)).toBe(true)
     box.draft = ''
-    await press(ui, 'fill:Q37')
+    await press(ui, 'fill:answers')
     expect(box.fills).toEqual([{ text: 'Q37 a', mode: 'replace' }])
     await ui.unmount()
   })
@@ -386,6 +394,7 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'free:Q37', text: '\u0007​ \n' })
     await settle()
     expect(box.fills).toEqual([])
+    expect(await has(ui, 'fill:answers')).toBe(false)
     await ui.unmount()
   })
 
@@ -397,7 +406,7 @@ for (const surface of SURFACES) {
     const ui = await $.ui.mount(pane(surface, WIDE))
 
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:Q37')
+    await press(ui, 'fill:answers')
     expect(box.fills).toHaveLength(1)
     await $.prompt.submit({ text: 'Q37 a' })
     await settle()
@@ -405,7 +414,7 @@ for (const surface of SURFACES) {
     files[`${ROOT}/CLAUDE.local.md`] = `${M10}\n- Q37 reste ouverte\n`
     await press(ui, 'refresh')
     await press(ui, 'answer:Q37:c')
-    await press(ui, 'fill:Q37')
+    await press(ui, 'fill:answers')
     expect(box.fills.map(one => one.text)).toEqual(['Q37 a', 'Q37 c'])
     await ui.unmount()
   })
@@ -469,7 +478,7 @@ const TWO = {
 
 const answer = async (ui: Mounted, id: string, letter: string) => {
   await press(ui, `answer:${id}:${letter}`)
-  await press(ui, `fill:${id}`)
+  await press(ui, 'fill:answers')
 }
 
 const texts = (box: { fills: Fill[] }) => box.fills.map(one => one.text)
@@ -511,6 +520,8 @@ test('B3 a typed box is refused and nothing moves', async ($, on) => {
   expect(texts(box)).toEqual(['Q96 a'])
   expect(await shows(ui, /holds a draft/)).toBe(true)
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
+  // The refused pick is kept.
+  expect((await ui.find({ key: 'fill:answers' }))?.text).toBe('Fill 1 answer')
   await ui.unmount()
 })
 
@@ -567,18 +578,19 @@ test('B7 a box emptied by hand marks nothing and the next answer starts clean', 
   await ui.unmount()
 })
 
-test('B8 a free answer with a comma and a Q id inside is one token, never re-read', async ($, on) => {
+test('B8 a free answer with a comma and a Q id inside is one token on its own line', async ($, on) => {
   const { box } = await start($, on, TWO)
   const ui = await $.ui.mount(pane('desktop', WIDE))
 
   await answer(ui, 'Q96', 'a')
-  box.draft = 'Q96 a'
   await press(ui, 'open:question:Q97')
   await ui.input({ key: 'free:Q97', text: 'no, see Q96 b' })
   await settle()
-  box.draft = 'Q96 a, Q97 no, see Q96 b'
+  await press(ui, 'fill:answers')
+  // The box may hand its line ends back as CRLF: still ours.
+  box.draft = 'Q96 a\r\nQ97 no, see Q96 b'
   await answer(ui, 'Q96', 'c')
-  expect(texts(box)).toEqual(['Q96 a', 'Q96 a, Q97 no, see Q96 b', 'Q96 c, Q97 no, see Q96 b'])
+  expect(texts(box)).toEqual(['Q96 a', 'Q96 a\nQ97 no, see Q96 b', 'Q96 c\nQ97 no, see Q96 b'])
   await ui.unmount()
 })
 
@@ -590,7 +602,7 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
       fill: async (one: { text: string }) => (seen.push(one.text), { isFilled: true }),
     },
   }
-  const out = await fillAnswer($ as never, { pending: null, sent: [] } as never, [
+  const out = await fillAnswer($ as never, { sent: [] } as never, [
     { question: 'Q96', token: 'Q96 a' },
   ])
 
@@ -696,7 +708,7 @@ for (const surface of SURFACES) {
   const names = (tree: Node) => collect(tree, node => node.type === 'Text').map(one => textOf(one.node))
 
   test(`F9 a valid svg goes to Svg with its alt, between the right paragraphs (${surface})`, () => {
-    const tree = direct(surface, renderQuestionDetail, 40, null, { components: SVG_UI, ...figureBlock(svgFigure(SVG_OK)) })
+    const tree = direct(surface, renderQuestionDetail, 40, undefined, { components: SVG_UI, ...figureBlock(svgFigure(SVG_OK)) })
     const svg = collect(tree, node => node.type === 'Svg')
 
     expect(svg).toHaveLength(1)
@@ -709,12 +721,12 @@ for (const surface of SURFACES) {
   })
 
   test(`F10 without Svg in the host the fallback line shows and the rest of the detail stays (${surface})`, () => {
-    const tree = direct(surface, renderQuestionDetail, 40, null, figureBlock(svgFigure(SVG_OK)))
+    const tree = direct(surface, renderQuestionDetail, 40, undefined, figureBlock(svgFigure(SVG_OK)))
 
     expect(collect(tree, node => node.type === 'Svg')).toHaveLength(0)
     expect(names(tree)).toContain('Figure: A curve (not shown here)')
     expect(names(tree)).toEqual(expect.arrayContaining(['First paragraph.', 'Second paragraph.', 'Fixed', 'Free']))
-    expect(collect(tree, node => node.type === 'Button' && node.props?.key === 'answer:Q37:a')).toHaveLength(1)
+    expect(collect(tree, node => node.type === 'Button' && node.props?.key === 'answer:Q37:a:detail')).toHaveLength(1)
   })
 
   test(`F11 an unsafe or oversized svg is refused before Svg is called (${surface})`, () => {
@@ -733,27 +745,27 @@ for (const surface of SURFACES) {
       '<p>not an svg</p>',
     ]
     for (const source of refused) {
-      const tree = direct(surface, renderQuestionDetail, 40, null, { components: SVG_UI, ...figureBlock(svgFigure(source)) })
+      const tree = direct(surface, renderQuestionDetail, 40, undefined, { components: SVG_UI, ...figureBlock(svgFigure(source)) })
 
       expect(collect(tree, node => node.type === 'Svg'), source.slice(0, 30)).toHaveLength(0)
       expect(names(tree)).toContain('Figure: A curve (not shown here)')
     }
     // Exactly at the limit, and led by blanks, it passes.
     const edge = `  <svg>${'x'.repeat(131_072 - 7 - 6)}</svg>`
-    const tree = direct(surface, renderQuestionDetail, 40, null, { components: SVG_UI, ...figureBlock(svgFigure(edge)) })
+    const tree = direct(surface, renderQuestionDetail, 40, undefined, { components: SVG_UI, ...figureBlock(svgFigure(edge)) })
 
     expect(collect(tree, node => node.type === 'Svg')).toHaveLength(1)
   })
 
   test(`F12 a text figure is a Code when the host has one, a Text per line otherwise, mermaid included (${surface})`, () => {
     for (const lang of ['text', 'mermaid', '']) {
-      const withCode = direct(surface, renderQuestionDetail, 40, null, { components: { Code: 'Code' }, ...figureBlock(textFigure(lang)) })
+      const withCode = direct(surface, renderQuestionDetail, 40, undefined, { components: { Code: 'Code' }, ...figureBlock(textFigure(lang)) })
       const code = collect(withCode, node => node.type === 'Code')
 
       expect(code).toHaveLength(1)
       expect(code[0].node.props?.source).toBe('A --> B\nC')
 
-      const plain = direct(surface, renderQuestionDetail, 40, null, figureBlock(textFigure(lang)))
+      const plain = direct(surface, renderQuestionDetail, 40, undefined, figureBlock(textFigure(lang)))
 
       expect(collect(plain, node => node.type === 'Code')).toHaveLength(0)
       expect(names(plain)).toEqual(expect.arrayContaining(['A --> B', 'C']))
@@ -762,7 +774,7 @@ for (const surface of SURFACES) {
   })
 
   test(`F13 a cache entry without figures renders as before (${surface})`, () => {
-    const tree = direct(surface, renderQuestionDetail, 40, null, { block: { figures: undefined } })
+    const tree = direct(surface, renderQuestionDetail, 40, undefined, { block: { figures: undefined } })
 
     expect(names(tree)).toEqual(expect.arrayContaining(['First paragraph.', 'Second paragraph.']))
   })
@@ -788,17 +800,255 @@ test('B11 the counter says one answer or N answers', async () => {
   expect(counterText(3)).toBe('3 answers wait in your input box: press Enter there to send them.')
 })
 
-test('B12 "Fill all recommended" fills every recommendation at once and respects a draft', async ($, on) => {
+test('B12 the recommended picks fill at once and respect a draft', async ($, on) => {
   const { box } = await start($, on, TWO)
   const ui = await $.ui.mount(pane('desktop', WIDE))
 
   box.draft = 'typing'
-  await press(ui, 'fill:recommended')
+  await press(ui, 'choose:recommended')
+  await press(ui, 'fill:answers')
   expect(box.fills).toEqual([])
   box.draft = ''
-  await press(ui, 'fill:recommended')
+  await press(ui, 'fill:answers')
   expect(box.fills).toEqual([{ text: 'Q96 a, Q97 b', mode: 'replace' }])
   await ui.unmount()
+})
+
+// ---- Picks, then one button (E33m-M10a) ------------------------------------
+
+const other = (id: string, recommended: string | null) =>
+  [
+    `### ${id}. Other one?`,
+    '',
+    '- **a.** Yes : go',
+    '- **b.** No : stop',
+    ...(recommended === null ? [] : ['', `**Recommendation: ${recommended}.**`]),
+  ].join('\n')
+
+const FOUR = {
+  'CLAUDE.local.md': STATE(
+    '- Q96 (notes/E9.md) : un',
+    '- Q97 (notes/E10.md) : deux',
+    '- Q98 (notes/E11.md) : trois',
+    '- Q99 (notes/E12.md) : quatre',
+  ),
+  'notes/E9.md': BLOCK('Q96', RECOMMENDED),
+  'notes/E10.md': other('Q97', 'b'),
+  'notes/E11.md': other('Q98', 'a'),
+  'notes/E12.md': other('Q99', 'b'),
+}
+
+const free = async (ui: Mounted, id: string, text: string) => {
+  await press(ui, `open:question:${id}`)
+  await ui.input({ key: `free:${id}`, text })
+  await settle()
+}
+
+const label = async (ui: Mounted) => (await ui.find({ key: 'fill:answers' }))?.text
+
+for (const surface of SURFACES) {
+  test(`M10a T1 picks are removed and replaced, then filled at once in the order picked (${surface})`, async ($, on) => {
+    const { box } = await start($, on, FOUR)
+    const ui = await $.ui.mount(pane(surface, WIDE))
+
+    await press(ui, 'answer:Q96:a')
+    await press(ui, 'answer:Q97:b')
+    await free(ui, 'Q98', 'plus tard')
+    expect(await shows(ui, /^● plus tard$/)).toBe(true)
+    await press(ui, 'answer:Q99:a')
+    expect(await label(ui)).toBe('Fill 4 answers')
+    // The same option again removes the pick, another one replaces it.
+    await press(ui, 'answer:Q99:a')
+    await press(ui, 'answer:Q97:a')
+    expect(await label(ui)).toBe('Fill 3 answers')
+    expect(box.fills).toEqual([])
+    await press(ui, 'fill:answers')
+    expect(box.fills).toEqual([{ text: 'Q96 a\nQ97 a\nQ98 plus tard', mode: 'replace' }])
+    expect(await label(ui)).toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+test('M10a T1 words and an option replace each other, and Remove drops the words', async ($, on) => {
+  const { box } = await start($, on, FOUR)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await press(ui, 'answer:Q97:b')
+  await free(ui, 'Q97', 'ni l’un ni l’autre')
+  expect(await label(ui)).toBe('Fill 1 answer')
+  expect((await ui.find({ key: 'answer:Q97:b' }))?.text).toBe('b')
+  await press(ui, 'answer:Q97:a')
+  expect(await shows(ui, /^● ni/)).toBe(false)
+  await free(ui, 'Q98', 'à voir')
+  expect(await label(ui)).toBe('Fill 2 answers')
+  await press(ui, 'remove:Q98')
+  expect(await shows(ui, /^● à voir$/)).toBe(false)
+  await press(ui, 'fill:answers')
+  expect(texts(box)).toEqual(['Q97 a'])
+  await ui.unmount()
+})
+
+test('M10a T2 Choose all recommended leaves a pick made and a question already sent alone', async ($, on) => {
+  const { box } = await start($, on, FOUR)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await answer(ui, 'Q98', 'b')
+  await $.prompt.submit({ text: 'Q98 b' })
+  await settle()
+  await press(ui, 'answer:Q96:c')
+  await press(ui, 'choose:recommended')
+  expect(await label(ui)).toBe('Fill 3 answers')
+  expect(texts(box)).toEqual(['Q98 b'])
+  await press(ui, 'fill:answers')
+  expect(texts(box).at(-1)).toBe('Q96 c, Q97 b, Q99 b')
+  // What waits in the box is answered too: nothing is left to recommend.
+  expect(await has(ui, 'choose:recommended')).toBe(false)
+  await ui.unmount()
+})
+
+const WITHOUT_B = ['### Q97. Other one?', '', '- **a.** Yes : go'].join('\n')
+
+test('M10a T3 an option gone from the notes is left out and said, the others go', async ($, on) => {
+  const { box, files } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await press(ui, 'answer:Q96:c')
+  await press(ui, 'answer:Q97:b')
+  files[`${ROOT}/notes/E10.md`] = WITHOUT_B
+  await press(ui, 'fill:answers')
+  expect(texts(box)).toEqual(['Q96 c'])
+  expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+  expect(await label(ui)).toBeUndefined()
+  // A new pick ends the warning.
+  await press(ui, 'answer:Q97:a')
+  expect(await shows(ui, /changed: choose again/)).toBe(false)
+  await ui.unmount()
+})
+
+test('M10a T3 nothing left fills nothing, whether the option or the question is gone', async ($, on) => {
+  const { box, files } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await press(ui, 'answer:Q97:b')
+  files[`${ROOT}/notes/E10.md`] = WITHOUT_B
+  await press(ui, 'fill:answers')
+  expect(box.fills).toEqual([])
+  expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+  expect(await label(ui)).toBeUndefined()
+
+  await press(ui, 'answer:Q96:a')
+  files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q97 (notes/E10.md) : deux')
+  await press(ui, 'fill:answers')
+  expect(box.fills).toEqual([])
+  expect(await shows(ui, /^Q96 changed: choose again$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('M10a T3 a draft keeps the good picks while the stale one is said', async ($, on) => {
+  const { box, files } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await press(ui, 'answer:Q96:b')
+  await press(ui, 'answer:Q97:b')
+  files[`${ROOT}/notes/E10.md`] = WITHOUT_B
+  box.draft = 'half typed'
+  await press(ui, 'fill:answers')
+  expect(box.fills).toEqual([])
+  expect(await shows(ui, /holds a draft/)).toBe(true)
+  expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+  expect(await label(ui)).toBe('Fill 1 answer')
+  await ui.unmount()
+})
+
+test('M10a T3 an answer waiting in the box that no longer applies is not written again', async ($, on) => {
+  const { box, files } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await answer(ui, 'Q97', 'b')
+  files[`${ROOT}/notes/E10.md`] = WITHOUT_B
+  await answer(ui, 'Q96', 'a')
+  expect(texts(box)).toEqual(['Q97 b', 'Q96 a'])
+  expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('a state file that cannot be read again fills nothing and keeps the picks', async ($, on) => {
+  const { box } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await press(ui, 'answer:Q96:a')
+  box.isBroken = true
+  await press(ui, 'fill:answers')
+  expect(box.fills).toEqual([])
+  expect(await shows(ui, /could not be read again/)).toBe(true)
+  expect(await label(ui)).toBe('Fill 1 answer')
+  box.isBroken = false
+  await press(ui, 'fill:answers')
+  expect(texts(box)).toEqual(['Q96 a'])
+  await ui.unmount()
+})
+
+test('on a narrow pane a pick made in the list is filled from another question’s detail', async ($, on) => {
+  const { box } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', 50))
+
+  await press(ui, 'answer:Q96:a')
+  await press(ui, 'open:question:Q97')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await press(ui, 'answer:Q97:a:detail')
+  expect((await ui.find({ key: 'fill:answers:detail' }))?.text).toBe('Fill 2 answers')
+  await press(ui, 'fill:answers:detail')
+  expect(texts(box)).toEqual(['Q96 a, Q97 a'])
+  await ui.unmount()
+})
+
+for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+  test(`M10a T12 the drawer open at 160 mounts with picks, words and both buttons (${surface})`, async ($, on) => {
+    await start($, on, TWO)
+    const ui = await $.ui.mount({ ...pane('desktop', 160), surface })
+
+    await press(ui, 'answer:Q96:a')
+    await free(ui, 'Q97', 'plus tard')
+    for (const key of ['fill:answers', 'fill:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
+      expect(await has(ui, key)).toBe(true)
+    }
+    await ui.unmount()
+  })
+}
+
+const PICKED = {
+  picks: [
+    { question: 'Q37', token: 'Q37 a', option: 'a' },
+    { question: 'Q38', token: 'Q38 plus tard' },
+  ],
+  dropped: ['Q39'],
+  sent: [],
+}
+
+test('M10a T12 the list and the detail drawn together share no key, with or without Input', () => {
+  for (const components of [{}, { Input: undefined as never }]) {
+    const keys = [renderQuestions, renderQuestionDetail].flatMap(render =>
+      collect(
+        direct('desktop', render, 160, PICKED, { components }),
+        node => node.type === 'Button' || node.type === 'Input',
+      ).map(one => String(one.node.props?.key)),
+    )
+
+    expect(keys).toEqual(expect.arrayContaining(['fill:answers', 'fill:answers:detail', 'remove:Q38']))
+    expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
+    expect(keys.includes('free:Q37')).toBe(!('Input' in components))
+  }
+})
+
+test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', () => {
+  for (const render of [renderQuestions, renderQuestionDetail]) {
+    const tree = direct('desktop', render, 40, { pending: { question: 'Q37', option: 'a' }, sent: [] })
+    const buttons = collect(tree, node => node.type === 'Button').map(one => String(one.node.props?.key))
+
+    expect(buttons.some(key => key.startsWith('answer:Q37:a'))).toBe(true)
+    expect(buttons.some(key => key.startsWith('fill:') || key.startsWith('remove:'))).toBe(false)
+    expect(collect(tree, node => node.type === 'Text' && textOf(node).startsWith('●'))).toEqual([])
+  }
 })
 
 // ---- Style of the section and of the detail --------------------------------
@@ -840,7 +1090,7 @@ const direct = (
   surface: 'terminal' | 'desktop',
   render: typeof renderQuestions,
   columns = 40,
-  pending: { question: string; option: string } | null = null,
+  answered: Record<string, unknown> = { sent: [] },
   extra: { components?: Record<string, string>; block?: Record<string, unknown> } = {},
 ) => {
   const ui = withLook(
@@ -879,7 +1129,7 @@ const direct = (
         },
       },
       view: { tab: 'cockpit', detail: { kind: 'question', id: 'Q37' }, toggled: [] },
-      answer: { pending, sent: [] },
+      answer: answered,
     },
   } as never) as Node
 }
@@ -888,11 +1138,12 @@ for (const surface of SURFACES) {
   test(`S1 the recommended option is a primary action, the others secondary (${surface})`, () => {
     for (const render of [renderQuestions, renderQuestionDetail]) {
       const tree = direct(surface, render)
+      const suffix = render === renderQuestionDetail ? ':detail' : ''
       const variant = (key: string) =>
         collect(tree, node => node.type === 'Button' && node.props?.key === key)[0].node.props?.variant
 
-      expect(variant('answer:Q37:a')).toBe('primary')
-      expect(variant('answer:Q37:b')).toBe('secondary')
+      expect(variant(`answer:Q37:a${suffix}`)).toBe('primary')
+      expect(variant(`answer:Q37:b${suffix}`)).toBe('secondary')
     }
   })
 
@@ -931,7 +1182,10 @@ for (const surface of SURFACES) {
   })
 
   test(`E33k-T1 an option row is a letter-only action beside a wrapping title (${surface})`, () => {
-    const tree = direct(surface, renderQuestions, 40, { question: 'Q37', option: 'a' })
+    const tree = direct(surface, renderQuestions, 40, {
+      picks: [{ question: 'Q37', token: 'Q37 a', option: 'a' }],
+      sent: [],
+    })
     const buttons = collect(tree, node => node.type === 'Button' && String(node.props?.key).startsWith('answer:'))
     const label = (key: string) => buttons.find(one => one.node.props?.key === key)?.node.props?.label
     const suffix = lookOf(withLook({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, lookFor(surface, surface === 'desktop' ? 'dark' : null))).hasVariant
@@ -967,7 +1221,7 @@ for (const surface of SURFACES) {
 
   test(`E33k-T3 the detail pill does not stretch and the Answer button has a blank row above (${surface})`, () => {
     const tree = direct(surface, renderQuestionDetail, 40)
-    const answer = collect(tree, node => node.type === 'Button' && node.props?.key === 'answer:Q37:b')[0]
+    const answer = collect(tree, node => node.type === 'Button' && node.props?.key === 'answer:Q37:b:detail')[0]
     const pillBox = (root: Node) =>
       collect(
         root,
@@ -979,17 +1233,17 @@ for (const surface of SURFACES) {
     expect(answer.parent?.props?.paddingTop).toBe(1)
   })
 
-  test(`S4 the keys of the section and of the detail are unchanged (${surface})`, async ($, on) => {
+  test(`S4 the keys of the section and of the detail (${surface})`, async ($, on) => {
     await start($, on, TWO)
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    for (const key of ['open:question:Q96', 'open:question:Q97', 'answer:Q96:a', 'answer:Q96:c', 'answer:Q97:b', 'fill:recommended']) {
+    for (const key of ['open:question:Q96', 'open:question:Q97', 'answer:Q96:a', 'answer:Q96:c', 'answer:Q97:b', 'choose:recommended']) {
       expect(await has(ui, key)).toBe(true)
     }
     await press(ui, 'open:question:Q96')
     expect(await has(ui, 'free:Q96')).toBe(true)
-    expect(await has(ui, 'answer:Q96:b')).toBe(true)
-    expect((await ui.find({ key: 'fill:recommended' }))?.text).toBe('Fill all recommended')
+    expect(await has(ui, 'answer:Q96:b:detail')).toBe(true)
+    expect((await ui.find({ key: 'choose:recommended' }))?.text).toBe('Choose all recommended')
     await ui.unmount()
   })
 
