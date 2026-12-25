@@ -609,3 +609,23 @@ test("E49d3a T10 with the variable empty, the declaration goes to the home folde
   writeFileSync(join(fx.env.CLAUDE_PLUGIN_DATA, "calibration.json"), JSON.stringify({ ...JSON.parse(readFileSync(fx.calFile, "utf8")), eventsKey: lib.eventsKey(list) }));
   assertDivided(fx, list);
 });
+
+test("E49d3b T5 the next promotion is the soonest to begin; at its start it is in force instead", () => {
+  const events = loaded(entry(T + 5 * DAY, T + 6 * DAY, { id: "later", factor: 3 }), entry(T, T + DAY, { id: "soon" }));
+  assert.equal(lib.nextEvent(events, T - 1).id, "soon");
+  assert.equal(lib.currentEvent(events, T - 1), null);
+  assert.equal(lib.currentEvent(events, T).id, "soon");
+  assert.equal(lib.nextEvent(events, T).id, "later");
+  assert.equal(lib.nextEvent(events, T + 5 * DAY), null);
+});
+
+test("E49d3b the reading names the next promotion, never one refused or covered", () => {
+  const now = Date.now();
+  const shipped = eventsFile([entry(now + 5 * DAY, now + 6 * DAY, { id: "shipped" })]);
+  const user = declarations([entry(now + DAY, now + 2 * DAY, { id: "refused" }), entry(now + 4 * DAY, now + 6 * DAY, { id: "covered" })], { refused: ["refused"] });
+  const fx = account();
+  fx.env.MICROVERSE_USER_EVENTS_FILE = user;
+  const out = reading(fx, shipped);
+  assert.equal(out.event, null);
+  assert.deepEqual(out.nextEvent, { id: "shipped", factor: 2, start: now + 5 * DAY, end: now + 6 * DAY, counters: BOTH, source: "https://example.com/promo" });
+});

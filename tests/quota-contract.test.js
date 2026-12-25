@@ -47,9 +47,10 @@ const isInt = (n) => Number.isInteger(n);
 test("T1 metered: exact keys, types and units of the reading", () => {
   const { code, out, now } = metered();
   assert.equal(code, 0);
-  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "event", "history", "limits", "maxAgents", "mode", "optionSources", "pace", "period", "periods", "priority", "project", "running", "v", "warnings"]);
+  assert.deepEqual(keys(out), ["advice", "agentCost", "counters", "event", "history", "limits", "maxAgents", "mode", "nextEvent", "optionSources", "pace", "period", "periods", "priority", "project", "running", "v", "warnings"]);
   assert.equal(out.v, 1);
   assert.equal(out.priority, null, "no registry: null");
+  assert.equal(out.nextEvent, null, "nothing to come: null");
   assert.equal(out.mode, "metered");
   assert.equal(typeof out.project, "string");
   assert.deepEqual(keys(out.counters), ["five", "week"]);
@@ -481,7 +482,7 @@ function fullReading() {
   acc.agent("proj-a", "a1", "microverse:morty", [{ ts: now - 24 * HOUR, dollars: 1 }], 20 * HOUR);
   const events = join(acc.home, "events.json");
   const day = (t) => new Date(t).toISOString();
-  writeFileSync(events, JSON.stringify([{ id: "demo", start: day(now - 24 * HOUR), end: day(now + 24 * HOUR), factor: 2, counters: ["five-hour", "seven-day"], source: "demo" }]));
+  writeFileSync(events, JSON.stringify([{ id: "demo", start: day(now - 24 * HOUR), end: day(now + 24 * HOUR), factor: 2, counters: ["five-hour", "seven-day"], source: "demo" }, { id: "demo-next", start: day(now + 72 * HOUR), end: day(now + 96 * HOUR), factor: 2, counters: ["five-hour", "seven-day"], source: "demo" }]));
   const hub = join(acc.home, ".claude", "microverse");
   mkdirSync(hub, { recursive: true });
   writeFileSync(join(hub, "projects.json"), JSON.stringify({ projects: [{ name: "proj-a", root: cwd, rank: 1, paused: false }] }));
@@ -501,6 +502,7 @@ test("types T1 metered: QuotaMetered declares the keys of the output, no more an
   const run = (...args) => reading(script("orch-quota", ["--json", "--no-write", "--file", file, ...args], cwd, env));
   const full = run("--calibrate");
   assert.notEqual(full.event, null);
+  assert.equal(full.nextEvent.id, "demo-next");
   assert.notEqual(full.priority, null);
   assert.ok(full.history.some((h) => h.reset), "a reset point");
   assert.ok(Object.keys(full.calibration.cells).length, "a cell");

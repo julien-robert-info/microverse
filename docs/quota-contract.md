@@ -56,6 +56,7 @@ first, then `mode`.
     "week": { "used": 42, "resetsAt": 1900172800000, "observedAt": 1900000000000, "source": "statusline" }
   },
   "event": null,
+  "nextEvent": null,
   "limits": { "target": 98, "reserve": 30, "reserveDays": 5, "fiveHour": 90 },
   "period": { "name": "last days", "start": 1899700000000, "end": 1900172800000, "target": 98 },
   "periods": [
@@ -85,6 +86,7 @@ With `--calibrate` one more key, `calibration` (see 4), is added.
 | `counters.*.observedAt` | number, ms epoch | never absent | same |
 | `counters.*.source` | `"extension"` or `"statusline"` (the status line readings, `orch-reading` and the history all say `"statusline"`) | never absent | same |
 | `event` | `{id, factor, start, end, counters, source}` or `null`: the dated promotion in force (3.5); `start` and `end` are ms epoch, `counters` lists `"five-hour"` and/or `"seven-day"` | `null`: none in force | `currentEvent` |
+| `nextEvent` | same shape as `event`: the next promotion to begin, the soonest `start` after now (3.5), never one refused or covered | `null`: none to come | `nextEvent` |
 | `limits.target` | number, % (weekly target, default 98) | never absent | option `--target` |
 | `limits.reserve` | number, points kept for the last days of the window (default 30) | never absent | option `--reserve`, else `--weekday-reserve` |
 | `limits.reserveDays` | integer 0-6, days (default 5) | never absent | option `--reserve-days` |
@@ -172,7 +174,7 @@ form; `advice.more` never exceeds `max(0, maxAgents - running.total)`. In the
 off form `running` has the metered shape, `points` always `null`.
 
 Exit code 0, and no `error` key: off is a normal answer, not a failure.
-Absent: `counters`, `event`, `limits`, `period`, `periods`, `pace`, `agentCost`,
+Absent: `counters`, `event`, `nextEvent`, `limits`, `period`, `periods`, `pace`, `agentCost`,
 `history`. `warnings` is absent when there is none (unlike metered, where it is
 an empty array). `reason` is one of `quota_mode=off`, `no quota windows, from
 get_usage`, `no quota windows, said by the user`, `no counter source`. The text

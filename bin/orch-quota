@@ -347,6 +347,7 @@ const priorityLine = lib.priorityLine(priority);
 
 const { used5, used7, period, periods, expected, delta, reset5 } = lib.quotaState({ week, f, w, now, target, reserve, reserveDays });
 const event = lib.currentEvent(events, now);
+const nextEvent = lib.nextEvent(events, now);
 const fmt = lib.fmtDate;
 const hours = (ms) => `${Math.max(0, ms / HOUR).toFixed(ms < 10 * HOUR ? 1 : 0)} h`;
 
@@ -380,6 +381,7 @@ if (json) {
     project: lib.mainRoot(process.cwd()) ?? process.cwd(),
     counters: { five: counter(f, used5), week: counter(w, used7) },
     event,
+    nextEvent,
     limits: { target, reserve, reserveDays, fiveHour: fiveLimit },
     period: { name: period.name, start: period.start, end: period.end, target: period.target },
     periods: periods.map((p) => ({ name: p.name, start: p.start, end: p.end, target: p.target })),

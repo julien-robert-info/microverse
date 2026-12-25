@@ -109,6 +109,10 @@ function intervalFactor(events, counter, from, to) {
 // The one event to show: the largest factor, then the one that ends last.
 const currentEvent = (events, now) => activeAt(events, now).sort((a, b) => b.factor - a.factor || b.end - a.end || a.id.localeCompare(b.id))[0] ?? null;
 
+// The next promotion to begin: the soonest start, ties broken like the one in
+// force.
+const nextEvent = (events, now) => events.filter((e) => e.start > now).sort((a, b) => a.start - b.start || b.factor - a.factor || b.end - a.end || a.id.localeCompare(b.id))[0] ?? null;
+
 // What a calibration records of the events it was computed with, whatever
 // their order in the file.
 const eventsKey = (events) => JSON.stringify(events.map((e) => JSON.stringify([e.id, e.start, e.end, e.factor, [...e.counters].sort()])).sort());
@@ -129,4 +133,4 @@ function calibrationInForce(cal, events, now) {
   return copy;
 }
 
-module.exports = { COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce };
+module.exports = { COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce, eventFactor, intervalFactor, currentEvent, nextEvent, eventsKey, calibrationCurrent, calibrationInForce };

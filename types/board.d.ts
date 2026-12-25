@@ -155,6 +155,16 @@ export type QuotaCalibration = {
   cells?: Record<string, QuotaRunCost>
 }
 
+// A dated promotion, times in ms.
+export type QuotaEvent = {
+  id: string
+  factor: number
+  start: number
+  end: number
+  counters: ('five-hour' | 'seven-day')[]
+  source: string
+}
+
 // `orch-quota --json` with counters.
 export type QuotaMetered = {
   v: 1
@@ -162,15 +172,9 @@ export type QuotaMetered = {
   // The main worktree of the working directory, else that directory.
   project: string
   counters: { five: QuotaCounter; week: QuotaCounter }
-  // The dated promotion in force, times in ms.
-  event: {
-    id: string
-    factor: number
-    start: number
-    end: number
-    counters: ('five-hour' | 'seven-day')[]
-    source: string
-  } | null
+  // The dated promotion in force, then the next one to begin.
+  event: QuotaEvent | null
+  nextEvent: QuotaEvent | null
   limits: { target: number; reserve: number; reserveDays: number; fiveHour: number }
   period: { name: string; start: number; end: number; target: number }
   // Every period of the window, ordered and contiguous, as `orch-quota` cut them.
