@@ -290,7 +290,8 @@ if (opts.calibrate || lib.calibrationStale(cal, now, events)) {
   // then recomputes it. Without writing it stays in memory.
   if (!calNote && write) {
     try {
-      lib.saveCalibration(cal);
+      // Said on stderr, apart from the report: only who asked for it waits for it.
+      if (!lib.saveCalibration(cal) && opts.calibrate) console.error("Calibration not saved: the file could not be replaced.");
     } catch (e) {
       calNote = `Calibration not saved: ${e.message}`;
     }

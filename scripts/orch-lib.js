@@ -4,7 +4,7 @@
 
 const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync, writeSync } =require("node:fs");
+const { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } =require("node:fs");
 const { homedir } = require("node:os");
 const { basename, dirname, join, resolve } = require("node:path");
 // The quota modules never require this file (a cycle would hand them a
@@ -858,10 +858,38 @@ function loadCalibration() {
 
 const calibrationStale = (cal, now = Date.now(), events = loadEvents()) => !calibrationCurrent(cal, events) || now - cal.at > CAL.fresh || cal.at > now;
 
+// Windows refuses for a moment to replace a file another process holds open.
+const SAVE_BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
+const SAVE_RETRY_MS = 1000;
+
+// Written aside then renamed, so that a reader never sees a truncated file; the
+// last writer wins. False when the file stayed held: the old one is left as is.
 function saveCalibration(cal) {
   const file = calibrationFile();
   mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, JSON.stringify(cal, null, 2));
+  const tmp = `${file}.${process.pid}.tmp`;
+  let moved = false;
+  try {
+    writeFileSync(tmp, JSON.stringify(cal, null, 2));
+    const deadline = Date.now() + SAVE_RETRY_MS;
+    for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
+      try {
+        renameSync(tmp, file);
+        moved = true;
+        return true;
+      } catch (e) {
+        if (!SAVE_BUSY.has(e.code)) throw e;
+        if (Date.now() >= deadline) return false;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+      }
+    }
+  } finally {
+    if (!moved) {
+      try {
+        unlinkSync(tmp);
+      } catch {}
+    }
+  }
 }
 
 // Claude Code compacts about this many tokens before `autoCompactWindow`

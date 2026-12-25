@@ -2,9 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
 const { join } = require("node:path");
-const { makeAccount, script } = require("./helpers.js");
+const { bin, makeAccount, script } = require("./helpers.js");
 
 const HOUR = 3600e3;
 const days = (n) => Date.now() - n * 24 * HOUR;
@@ -339,6 +340,45 @@ test("a calibration that cannot be saved is still used and reported as not saved
   assert.match(r.out, /5h: 2\.25 points\/\$/);
   assert.match(r.out, /Calibration not saved: /);
   assert.doesNotMatch(r.out, /Calibration unavailable/);
+});
+
+test("a calibration the file is held against: the command answers, and --calibrate says so on stderr", () => {
+  const fx = accountWith(SIX, days(6));
+  withStored(fx, { at: Date.now() - 24 * HOUR, ratio5: 3, ratio7: null });
+  const calFile = join(fx.acc.data, "calibration.json");
+  const before = readFileSync(calFile, "utf8");
+  // Loaded in the command before it: every rename onto the calibration is refused.
+  const preload = join(fx.acc.home, "refuse.js");
+  writeFileSync(
+    preload,
+    `const fs = require("node:fs");
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  if (String(to).endsWith("calibration.json")) throw Object.assign(new Error("held"), { code: "EPERM" });
+  return rename(from, to);
+};
+`,
+  );
+  const go = (...args) =>
+    spawnSync(process.execPath, ["--require", preload, bin("orch-quota"), "--file", fx.file, ...args], {
+      cwd: fx.cwd,
+      encoding: "utf8",
+      env: { ...process.env, ...fx.acc.env },
+    });
+
+  const forced = go("--calibrate");
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(forced.stdout, /5h: 2\.25 points\/\$/);
+  assert.match(forced.stderr, /Calibration not saved: /);
+  const stale = go();
+  assert.equal(stale.status, 0, stale.stderr);
+  assert.match(stale.stdout, /^Advice: /m);
+  assert.doesNotMatch(stale.stdout + stale.stderr, /not saved/);
+  assert.equal(readFileSync(calFile, "utf8"), before);
+  assert.deepEqual(
+    readdirSync(fx.acc.data).filter((f) => f.startsWith("calibration")),
+    ["calibration.json"],
+  );
 });
 
 // The lines that must not depend on whether the run writes.
