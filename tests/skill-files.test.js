@@ -76,3 +76,28 @@ test("SKILL.md keeps its numbered sections 1 to 8", () => {
     assert.match(skill, new RegExp(`^## ${n}\\. `, "m"), `## ${n}.`);
   }
 });
+
+const shortCircuit = () => readFileSync(join(dir, "short-circuit.md"), "utf8");
+
+test("T1: SKILL.md points to short-circuit.md and the file exists", () => {
+  assert.ok(skill.includes("${CLAUDE_PLUGIN_ROOT}/skills/orchestration/short-circuit.md"));
+  assert.ok(existsSync(join(dir, "short-circuit.md")));
+});
+
+test("T2: short-circuit.md states the five entry conditions and the switch limits", () => {
+  const text = shortCircuit();
+  const entry = text.split(/^## Entry\n/m)[1]?.split(/^## /m)[0] ?? "";
+  assert.equal([...entry.matchAll(/^\d\. /gm)].length, 5);
+  for (const word of [/at most 4 rules/i, /risky zone/i, /at most 3 code files/i, /git revert/, /mission in progress/i]) assert.match(entry, word);
+  const switching = text.split(/^## Switching to the full circuit\n/m)[1] ?? "";
+  for (const limit of [/100 lines/, /3 code\s+files/, /60 tool calls/, /second send-back/]) assert.match(switching, limit);
+});
+
+test("T3: morty stops only on the marker the orchestrator writes", () => {
+  const morty = readFileSync(join(ROOT, "agents", "morty.md"), "utf8");
+  const marker = shortCircuit().match(/first line is `([^`]+)`/)?.[1];
+  assert.equal(marker, "Short circuit");
+  const paragraph = morty.split("\n\n").find((p) => p.includes(`first line is \`${marker}\``));
+  assert.ok(paragraph, "paragraph tied to the marker");
+  for (const limit of [/100 lines/, /3 code files/, /60 tool calls/, /Any other\s+brief/]) assert.match(paragraph, limit);
+});
