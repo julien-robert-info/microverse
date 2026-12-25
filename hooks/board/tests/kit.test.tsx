@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { Bar, StackedBar, barRuns, markerOf, splitCells, withLook, lookFor } from '../kit'
-import { PALETTE, TONE, tint } from '../tokens'
+import { Bar, Gauge, StackedBar, StateCard, barRuns, inkOf, markerOf, splitCells, withLook, lookFor } from '../kit'
+import { GAUGE_HUE, LIGHT_SURFACES, PALETTE, STATE, TONE, tint } from '../tokens'
 
 // Components as plain strings: an element is then `{ type, props }` to walk.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -81,4 +81,147 @@ test('T3 a stacked bar shares its cells by largest remainder and sums exactly', 
     }),
   )
   expect(stacked).toEqual([{ width: 10, color: PALETTE.teal }])
+})
+
+// ---- State cards and gauges ------------------------------------------------
+
+const drawn = (surface: string, theme: 'dark' | 'light' | null = 'dark', svg = true) =>
+  withLook(
+    { Box: 'Box', Text: 'Text', ...(svg ? { Svg: 'Svg' } : {}) } as never,
+    lookFor(surface, theme),
+  )
+
+const nodes = (node: Node): Node[] => [
+  node,
+  ...[node.children, node.props?.children]
+    .flat(Infinity)
+    .filter((one): one is Node => typeof one === 'object' && one !== null)
+    .flatMap(nodes),
+]
+
+const rects = (percent: number, markers: { at: number; hue: string }[] = []) => {
+  const image = Gauge(drawn('desktop'), { percent, cells: 20, state: 'well', markers }) as Node
+  const source = String(image.props?.source)
+
+  return {
+    alt: String(image.props?.alt),
+    source,
+    all: [...source.matchAll(/<rect ([^>]*)\/>/g)].map(found =>
+      Object.fromEntries([...found[1].matchAll(/([a-z-]+)="([^"]*)"/g)].map(one => [one[1], one[2]])),
+    ),
+  }
+}
+
+test('T3 the gauge image clamps, keeps a visible start and never lacks an alt', async () => {
+  const cases: [number, number, string][] = [
+    [-5, 0, '0 %'],
+    [0, 0, '0 %'],
+    [0.4, 10, '0 %'],
+    [50, 80, '50 %'],
+    [100, 160, '100 %'],
+    [130, 160, '100 %'],
+    [NaN, 0, '0 %'],
+  ]
+
+  for (const [percent, width, alt] of cases) {
+    const image = rects(percent)
+    const [track, fill] = image.all
+
+    expect(image.alt).toBe(alt)
+    expect(track.width).toBe('160')
+    expect(Number(fill?.width ?? 0)).toBe(width)
+    expect(image.all).toHaveLength(width === 0 ? 1 : 2)
+    expect(image.source).not.toMatch(/NaN|Infinity/)
+  }
+})
+
+test('T3 a marker stays inside the image and sticks out of the track', async () => {
+  const image = rects(60, [0, 40, 100].map(at => ({ at, hue: TONE.error })))
+  const [track, fill, ...marks] = image.all
+
+  expect(marks.map(one => one.x)).toEqual(['0', '63', '158'])
+  for (const mark of marks) {
+    expect(Number(mark.height)).toBeGreaterThan(Number(track.height))
+    expect(Number(mark.height)).toBeGreaterThan(Number(fill.height))
+    expect(Number(mark.x) + Number(mark.width)).toBeLessThanOrEqual(160)
+  }
+})
+
+test('T3 without an image the gauge is the cells of Bar', async () => {
+  const tree = Gauge(drawn('terminal', 'dark', false), {
+    percent: 50,
+    cells: 10,
+    state: 'progress',
+  }) as Node
+
+  expect(nodes(tree).some(one => one.type === 'Svg')).toBe(false)
+  expect(sum(cellsOf(tree).map(one => one.width))).toBe(10)
+  expect(sum(cellsOf(tree).filter(one => one.color === STATE.progress).map(one => one.width))).toBe(5)
+})
+
+test('T4 a state card is tinted only on a known theme, and always says its word', async () => {
+  const card = (theme: 'dark' | 'light' | null) =>
+    StateCard(drawn('desktop', theme), {
+      state: 'blocked',
+      word: 'Limit reached',
+      title: '5 h window',
+      children: null as never,
+    }) as Node
+
+  expect(card('dark').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, PALETTE.card))
+  expect(card('light').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, LIGHT_SURFACES.card))
+  expect(card(null).props?.backgroundColor).toBeUndefined()
+  for (const theme of ['dark', 'light', null] as const) {
+    expect(card(theme).props?.borderColor).toBe(STATE.blocked)
+    expect(nodes(card(theme)).some(one => one.children === 'Limit reached' || [one.children].flat().includes('Limit reached' as never))).toBe(true)
+  }
+
+  const neutral = StateCard(drawn('desktop'), {
+    word: 'Nothing running',
+    title: 'Missions',
+    children: null as never,
+  }) as Node
+  expect(neutral.props?.backgroundColor).not.toBe(tint(STATE.well, 0.15, PALETTE.card))
+  expect(nodes(neutral).find(one => [one.children].flat().includes('Nothing running' as never))?.props?.dimColor).toBe(true)
+})
+
+// WCAG relative luminance of `#rrggbb`.
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map(at => {
+    const value = parseInt(hex.slice(at, at + 2), 16) / 255
+
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (one: string, other: string) => {
+  const [high, low] = [luminance(one), luminance(other)].sort((a, b) => b - a)
+
+  return (high + 0.05) / (low + 0.05)
+}
+
+test('T5 gauges and state words stay readable on both themes', async () => {
+  const short: string[] = []
+  const need = (what: string, found: number, least: number) => {
+    if (found < least) {
+      short.push(`${what} ${found.toFixed(2)}`)
+    }
+  }
+
+  for (const state of Object.keys(STATE) as (keyof typeof STATE)[]) {
+    for (const [theme, card] of [['dark', PALETTE.card], ['light', LIGHT_SURFACES.card]] as const) {
+      const behind = tint(STATE[state], 0.15, card)
+      const ink = inkOf(drawn('desktop', theme), STATE[state])
+
+      need(`gauge ${state} on ${theme} card`, contrast(GAUGE_HUE[state], card), 3)
+      need(`gauge ${state} on ${theme} tint`, contrast(GAUGE_HUE[state], behind), 3)
+      // A theme key is resolved by the host: only a hex can be computed here.
+      if (ink.startsWith('#')) {
+        need(`text ${state} on ${theme} tint`, contrast(ink, behind), 4.5)
+      }
+    }
+  }
+
+  expect(short).toEqual([])
 })
