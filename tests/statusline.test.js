@@ -247,3 +247,59 @@ test("T10 the installed copy, run from its own folder, writes its reading", () =
 test("the script has no relative require", () => {
   assert.doesNotMatch(readFileSync(SCRIPT, "utf8"), /require\(\s*["'`]\./);
 });
+
+const VERSION = Number(/^const COPY_VERSION = (\d+);$/m.exec(readFileSync(SCRIPT, "utf8"))[1]);
+const versioned = (n, eol = "\n") => ["// another copy", `const COPY_VERSION = ${n};`, ""].join(eol);
+const copyOf = (home) => join(dataOf(home), "statusline.js");
+const refresh = (home) => sh(process.execPath, ["-e", `console.log(require(${JSON.stringify(SCRIPT)}).refreshInstalled())`], ROOT, envOf(home)).out.trim();
+
+function homeWith(content) {
+  const home = newHome();
+  mkdirSync(dataOf(home), { recursive: true });
+  writeFileSync(copyOf(home), content);
+  return home;
+}
+
+test("version T1 refreshInstalled replaces only a lower version and never creates the copy", () => {
+  for (const older of ["// no version line\n", versioned(VERSION - 1)]) {
+    const home = homeWith(older);
+    assert.equal(refresh(home), "true");
+    assert.ok(readFileSync(copyOf(home)).equals(readFileSync(SCRIPT)));
+  }
+  for (const kept of [versioned(VERSION), versioned(VERSION + 1)]) {
+    const home = homeWith(kept);
+    assert.equal(refresh(home), "false");
+    assert.equal(readFileSync(copyOf(home), "utf8"), kept);
+  }
+  const home = newHome();
+  assert.equal(refresh(home), "false");
+  assert.equal(existsSync(copyOf(home)), false);
+});
+
+test("version T2 --install keeps a higher version, replaces an equal or lower one, creates an absent one", () => {
+  const fresh = newHome();
+  const created = run(fresh, "", ["--install"]);
+  assert.equal(created.code, 0);
+  assert.ok(readFileSync(copyOf(fresh)).equals(readFileSync(SCRIPT)));
+
+  const higher = versioned(VERSION + 1);
+  const home = homeWith(higher);
+  const kept = run(home, "", ["--install"]);
+  assert.equal(kept.code, 0);
+  assert.equal(readFileSync(copyOf(home), "utf8"), higher);
+  assert.deepEqual(JSON.parse(kept.out), { type: "command", command: `node "${copyOf(home).replace(/\\/g, "/")}"` });
+
+  for (const other of [versioned(VERSION), versioned(VERSION - 1)]) {
+    const h = homeWith(other);
+    assert.equal(run(h, "", ["--install"]).code, 0);
+    assert.ok(readFileSync(copyOf(h)).equals(readFileSync(SCRIPT)));
+  }
+});
+
+test("version T3 the version line is found in a CRLF file", () => {
+  const crlf = versioned(VERSION + 1, "\r\n");
+  const home = homeWith(crlf);
+  assert.equal(refresh(home), "false");
+  assert.equal(run(home, "", ["--install"]).code, 0);
+  assert.equal(readFileSync(copyOf(home), "utf8"), crlf);
+});
