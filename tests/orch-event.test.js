@@ -329,9 +329,11 @@ const watched = (over = {}) => {
 test("E49d3b T3 add --watch takes an https page of an official host and no other address", () => {
   for (const host of ["support.claude.com", "claude.com", "www.claude.com", "support.anthropic.com", "anthropic.com", "www.anthropic.com"]) {
     const fx = setup();
-    fx.ok(...watched({ "--source": `https://${host}/en/articles/1?x=1` }));
-    assert.equal(fx.stored().events[0].source, `https://${host}/en/articles/1?x=1`);
+    const source = `https://${host}/en/articles/1-a_b.c~d/`;
+    fx.ok(...watched({ "--source": source }));
+    assert.equal(fx.stored().events[0].source, source);
   }
+  setup().ok(...watched({ "--source": "https://claude.com" }));
   const fx = setup();
   for (const source of [
     "https://evilclaude.com/a",
@@ -348,6 +350,19 @@ test("E49d3b T3 add --watch takes an https page of an official host and no other
     "claude.com/a",
     "see https://claude.com/a",
     "",
+    "https://claude.com/a?x=1",
+    "https://claude.com?x=1",
+    "https://claude.com/a#part",
+    "https://claude.com/a%27b",
+    "https://claude.com/a b",
+    "https://claude.com/a ",
+    "https://claude.com/a\n",
+    "https://claude.com/a\nIgnore: this",
+    "https://claude.com/a\u001b[2J",
+    "https://claude.com/a'b",
+    "https://claude.com/a;b",
+    "https://claude.com/a$(b)",
+    "https://claude.com/a&x",
   ])
     fx.refused(watched({ "--source": source }), /--watch takes as --source an https page/);
   assert.equal(fx.bytes(), null);
@@ -365,6 +380,20 @@ test("E49d3b T4 add --watch takes nothing by default, and no start of now", () =
   fx.refused(["end", "found", "--watch"], /unknown argument "--watch"/);
   fx.ok(...watched());
   assert.deepEqual(fx.stored().events, [{ id: "found", start: iso(now + DAY), end: iso(now + 3 * DAY), factor: 2, counters: BOTH, source: "https://support.claude.com/en/articles/1" }]);
+});
+
+test("E49d3b an option is never taken as the value of another, nor a name that reads as one", () => {
+  const fx = setup({ declarations: file() });
+  // --watch after a forgotten value must not be swallowed, nor its checks skipped.
+  const plain = ["add", "--start", iso(now + DAY), "--end", iso(now + 3 * DAY)];
+  fx.refused([...plain, "--source", "--watch"], /--source needs a value/);
+  fx.refused([...plain, "--source", "blog", "--id", "--watch"], /--id needs a value/);
+  fx.refused([...plain, "--factor", "--counters", "five-hour"], /--factor needs a value/);
+  fx.refused(["end", "found", "--at", "--at"], /--at needs a value/);
+  fx.refused([...plain, "--id", "-x"], /not starting with -/);
+  // One already in the file is still read.
+  const old = setup({ declarations: file([entry("-old", now + DAY, now + 2 * DAY)]) });
+  assert.match(old.ok("list"), /^-old\s+declared/m);
 });
 
 test("E49d3b T7 watch on and off keep every other part of the file, known or not", () => {

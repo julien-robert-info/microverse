@@ -412,7 +412,8 @@ never an error.
   `--source`, none by default, the source being `https://` followed by exactly
   `support.claude.com`, `claude.com`, `www.claude.com`,
   `support.anthropic.com`, `anthropic.com` or `www.anthropic.com` (no port, no
-  user name);
+  user name), then nothing or a path in `[A-Za-z0-9/._~-]` (no query, no
+  fragment, no `%`, no space, no line break);
 - `watch on|off` sets or removes `watch`;
 - `checked` writes `{ "v": 1, "at": "<UTC date>" }` to
   `quota-events-checked.json`, beside the declarations file, which it leaves
@@ -438,8 +439,9 @@ change); 2 refused, nothing written; 1 the file cannot be read or written (an
 unreadable one is never overwritten). Refused: a date without a zone, an end
 not after the start, more than 60 days (`end`: only when it moves the end later), an end more than
 14 days past (`add`),
-a factor outside ]1, 10], an unknown counter, a name already used or outside
-`[a-z0-9-]{1,40}`, an unknown name, an `add` overlapping on a same counter an
+a factor outside ]1, 10], an unknown counter, a name already used, outside
+`[a-z0-9-]{1,40}` or starting with `-`, an option whose value is missing or
+starts with `--`, an unknown name, an `add` overlapping on a same counter an
 entry that is not refused, and an `end --at` that would create such an overlap.
 
 - Agents are costed, by `orch-quota` and the hook, at the calibration's ratios

@@ -18,7 +18,8 @@
 // promotion; `checked` records that it was looked for, in
 // quota-events-checked.json beside the declarations. `add --watch` is for what
 // that search finds: it requires --start as a date, --end, --factor, --counters
-// and a --source that is an https page of an official Anthropic host.
+// and a --source that is an https page of an official Anthropic host, with no
+// query nor fragment and only letters, digits and /._~- in its path.
 //
 // A date is ISO-8601 with Z or an offset (2027-01-20T00:00+01:00). The start is
 // required: usage of a promotion already running, declared from now, would be
@@ -92,7 +93,8 @@ function parse([command, ...args]) {
       given[arg] = true;
       continue;
     }
-    if (i + 1 >= args.length) refuse(`${arg} needs a value`);
+    // A value left out must not swallow the option after it, `--watch` included.
+    if (i + 1 >= args.length || args[i + 1].startsWith("--")) refuse(`${arg} needs a value`);
     given[arg] = args[++i];
   }
   if (command === "watch" && (positional.length !== 1 || !["on", "off"].includes(positional[0]))) refuse("watch takes on or off");
@@ -159,14 +161,16 @@ function list() {
 
 // The authority is compared as written: a user name, a port (which `new URL`
 // drops when it is the default one) or a look-alike host all differ from it.
-const official = (source) => OFFICIAL_HOSTS.includes(/^https:\/\/([^/?#]*)/.exec(source)?.[1]);
+// The source comes from the web and `list` prints it back: the path holds no
+// query, fragment, escape, space or line break.
+const official = (source) => OFFICIAL_HOSTS.includes(/^https:\/\/([^/]*)(?:\/[A-Za-z0-9/._~-]*)?$/.exec(source)?.[1]);
 
 // What the watch adds must all come from the page it read: no default applies.
 function requireFromPage(given) {
   const missing = ["--start", "--end", "--factor", "--counters", "--source"].filter((flag) => given[flag] === undefined);
   if (missing.length) refuse(`--watch needs ${missing.join(", ")}: what the official page itself gives`);
   if (given["--start"] === "now") refuse("--watch needs --start as a date: the official page must give the start itself");
-  if (!official(given["--source"])) refuse(`--watch takes as --source an https page of ${OFFICIAL_HOSTS.join(", ")}, got ${JSON.stringify(given["--source"])}`);
+  if (!official(given["--source"])) refuse(`--watch takes as --source an https page of ${OFFICIAL_HOSTS.join(", ")}, with only letters, digits and /._~- in its path, got ${JSON.stringify(given["--source"])}`);
 }
 
 function add(given) {
@@ -188,7 +192,8 @@ function add(given) {
   if (!counters.every((c) => lib.COUNTERS.includes(c))) refuse(`--counters takes ${lib.COUNTERS.join(" and ")}, comma separated, got ${JSON.stringify(given["--counters"])}`);
 
   const id = given["--id"] ?? `manual-${iso(start).slice(0, 10)}`;
-  if (!NAME.test(id)) refuse(`--id takes 1 to 40 characters among a-z, 0-9 and -, got ${JSON.stringify(id)}`);
+  // A name starting with "-" reads as an option: it could not be refused or ended.
+  if (!NAME.test(id) || id.startsWith("-")) refuse(`--id takes 1 to 40 characters among a-z, 0-9 and -, not starting with -, got ${JSON.stringify(id)}`);
 
   const data = writable();
   const all = lib.resolveEvents(data);
