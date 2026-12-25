@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed `user/CLAUDE.md`, writing rules that no part of the plugin reads. If your `~/.claude/CLAUDE.md` imports it from the catalog, copy the rules you want to keep before updating, then drop the import.
+
 - New `orch-event list|add|end|refuse|restore`: declare a quota promotion the plugin does not know of (`add` takes its start, a date or `now`, and its end), stop or extend one, or refuse one that does not cover your plan. Declarations are kept in `~/.claude/microverse/quota-events.json`, apart from the plugin; `orch-quota` and the `quota-guard` hook read them with the shipped list, which wins over a declaration overlapping it.
 
 - Board: the quota types (`types/board.d.ts`) say what `orch-quota --json` prints, the error form apart, and a test compares both ways; the output does not change.

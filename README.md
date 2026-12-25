@@ -86,15 +86,6 @@ and `"advisorModel": "opus"` in `.claude/settings.local.json` (the conversation
 runs on Sonnet and consults Opus at decision points) and to install the status
 line. Approve the profile once; see [Trust model](#trust-model).
 
-Optional writing rules (README, comments, commit messages) can be imported in
-`~/.claude/CLAUDE.md`. With the plugin installed from GitHub the catalog is in
-`~/.claude/plugins/marketplaces/microverse/`; from a clone, import `user/CLAUDE.md`
-of the clone instead:
-
-```markdown
-@~/.claude/plugins/marketplaces/microverse/user/CLAUDE.md
-```
-
 ## Usage
 
 In a conversation opened at the project root, the `orchestration` skill loads
@@ -262,7 +253,6 @@ repository through cmd.exe or PowerShell, which expand `& | % "` before Node sta
 | `Stop` `state-guard` | in the main worktree of a project with a profile and a `CLAUDE.local.md`, refuses once to end the turn when the last merge commit (newer than the file) or an agent worktree branch is absent from the file; silent otherwise |
 | `SubagentStop` `stop-agent-servers` | stops the servers a finished agent left running (`servers` patterns) |
 | `board` mod (`hooks/board/`) | the Board pane |
-| `user/CLAUDE.md` | writing rules to import into `~/.claude/CLAUDE.md` |
 
 ### Launches at a quota limit
 
@@ -407,7 +397,6 @@ hooks/            hooks.json (hook declaration), board/ (the Board mod)
 docs/             traces.md
 evals/            plugin eval cases
 tests/            node:test suite
-user/CLAUDE.md    global writing rules
 ```
 
 ## License
