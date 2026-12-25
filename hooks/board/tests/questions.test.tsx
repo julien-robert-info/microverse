@@ -988,6 +988,19 @@ test('a state file that cannot be read again fills nothing and keeps the picks',
   await ui.unmount()
 })
 
+test('sending a question drops the pick made for it meanwhile', async ($, on) => {
+  await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await answer(ui, 'Q96', 'a')
+  await press(ui, 'answer:Q96:b')
+  await $.prompt.submit({ text: 'Q96 a' })
+  await settle()
+  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
+  expect(await label(ui)).toBeUndefined()
+  await ui.unmount()
+})
+
 test('on a narrow pane a pick made in the list is filled from another question’s detail', async ($, on) => {
   const { box } = await start($, on, TWO)
   const ui = await $.ui.mount(pane('desktop', 50))
