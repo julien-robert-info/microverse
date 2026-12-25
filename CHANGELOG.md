@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New `orch-event list|add|end|refuse|restore`: declare a quota promotion the plugin does not know of (`add` takes its start, a date or `now`, and its end), stop or extend one, or refuse one that does not cover your plan. Declarations are kept in `~/.claude/microverse/quota-events.json`, apart from the plugin; `orch-quota` and the `quota-guard` hook read them with the shipped list, which wins over a declaration overlapping it.
+
 - Board: the quota types (`types/board.d.ts`) say what `orch-quota --json` prints, the error form apart, and a test compares both ways; the output does not change.
 
 - Orchestration skill and `rick`: leftovers and requests to the user are written as to-do boxes in the notes (`[?]` for a request, its id named in the state file) instead of a list in the state file; `rick` no longer repeats the question block of `questions.md`.

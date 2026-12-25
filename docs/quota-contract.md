@@ -360,7 +360,7 @@ non-numeric value is unset (never 0; an explicit `0` is a value). The reserve
 is `--reserve` while set, else `--weekday-reserve` (the old name), else 30. `--no-write` skips the installed status line refresh, the pruning
 of old readings and history, and the saving of the calibration.
 
-### 3.5 Dated promotions: `scripts/quota/events.json`
+### 3.5 Dated promotions: `scripts/quota/events.json` and the user's declarations
 
 A list of `{ id, start, end, factor, counters, source }`, shipped with the
 plugin: `start` and `end` are ISO-8601 in UTC (ending in `Z`), `start` included
@@ -369,6 +369,59 @@ counters listed (`five-hour`, `seven-day`). An invalid entry is ignored, an
 absent or unreadable file means no promotion, never an error. When several are
 in force on a counter the largest factor applies, not the product.
 `MICROVERSE_EVENTS_FILE` names another file (tests).
+
+The user's declarations are in `~/.claude/microverse/quota-events.json`, one
+file for the account; `MICROVERSE_USER_EVENTS_FILE` names another one (tests;
+empty or unset, the path above):
+`{ "v": 1, "events": [], "ends": {}, "refused": [] }`. `events` has the form of
+the shipped list, `ends` gives a corrected end (UTC) by name, `refused` lists
+names. Both readers (`orch-quota`, `quota-guard`) build the list in force in
+this order:
+
+1. the valid shipped entries, and the valid declared ones;
+2. the corrected ends;
+3. the refused names are removed;
+4. a declared entry that overlaps in time a remaining shipped one on a same
+   counter is removed (likely the same promotion: the shipped one wins).
+
+A corrected end that is not a UTC date (`...Z`) is ignored: the entry keeps its
+end, and `list` says so. An entry whose corrected end is not after its start
+holds at no time. An absent or unreadable file leaves the shipped list alone,
+never an error.
+
+`orch-event` writes the file:
+
+- `list`: each entry, `shipped` or `declared`, and its state (`upcoming`,
+  `running`, `over`, `refused`, `covered by <name>`);
+- `add --start <date|now> --end <date> [--factor 2]
+  [--counters five-hour,seven-day] [--id <name>] [--source <text>]`: the start
+  is required, so that a promotion already running is not declared from now and
+  counted twice; name `manual-<UTC day of the start>`, source `user` by
+  default;
+- `end <name> [--at <date>]`: the new end, earlier or later; without `--at`,
+  now, and only for a running promotion. Past usage keeps the factor;
+- `refuse <name>` removes it everywhere, past usage included; `restore <name>`
+  undoes it.
+
+`end`, `refuse` and `restore` name each other entry that comes back in force.
+
+A covered declaration is dropped whole, even after the end of the shipped entry.
+To keep that part: `end <shipped> --at <date>`, or `refuse <declared>` then `add
+--start <end of the shipped entry> --end <date> --id <other>`.
+
+`ends` and `refused` go by name: a shipped entry added later under the same name
+inherits the corrected end and the refusal. The way out: `add --id <other>`, or
+`restore <name>` for a refusal.
+
+A date takes `Z` or an offset and is stored in UTC. The file is replaced by
+rename, and no entry is ever erased from it. Exit codes: 0 done (or nothing to
+change); 2 refused, nothing written; 1 the file cannot be read or written (an
+unreadable one is never overwritten). Refused: a date without a zone, an end
+not after the start, more than 60 days (`end`: only when it moves the end later), an end more than
+14 days past (`add`),
+a factor outside ]1, 10], an unknown counter, a name already used or outside
+`[a-z0-9-]{1,40}`, an unknown name, an `add` overlapping on a same counter an
+entry that is not refused, and an `end --at` that would create such an overlap.
 
 - Agents are costed, by `orch-quota` and the hook, at the calibration's ratios
   at factor 1 (`base5`, `base7`, 4) divided by the factor in force

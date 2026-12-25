@@ -507,3 +507,105 @@ test("T10 only the counter of the event is brought to factor 1 and divided", () 
   assert.equal(copy.ratio5, cal.base5);
   assert.ok(Math.abs(copy.ratio7 - 3) < 1e-9);
 });
+
+// The user's declarations, beside the shipped list.
+const declarations = (events, over = {}) => eventsFile({ v: 1, events, ends: {}, refused: [], ...over });
+function withDeclarations(user, run) {
+  const before = process.env.MICROVERSE_USER_EVENTS_FILE;
+  process.env.MICROVERSE_USER_EVENTS_FILE = user;
+  try {
+    return run();
+  } finally {
+    process.env.MICROVERSE_USER_EVENTS_FILE = before;
+  }
+}
+// The list in force with `shipped` and `user`.
+function merged(shipped, user) {
+  const before = process.env.MICROVERSE_EVENTS_FILE;
+  process.env.MICROVERSE_EVENTS_FILE = shipped;
+  try {
+    return withDeclarations(user, () => lib.loadEvents());
+  } finally {
+    process.env.MICROVERSE_EVENTS_FILE = before;
+  }
+}
+
+// 10 points of 5h left: a morty is 16 points at factor 1, 8 at factor 2.
+const TIGHT = () => ({ five: 80, cal: stored({ roles: { rick: runs(9, 4), morty: runs(9, 4), council: runs(0, null) } }) });
+
+// The hook divides only with a calibration computed with the very list it loads.
+function assertDivided(fx, events) {
+  writeFileSync(fx.calFile, JSON.stringify({ ...JSON.parse(readFileSync(fx.calFile, "utf8")), eventsKey: lib.eventsKey(events) }));
+  const out = reading(fx, NONE, ["--launch", "morty"]);
+  assert.equal(out.event.id, "mine");
+  assert.equal(out.event.factor, 2);
+  assert.equal(out.agentCost.points, 8);
+  assert.equal(out.advice.level, "launch");
+  assert.equal(guard(fx, NONE), null);
+}
+
+test("E49d3a T1 a declaration alone divides the costs in orch-quota and in the hook", () => {
+  const mine = entry(now0 - HOUR, now0 + DAY, { id: "mine" });
+  const fx = account(TIGHT());
+  assert.equal(reading(fx, NONE, ["--launch", "morty"]).advice.level, "no-room");
+  assert.match(guard(fx, NONE).permissionDecisionReason, /about 16/);
+  fx.env.MICROVERSE_USER_EVENTS_FILE = declarations([mine]);
+  assertDivided(fx, loaded(mine));
+});
+
+test("E49d3a T2 a shipped entry wins over a declaration of another name, until it is refused", () => {
+  const ours = entry(T + HOUR, T + 10 * DAY + 2 * HOUR, { id: "mine", factor: 3 });
+  const shipped = eventsFile([entry(T, T + 10 * DAY, { id: "shipped" })]);
+  const events = merged(shipped, declarations([ours]));
+  assert.deepEqual(events.map((e) => e.id), ["shipped"]);
+  for (const t of [T + DAY, T + 10 * DAY + HOUR]) assert.equal(lib.eventFactor(events, "five-hour", t), t < T + 10 * DAY ? 2 : 1);
+  assert.equal(lib.eventsKey(events), keyOf(shipped));
+  const back = merged(shipped, declarations([ours], { refused: ["shipped"] }));
+  assert.deepEqual(back.map((e) => e.id), ["mine"]);
+  assert.equal(lib.eventFactor(back, "five-hour", T + DAY), 3);
+});
+
+test("E49d3a T2 the corrected end of the shipped entry decides what it hides", () => {
+  const shipped = eventsFile([entry(T, T + 10 * DAY, { id: "shipped" })]);
+  const later = entry(T + 5 * DAY, T + 8 * DAY, { id: "mine" });
+  assert.deepEqual(merged(shipped, declarations([later])).map((e) => e.id), ["shipped"]);
+  const events = merged(shipped, declarations([later], { ends: { shipped: iso(T + 5 * DAY) } }));
+  assert.deepEqual(events.map((e) => [e.id, e.end]), [["shipped", T + 5 * DAY], ["mine", T + 8 * DAY]]);
+  // Ended before it started: it holds at no time and hides nothing.
+  const never = merged(shipped, declarations([later], { ends: { shipped: iso(T - HOUR) } }));
+  assert.deepEqual(never.map((e) => e.id), ["mine"]);
+});
+
+test("E49d3a T3 overlapping in time on other counters, both hold", () => {
+  const shipped = eventsFile([entry(T, T + 10 * DAY, { id: "shipped", counters: ["seven-day"] })]);
+  const events = merged(shipped, declarations([entry(T, T + 10 * DAY, { id: "mine", counters: ["five-hour"], factor: 3 })]));
+  assert.equal(events.length, 2);
+  assert.equal(lib.eventFactor(events, "five-hour", T + DAY), 3);
+  assert.equal(lib.eventFactor(events, "seven-day", T + DAY), 2);
+  // One shared counter is enough to hide the declaration.
+  assert.equal(merged(shipped, declarations([entry(T, T + DAY, { id: "mine" })])).length, 1);
+});
+
+test("E49d3a T8 an unreadable declarations file leaves the shipped list", () => {
+  const shipped = eventsFile([entry(T, T + DAY, { id: "shipped" })]);
+  for (const content of ["{broken", "7", JSON.stringify({ events: [] })])
+    assert.deepEqual(merged(shipped, eventsFile(content)).map((e) => e.id), ["shipped"], content);
+  assert.deepEqual(merged(shipped, join(tmpdir(), "microverse-no-such-declarations.json")).map((e) => e.id), ["shipped"]);
+  // With a file named, that list alone.
+  assert.deepEqual(withDeclarations(declarations([entry(T, T + DAY, { id: "mine" })]), () => lib.loadEvents(shipped)).map((e) => e.id), ["shipped"]);
+});
+
+test("E49d3a T10 with the variable empty, the declaration goes to the home folder and both readers see it", () => {
+  const fx = account(TIGHT());
+  fx.env.MICROVERSE_USER_EVENTS_FILE = "";
+  // The hook drops CLAUDE_PLUGIN_DATA and the Bash tool never gets it: a path
+  // built on it would split the readers.
+  fx.env.CLAUDE_PLUGIN_DATA = mkdtempSync(join(tmpdir(), "microverse-plugin-data-"));
+  const r = script("orch-event", ["add", "--start", "now", "--end", iso(Date.now() + DAY), "--id", "mine"], fx.project, { ...fx.env, MICROVERSE_EVENTS_FILE: NONE });
+  assert.equal(r.code, 0, r.out);
+  const written = JSON.parse(readFileSync(join(fx.acc.home, ".claude", "microverse", "quota-events.json"), "utf8"));
+  const list = lib.loadEvents(eventsFile(written.events));
+  // orch-quota looks for its calibration there, the hook in the home folder.
+  writeFileSync(join(fx.env.CLAUDE_PLUGIN_DATA, "calibration.json"), JSON.stringify({ ...JSON.parse(readFileSync(fx.calFile, "utf8")), eventsKey: lib.eventsKey(list) }));
+  assertDivided(fx, list);
+});

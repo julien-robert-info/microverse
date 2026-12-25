@@ -5,6 +5,7 @@
 // excluded, times are ms epoch once loaded. No dependency on orch-lib.js.
 
 const { readFileSync } = require("node:fs");
+const { homedir } = require("node:os");
 const { join } = require("node:path");
 
 const COUNTERS = ["five-hour", "seven-day"];
@@ -23,15 +24,71 @@ function readEvent(e) {
   return { id, factor, start, end, counters: [...counters], source };
 }
 
-// The valid entries of the events file; none, and never an error, when it
-// cannot be read. MICROVERSE_EVENTS_FILE lets the tests name their own.
-function loadEvents(file = process.env.MICROVERSE_EVENTS_FILE || join(__dirname, "events.json")) {
+// The valid entries of a list file; none, and never an error, when it cannot
+// be read.
+function readList(file) {
   try {
     const list = JSON.parse(readFileSync(file, "utf8"));
     return Array.isArray(list) ? list.map(readEvent).filter(Boolean) : [];
   } catch {
     return [];
   }
+}
+
+// The user's declarations (`orch-event`), in the home folder rather than the
+// plugin's: an update keeps them, and `quota-guard` and the Bash tool resolve
+// the same path, which `CLAUDE_PLUGIN_DATA` would not give. The variable lets
+// the tests name their own.
+const userEventsFile = () => process.env.MICROVERSE_USER_EVENTS_FILE || join(homedir(), ".claude", "microverse", "quota-events.json");
+
+const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+// { state: "absent" | "invalid" | "ok", data }. `data` is the parsed object as
+// it is, so that a writer keeps what it does not know; empty unless "ok". Only
+// a missing file is "absent": anything else unreadable must not be overwritten.
+function readDeclarations(file = userEventsFile()) {
+  const empty = { v: 1, events: [], ends: {}, refused: [] };
+  try {
+    const data = JSON.parse(readFileSync(file, "utf8"));
+    if (data?.v === 1 && Array.isArray(data.events) && isObject(data.ends) && Array.isArray(data.refused)) return { state: "ok", data };
+  } catch (e) {
+    if (e.code === "ENOENT") return { state: "absent", data: empty };
+  }
+  return { state: "invalid", data: empty };
+}
+
+// Whether two entries share an instant on a same counter.
+const overlaps = (a, b) => a.start < b.end && b.start < a.end && a.counters.some((c) => b.counters.includes(c));
+
+// An entry refused, covered, or ended before it started holds at no time.
+const inForce = (e) => !e.refused && !e.coveredBy && e.end > e.start;
+
+// Every shipped and declared entry, with its corrected end, its `origin`,
+// whether it is `refused`, `badEnd` for a correction that is no UTC date and
+// leaves the end as it was, and `coveredBy`: the shipped entry that hides a
+// declaration of what is likely the same promotion. MICROVERSE_EVENTS_FILE
+// names another shipped list (tests).
+function resolveEvents({ events, ends, refused }) {
+  const shipped = readList(process.env.MICROVERSE_EVENTS_FILE || join(__dirname, "events.json"));
+  const all = [...shipped.map((e) => ({ ...e, origin: "shipped" })), ...events.map(readEvent).filter(Boolean).map((e) => ({ ...e, origin: "declared" }))];
+  for (const e of all) {
+    const corrected = Object.hasOwn(ends, e.id) ? utcTime(ends[e.id]) : NaN;
+    if (Number.isFinite(corrected)) e.end = corrected;
+    e.badEnd = Object.hasOwn(ends, e.id) && !Number.isFinite(corrected);
+    e.refused = refused.includes(e.id);
+    e.coveredBy = null;
+  }
+  const kept = all.filter((e) => e.origin === "shipped" && inForce(e));
+  for (const e of all) if (e.origin === "declared" && !e.refused) e.coveredBy = kept.find((s) => overlaps(s, e))?.id ?? null;
+  return all;
+}
+
+// The entries in force: shipped and declared. With `file`, that list alone.
+function loadEvents(file) {
+  if (file !== undefined) return readList(file);
+  return resolveEvents(readDeclarations().data)
+    .filter(inForce)
+    .map(({ origin, refused, coveredBy, badEnd, ...e }) => e);
 }
 
 const activeAt = (events, t) => events.filter((e) => e.start <= t && t < e.end);
@@ -72,4 +129,4 @@ function calibrationInForce(cal, events, now) {
   return copy;
 }
 
-module.exports = { loadEvents, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce };
+module.exports = { COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce, eventFactor, intervalFactor, currentEvent, eventsKey, calibrationCurrent, calibrationInForce };

@@ -24,6 +24,8 @@ const emptyHome = mkdtempSync(join(tmpdir(), "microverse-nohome-"));
 // No promotion unless a test names its own events file: the shipped one is
 // dated, and no expected value may depend on the day the tests run.
 process.env.MICROVERSE_EVENTS_FILE = join(emptyHome, "no-events.json");
+// Nor the declarations of whoever runs them.
+process.env.MICROVERSE_USER_EVENTS_FILE = join(emptyHome, "no-declarations.json");
 const script = (name, args, cwd, env) =>
   sh(process.execPath, [bin(name), ...args], cwd, { HOME: emptyHome, USERPROFILE: emptyHome, CLAUDE_PLUGIN_DATA: "", ...env });
 
