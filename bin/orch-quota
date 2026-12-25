@@ -418,6 +418,8 @@ if (opts.calibrate && cal) {
 for (const l of calNotes) console.log(l);
 console.log(`Counters: 5h ${used5} %${f ? ` (resets ${fmt(f.resetAt)}; ${src(f)})` : ""}, week ${used7} % (resets ${fmt(w.resetAt)}; ${src(w)})`);
 if (event) console.log(`Event: ${event.id}, usage counts 1/${lib.fmtRatio(event.factor)} until ${fmt(event.end)}`);
+// For the one who reads the text only: the JSON has nothing to show for it.
+if (lib.checkDue(now)) console.log('Promotion check due: follow "Watch for promotions" in budget.md');
 for (const l of lateNotes) console.log(l);
 console.log(`Period: ${period.name} until ${fmt(period.end)}, ${hours(period.end - now)} left, target ${period.target} %`);
 console.log(`Pace: expected ${Math.round(expected)} % by now, actual ${used7} % (${delta >= 0 ? "+" : ""}${Math.round(delta)} points); ${left} points left for the period`);

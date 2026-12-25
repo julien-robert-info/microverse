@@ -629,3 +629,39 @@ test("E49d3b the reading names the next promotion, never one refused or covered"
   assert.equal(out.event, null);
   assert.deepEqual(out.nextEvent, { id: "shipped", factor: 2, start: now + 5 * DAY, end: now + 6 * DAY, counters: BOTH, source: "https://example.com/promo" });
 });
+
+const DUE = /^Promotion check due: follow "Watch for promotions" in budget\.md$/m;
+
+// An account whose watch switch and last check are the given ones.
+function watched({ watch, at, raw } = {}) {
+  const fx = account();
+  const user = declarations([], watch === undefined ? {} : { watch });
+  fx.env.MICROVERSE_USER_EVENTS_FILE = user;
+  const content = raw ?? (at === undefined ? undefined : JSON.stringify({ v: 1, at: iso(at) }));
+  if (content !== undefined) writeFileSync(join(user, "..", "quota-events-checked.json"), content);
+  return fx;
+}
+
+test("E49d3b T1 with the watch off or absent, or quota off, orch-quota never reminds", () => {
+  for (const watch of [undefined, false, "true"]) assert.doesNotMatch(quota(watched({ watch }), NONE).out, DUE, String(watch));
+  const off = quota(watched({ watch: true }), NONE, ["--mode", "off"]);
+  assert.match(off.out, /^Quota: off/m);
+  assert.doesNotMatch(off.out, DUE);
+  const option = watched({ watch: true });
+  option.env.CLAUDE_PLUGIN_OPTION_QUOTA_MODE = "off";
+  assert.doesNotMatch(quota(option, NONE).out, DUE);
+});
+
+test("E49d3b T2 with the watch on, a check older than 2 days, or none, is reminded in the text only", () => {
+  const now = Date.now();
+  const due = (over) => DUE.test(quota(watched({ watch: true, ...over }), NONE).out);
+  assert.equal(due({}), true, "never checked");
+  assert.equal(due({ at: now - 2 * DAY - 60e3 }), true);
+  assert.equal(due({ at: now - DAY }), false);
+  assert.equal(due({ at: now + DAY }), true, "a date in the future is no check");
+  for (const raw of ["{broken", "7", "null", JSON.stringify({ v: 1, at: "yesterday" })]) assert.equal(due({ raw }), true, raw);
+  const fx = watched({ watch: true });
+  assert.doesNotMatch(JSON.stringify(reading(fx, NONE)), /Promotion check/);
+  script("orch-event", ["checked"], fx.project, fx.env);
+  assert.doesNotMatch(quota(fx, NONE).out, DUE);
+});
