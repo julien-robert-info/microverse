@@ -118,6 +118,8 @@ type Scene = {
     end: number
     counters: ('five-hour' | 'seven-day')[]
   } | null
+  // The next promotion it carries; `absent` is the output of an older install.
+  next?: Scene['event'] | 'absent'
 }
 
 // Where `orch-quota` found each option: none is set.
@@ -174,6 +176,9 @@ const quotaOf = (scene: Scene) => {
     advice: { level: 'launch', text: 'Launch', more: 2 },
     warnings: [],
     event: scene.event ? { id: 'demo-promo', source: 'demo', ...scene.event } : null,
+    ...(scene.next === 'absent'
+      ? {}
+      : { nextEvent: scene.next ? { id: 'demo-next', source: 'demo', ...scene.next } : null }),
     history: scene.history ?? [
       { at: NOW - 2 * DAY, used: 5 },
       { at: NOW - DAY, used: 11 },
@@ -186,7 +191,7 @@ const olderQuotaOf = (scene: Scene) => {
   if (scene.older === 'off') {
     return { mode: 'off', reason: 'no quota file' }
   }
-  const { event: _, periods, ...rest } = quotaOf(scene)
+  const { event: _, nextEvent: __, periods, ...rest } = quotaOf(scene)
 
   return { ...rest, period: null, pace: null, ...(scene.older === 'no-pace' ? { periods } : {}) }
 }
@@ -840,6 +845,74 @@ for (const surface of SURFACES) {
       } else {
         expect(cockpit).toContain('running on the account')
       }
+    }
+  })
+}
+
+// E49d3b: a promotion not begun when the status was read.
+const WHEN = 'Mon 21 Dec 20:00'
+
+// The state read before the start: nothing in force, the promotion is next.
+const soonScene = (at: number, next: Scene['next'] = PROMO, over: Scene = {}): Scene =>
+  promoScene({ at, event: null, next, ...over })
+
+for (const surface of SURFACES) {
+  test(`E49d3b-T6 a promotion 7 days ahead or less is announced with its start (${surface})`, async () => {
+    for (const at of [PROMO_START - 7 * DAY, PROMO_START - DAY, PROMO_START - 1]) {
+      expect(badgeOf(screen(surface, soonScene(at)))).toEqual([
+        { label: `Quota x2 from ${WHEN}`, color: textColor(PALETTE.blue) },
+      ])
+    }
+    for (const at of [PROMO_START - 7 * DAY - 1, PROMO_START - 8 * DAY]) {
+      expect(badges(screen(surface, soonScene(at)))).toEqual([])
+    }
+    const week = soonScene(PROMO_START - DAY, { ...PROMO, counters: ['seven-day'] })
+    expect(badgeOf(screen(surface, week))[0].label).toBe(`Week quota x2 from ${WHEN}`)
+    expect(badges(screen(surface, soonScene(PROMO_START - DAY, { ...PROMO, factor: 1 })))).toEqual([])
+  })
+
+  test(`E49d3b-T6 what is announced marks neither the curve nor its sentence (${surface})`, async () => {
+    const tree = screen(surface, soonScene(PROMO_START - DAY), 'usage')
+    const sentences = texts(tree).join(' ').replace(`Quota x2 from ${WHEN}`, '')
+
+    expect(sentences).not.toMatch(/quota x/i)
+    if (surface === 'desktop') {
+      expect(zoneOf(sourceOf(tree))).toBeNull()
+    }
+  })
+
+  test(`E49d3b-T6 from the start the badge of the running promotion takes over, on a state read before (${surface})`, async () => {
+    // Nothing in force at the reading, or a promotion that has ended since.
+    const ended = { ...PROMO, start: PROMO_START - 3 * DAY, end: PROMO_START - 2 * DAY }
+
+    for (const event of [null, ended]) {
+      const scene = soonScene(PROMO_START, PROMO, { event })
+
+      expect(badgeOf(screen(surface, scene))).toEqual([
+        { label: `Quota x2 until ${DATE}`, color: textColor(PALETTE.blue) },
+      ])
+      const curve = draw(surface, scene)
+      expect(texts(curve).join(' ')).toContain(`, quota x2 until ${DATE}`)
+      if (surface === 'desktop') {
+        expect(zoneOf(sourceOf(curve))).not.toBeNull()
+      }
+    }
+  })
+
+  test(`E49d3b-T6 a running promotion is shown before the next one (${surface})`, async () => {
+    const next = { ...PROMO, factor: 3, start: PROMO_END + DAY, end: PROMO_END + 2 * DAY }
+    const scene = promoScene({ at: PROMO_END - 2 * DAY, next })
+
+    expect(badgeOf(screen(surface, scene))).toEqual([
+      { label: `Quota x2 until ${DATE}`, color: textColor(PALETTE.blue) },
+    ])
+  })
+
+  test(`E49d3b-T6 a status of an older install, without nextEvent, shows no badge (${surface})`, async () => {
+    const scene = soonScene(PROMO_START - DAY, 'absent')
+
+    for (const tab of ['cockpit', 'usage'] as const) {
+      expect(texts(screen(surface, scene, tab)).join(' ')).not.toMatch(/quota x/i)
     }
   })
 }

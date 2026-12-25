@@ -87,6 +87,7 @@ const status = (more: number) =>
       project: ROOT,
       counters: { five: null, week: null },
       event: null,
+      nextEvent: null,
       limits: { target: 98, reserve: 30, reserveDays: 5, fiveHour: 90 },
       period: { name: 'whole window', start: START - 120 * 3_600_000, end: START + 48 * 3_600_000, target: 98 },
       periods: [{ name: 'whole window', start: START - 120 * 3_600_000, end: START + 48 * 3_600_000, target: 98 }],
