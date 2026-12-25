@@ -18,6 +18,17 @@ yours already holds.
 Consult the advisor only when the same failure repeats or a choice the brief
 does not settle blocks you; never for routine steps.
 
+**Only when the brief's first line is `Short circuit`**: commit (`wip:` if
+unfinished), stop and report which criterion fell and what you know, without
+deciding, as soon as you see one of these: more than 100 lines of code changed
+(`git diff --stat`) or more than 3 code files (tests count, documentation does
+not); a risky zone (amounts or units, storage or deduplication keys, migration,
+deletion, concurrency, security) or a `shared` resource of the profile touched;
+a choice of behaviour the request did not settle (no advisor for it); more than
+60 tool calls. A criterion the brief marks as waived does not count. Any other
+brief: none of this applies, neither the line count nor the tool-call count
+stops you.
+
 ## Setup
 1. `git branch -m <branch from the brief>`
 2. `git merge --ff-only main` (or the base the brief names): the worktree may

@@ -62,7 +62,7 @@ any other launch, and a launch with no `model`):
   `rick` did not draft, before a design decision recorded as "to confirm", and
   when an agent fails twice on the same thing. Not for routine steps (launch,
   `agent-check`, merge, cleanup, state file), nor on a brief taken from a
-  `rick`'s notes.
+  `rick`'s notes, nor before a short-circuit brief.
 - Pass the model **explicitly** at every launch (`model:` of the Agent tool):
   the agent definition alone has not always sufficed.
 - Anything mechanical goes through a script (zero model tokens).
@@ -107,7 +107,10 @@ any other launch, and a launch with no `model`):
   of the profile (schema, local database…). A task that takes a shared resource
   reserves it in the state file. A `rick` touches no code: it runs beside a
   `morty`, preparing the next mission.
-- **Design first**: an implementer who has to decide a business rule alone will
+- **Short or full circuit**: before a mission, read
+  `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/short-circuit.md` and tell the
+  user in one sentence which path it takes and why.
+- **Design first** (full circuit): an implementer who has to decide a business rule alone will
   decide it badly. A mission whose rules are settled and need one or two
   measurements: one `meeseeks` per measurement (launched together when
   independent), then write the rules in the notes. A mission with open rules
@@ -212,7 +215,8 @@ Agents keep running and their reports still arrive.
 
 The user reads every message the conversation shows. Nothing exists only in
 the chat: what an agent found, a review's detail, the reason for a choice are
-in the notes; questions are in the state file; decisions taken alone are in
+in the notes (a short circuit has no mission notes: its state line holds what
+was asked); questions are in the state file; decisions taken alone are in
 the next report. A new conversation, which loads the state file, takes over
 without the user rereading this one. Decisions the user left in the Board are
 shown by a hook as inbox events: apply them as
@@ -222,8 +226,9 @@ Two kinds of message, nothing else:
 
 - **Trace**, between reports: one line per event, under 150 characters, no
   reasoning ("D1 merged (`abc1234`), D2 launched", "D2: council rejects,
-  3 fixes sent back"). Write the detail in the mission's notes first. The
-  user can skip every trace line without losing anything.
+  3 fixes sent back"). Write the detail in the mission's notes first (a short
+  circuit: in its state line). The user can skip every trace line without
+  losing anything.
 - **For the user**: the series report (§ 4) and questions. They open with `▶`
   and a title in the user's language, so the user finds them by scrolling.
 
