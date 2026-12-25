@@ -314,21 +314,12 @@ async function fillPicks($: EngineInterface, run: Run) {
     }
     const valid = picks.filter(applies)
     const gone = picks.filter(one => !applies(one))
-    // An answer already in the box is written again: it is checked too. A
-    // waiting token carries no letter, so it is read back from the token.
-    const waiting = (current.answers ?? []).filter(one => {
-      const letter = new RegExp(`^${one.question} ([a-z])$`).exec(one.token)?.[1]
-
-      return applies({ ...one, option: letter })
-    })
+    // An answer already in the box is written again: it is checked too.
+    const waiting = (current.answers ?? []).filter(applies)
     const result =
       valid.length === 0
         ? null
-        : await fillAnswer(
-            $,
-            { answers: waiting, filled: current.filled },
-            valid.map(one => ({ question: one.question, token: one.token })),
-          )
+        : await fillAnswer($, { answers: waiting, filled: current.filled }, valid)
     // What left the picks: the stale ones, and those the box took. A pick made
     // during the fill is neither.
     const left = result !== null && result.refusal === null ? [...gone, ...valid] : gone

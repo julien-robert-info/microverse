@@ -400,7 +400,7 @@ export type AnswerState = {
   } | null
   // The answers the box waits to send, in the order they were given. Optional:
   // an older stored value has none (empty list).
-  answers?: AnswerToken[]
+  answers?: AnswerPick[]
   // The last text the board wrote into the box; null (or absent) when the box
   // holds nothing of ours.
   filled?: string | null

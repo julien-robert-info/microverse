@@ -602,7 +602,7 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
       fill: async (one: { text: string }) => (seen.push(one.text), { isFilled: true }),
     },
   }
-  const out = await fillAnswer($ as never, { sent: [] } as never, [
+  const out = await fillAnswer($ as never, { pending: null, sent: [] } as never, [
     { question: 'Q96', token: 'Q96 a' },
   ])
 
@@ -969,6 +969,18 @@ test('M10a T3 an answer waiting in the box that no longer applies is not written
   await answer(ui, 'Q96', 'a')
   expect(texts(box)).toEqual(['Q97 b', 'Q96 a'])
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('a one-letter free answer waiting in the box is not taken for an option', async ($, on) => {
+  const { box } = await start($, on, { ...TWO, 'notes/E9.md': '# E9' })
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await free(ui, 'Q96', 'y')
+  await press(ui, 'fill:answers')
+  await answer(ui, 'Q97', 'a')
+  expect(texts(box)).toEqual(['Q96 y', 'Q96 y, Q97 a'])
+  expect(await shows(ui, /changed: choose again/)).toBe(false)
   await ui.unmount()
 })
 
