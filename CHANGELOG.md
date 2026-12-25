@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: the Cockpit opens on three tiles (5-hour window, week, missions) tinted and worded by their state, with rounded gauges, and puts the questions before the missions; a running agent is now blue, and a promotion badge is neutral until its last 24 hours.
+
 - The installed status line is no longer replaced by an older one: `statusline.js` carries a version, a command refreshes the copy only with a higher one, and `--install` keeps a higher copy.
 
 - `calibration.json` is written aside and then renamed, so a reader never sees a truncated file. When Windows keeps refusing the replacement, the old file stays, `orch-quota` goes on with the computed calibration, and `--calibrate` says on stderr that it was not saved.

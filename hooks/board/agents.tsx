@@ -140,7 +140,7 @@ const avatarOf = (ui: BoardContext['ui'], type: string) => {
 }
 
 const statePill = (ui: BoardContext['ui'], status: string) =>
-  Pill(ui, { label: status, hue: status === 'running' ? TONE.warning : TONE.success })
+  Pill(ui, { label: status, hue: status === 'running' ? TONE.info : TONE.success })
 
 // A tool call state: running is warm, an error red, the rest green.
 const callColor = (state: string) =>

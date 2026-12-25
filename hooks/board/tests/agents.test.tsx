@@ -4,7 +4,7 @@ import type { TestBody } from 'claude-code/testing'
 import { renderAgentDetail, renderAgents } from '../agents'
 import { parseBrief, safeBranch } from '../brief'
 import { lookFor, withLook } from '../kit'
-import { PALETTE } from '../tokens'
+import { PALETTE, textColor } from '../tokens'
 
 type Kit = Parameters<TestBody>
 
@@ -785,7 +785,7 @@ for (const surface of SURFACES) {
     const ui = await $.ui.mount(OPEN(surface))
 
     const pill = await ui.find({ type: 'Text', text: /^running$/ })
-    expect(pill?.props?.color).toBe('warning')
+    expect(pill?.props?.color).toBe(textColor(PALETTE.blue))
     expect(pill?.props?.weight).toBe('semibold')
     await ui.unmount()
   })
@@ -851,7 +851,7 @@ for (const surface of SURFACES) {
   test(`T6s the steps of a morty are marked done, doing, to come (${surface})`, () => {
     const marks = collect(direct(surface, renderAgents), node => node.type === 'Text' && textOf(node) === '━')
 
-    expect(marks.map(one => one.node.props?.color)).toEqual(['success', 'success', 'warning', undefined])
+    expect(marks.map(one => one.node.props?.color)).toEqual(['success', 'success', textColor(PALETTE.blue), undefined])
   })
 
   test(`T7 the keys of the agents section are unchanged (${surface})`, async ($, on) => {

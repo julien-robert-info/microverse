@@ -1,14 +1,18 @@
 
 import type { BoardUi } from '../../types/board'
 import {
+  BLUE_ON_LIGHT,
+  GAUGE_HUE,
   LIGHT_SURFACES,
   PALETTE,
   ROLE,
   SPACE,
+  STATE,
   TONE,
   textColor,
   tint,
   type Role,
+  type State,
 } from './tokens'
 
 // What the surface and the theme allow, derived once per render. The elements
@@ -82,6 +86,10 @@ const surfaces = (look: Look) =>
 // A background that follows the theme: absent when the theme is unknown.
 const paint = (look: Look, hex: string) => (look.theme === null ? {} : { backgroundColor: hex })
 const tinted = (look: Look, hue: string) => paint(look, tint(hue, 0.15, surfaces(look).card))
+
+// `textColor`, with the blue that depends on the theme.
+export const inkOf = (ui: BoardUi, hue: string) =>
+  hue === PALETTE.blue && lookOf(ui).theme === 'light' ? BLUE_ON_LIGHT : textColor(hue)
 
 // Text props of a role. The big figure keeps a bold weight where `size` is lost.
 export const roleProps = (ui: BoardUi, role: Role): Record<string, unknown> => {
@@ -211,7 +219,7 @@ export const Pill = (ui: BoardUi, props: { label: string; hue: string }) => {
           {props.label}
         </Text>
       ) : (
-        <Text color={textColor(props.hue)} weight="semibold" wrap="truncate">
+        <Text color={inkOf(ui, props.hue)} weight="semibold" wrap="truncate">
           {props.label}
         </Text>
       )}
@@ -248,6 +256,143 @@ export const Bar = (
       {barRuns(props.percent, props.cells, props.hue, props.markers).map((run, index) =>
         Run(ui, run.width, run.hue ?? track, `run:${index}`),
       )}
+    </Box>
+  )
+}
+
+// A card that says a state: border and tint in its colour, the word written in
+// it. No pill: its tint would be the card's own. Without a state it is neutral.
+export const StateCard = (
+  ui: BoardUi,
+  props: Children & {
+    state?: State
+    word: string
+    title: string
+    box?: Record<string, unknown>
+  },
+) => {
+  const { Box, Text } = ui
+  const { state, word, title, children, box = {} } = props
+  const hue = state === undefined ? undefined : STATE[state]
+
+  return Card(ui, {
+    box: {
+      ...(hue === undefined ? {} : { borderColor: hue, ...tinted(lookOf(ui), hue) }),
+      ...box,
+    },
+    children: (
+      <Box flexDirection="column" minWidth={0}>
+        <Text {...roleProps(ui, 'caption')}>{title}</Text>
+        {hue === undefined ? (
+          <Text dimColor wrap="wrap">
+            {word}
+          </Text>
+        ) : (
+          <Text color={inkOf(ui, hue)} weight="semibold" wrap="wrap">
+            {word}
+          </Text>
+        )}
+        {children}
+      </Box>
+    ),
+  })
+}
+
+// Gauge image, in pixels.
+const CELL_PIXELS = 8
+const GAUGE_HEIGHT = 16
+const TRACK_HEIGHT = 10
+const MARKER_WIDTH = 2
+
+// Only numbers and constant colours go into the source, never a received text.
+// The markers take the whole height so they stick out of the track: grey cannot
+// be told from the fill itself.
+const gaugeSvg = (percent: number, width: number, hue: string, markers: Marker[]) => {
+  const top = (GAUGE_HEIGHT - TRACK_HEIGHT) / 2
+  const track = (size: number, fill: string) =>
+    `<rect x="0" y="${top}" width="${size}" height="${TRACK_HEIGHT}" rx="${TRACK_HEIGHT / 2}" ${fill}/>`
+  const filled =
+    percent > 0 ? clamp(Math.round((percent / 100) * width), TRACK_HEIGHT, width) : 0
+  const marks = markers
+    .filter(marker => Number.isFinite(marker.at))
+    .map(marker => {
+      const x = clamp(
+        Math.round((marker.at / 100) * width) - MARKER_WIDTH / 2,
+        0,
+        width - MARKER_WIDTH,
+      )
+
+      return `<rect x="${x}" y="0" width="${MARKER_WIDTH}" height="${GAUGE_HEIGHT}" fill="#808080"/>`
+    })
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${GAUGE_HEIGHT}" viewBox="0 0 ${width} ${GAUGE_HEIGHT}">`,
+    track(width, 'fill="#808080" fill-opacity="0.25"'),
+    filled > 0 ? track(filled, `fill="${hue}"`) : '',
+    ...marks,
+    '</svg>',
+  ].join('')
+}
+
+// A rounded image where the host draws one, the cells of `Bar` elsewhere.
+export const Gauge = (
+  ui: BoardUi,
+  props: { percent: number; cells: number; state: State; markers?: Marker[] },
+) => {
+  const { Svg } = ui
+  const { cells, state, markers = [] } = props
+  const percent = Number.isFinite(props.percent) ? props.percent : 0
+  if (Svg === undefined) {
+    return Bar(ui, { percent, cells, hue: STATE[state], markers })
+  }
+  const shown = clamp(percent, 0, 100)
+
+  return (
+    <Svg
+      source={gaugeSvg(shown, cells * CELL_PIXELS, GAUGE_HUE[state], markers)}
+      alt={`${Math.round(shown)} %`}
+    />
+  )
+}
+
+// A figure of an overview: state, big number, gauge, then captions that wrap.
+export const StatTile = (
+  ui: BoardUi,
+  props: {
+    keyName: string
+    width: number
+    label: string
+    state?: State
+    word: string
+    value: string
+    gauge?: { percent: number; markers: Marker[] }
+    notes?: string[]
+  },
+) => {
+  const { Box, Text } = ui
+  const { keyName, width, label, state, word, value, gauge, notes = [] } = props
+  // Borders and padding of the card.
+  const cells = width - 2 - 2 * SPACE.cardX
+
+  return (
+    <Box key={keyName} flexDirection="column" width={width} flexShrink={0}>
+      {StateCard(ui, {
+        state,
+        word,
+        title: label,
+        box: { flexGrow: 1 },
+        children: (
+          <Box flexDirection="column" minWidth={0}>
+            <Text {...roleProps(ui, 'figure')}>{value}</Text>
+            {gauge !== undefined && state !== undefined && Gauge(ui, { ...gauge, cells, state })}
+            {notes.map((note, index) => (
+              <Text key={`note:${index}`} {...roleProps(ui, 'caption')} wrap="wrap">
+                {note}
+              </Text>
+            ))}
+          </Box>
+        ),
+      })}
     </Box>
   )
 }
@@ -359,7 +504,7 @@ export const Steps = (ui: BoardUi, props: { steps: Step[] }) => {
               step.state === 'done'
                 ? textColor(TONE.success)
                 : step.state === 'doing'
-                  ? textColor(TONE.warning)
+                  ? inkOf(ui, TONE.info)
                   : undefined
             }
             dimColor={step.state === 'todo'}

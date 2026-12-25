@@ -7,23 +7,24 @@ import type {
 import { renderAgentDetail, renderAgents } from './agents'
 import {
   Action,
-  Bar,
   Card,
+  Gauge,
   Legend,
   Pill,
   Segmented,
   StackedBar,
+  StatTile,
   cellsFor,
   lookFor,
   roleProps,
   withLook,
   type Look,
 } from './kit'
-import { renderMissionDetail, renderMissions } from './missions'
+import { renderMissionDetail, renderMissions, viewsOf } from './missions'
 import { renderQuestionDetail, renderQuestions } from './questions'
 import { ageNote, asOf, readingOf, runningOf, type Reading } from './quota'
 import { renderSettings } from './settings'
-import { PALETTE, TONE } from './tokens'
+import { PALETTE, TONE, type State } from './tokens'
 import { renderUsage } from './usage'
 
 // Pane body width (columns) from which the detail drawer sits on the right.
@@ -33,6 +34,9 @@ const DRAWER_SHARE = 0.4
 const GAP_COLUMNS = 2
 // A vitals card is at least this wide (borders and padding included).
 const CARD_MIN = 28
+// Under this width the three tiles stack instead of sitting side by side.
+const TILE_MIN = 22
+const TILES_ROW_MIN = 3 * TILE_MIN + 2
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MINUTE = 60_000
@@ -85,11 +89,11 @@ const promoPill = (event: Promo, now: number) => {
   const what = only === 'seven-day' ? 'Week quota' : only === 'five-hour' ? '5 h quota' : 'Quota'
   const name = `${what} ${promoFactor(event.factor)}`
   if (now < event.start) {
-    return { label: `${name} from ${promoDate(event.start)}`, hue: PALETTE.blue }
+    return { label: `${name} from ${promoDate(event.start)}`, hue: TONE.muted }
   }
   const left = event.end - now
   if (left > DAY) {
-    return { label: `${name} until ${promoDate(event.end)}`, hue: PALETTE.blue }
+    return { label: `${name} until ${promoDate(event.end)}`, hue: TONE.muted }
   }
   const time =
     left >= HOUR ? `${Math.floor(left / HOUR)} h` : `${Math.max(1, Math.floor(left / MINUTE))} min`
@@ -152,8 +156,72 @@ export const contextSentence = (tokens: number, threshold: number) =>
     ? `over the threshold by ${thousands(tokens - threshold)}`
     : `${thousands(threshold - tokens)} left before auto-compaction`
 
-const contextHue = (percent: number) =>
-  percent >= 90 ? TONE.error : percent >= 70 ? TONE.warning : TONE.info
+const contextState = (percent: number): State =>
+  percent >= 90 ? 'blocked' : percent >= 70 ? 'waiting' : 'well'
+
+type Verdict = { state?: State; word: string }
+
+const NO_READING: Verdict = { word: 'No reading' }
+
+// Without a readable setting only the raw percentage can speak.
+const rawVerdict = (percent: number): Verdict =>
+  percent >= 90
+    ? { state: 'blocked', word: 'Very high' }
+    : percent >= 70
+      ? { state: 'waiting', word: 'High' }
+      : { state: 'well', word: 'OK' }
+
+// Points under the 5 h limit from which it is near.
+const NEAR_LIMIT = 15
+// Points ahead of the pacing line from which the week is ahead.
+const AHEAD = 5
+
+const fiveVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
+  if (reading === undefined) {
+    return NO_READING
+  }
+  const limit = quota?.limits.fiveHour
+  if (limit === undefined || !Number.isFinite(limit)) {
+    return rawVerdict(reading.percent)
+  }
+
+  return reading.percent >= limit
+    ? { state: 'blocked', word: 'Limit reached' }
+    : reading.percent >= limit - NEAR_LIMIT
+      ? { state: 'waiting', word: 'Near the limit' }
+      : { state: 'well', word: 'OK' }
+}
+
+const weekVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
+  if (reading === undefined) {
+    return NO_READING
+  }
+  if (quota?.advice.level === 'stop') {
+    return { state: 'blocked', word: 'Target reached' }
+  }
+  if (quota?.advice.level === 'week-limit') {
+    return { state: 'waiting', word: 'Near the target' }
+  }
+  const delta = quota?.pace?.delta
+  if (delta === undefined || !Number.isFinite(delta)) {
+    return rawVerdict(reading.percent)
+  }
+
+  return delta > AHEAD
+    ? { state: 'waiting', word: 'Ahead of pace' }
+    : { state: 'well', word: 'On pace' }
+}
+
+// Questions first: they wait on the user, a running agent does not. `running`
+// is undefined when the roster could not be read.
+const missionsVerdict = (questions: number, running: number | undefined): Verdict =>
+  questions > 0
+    ? { state: 'waiting', word: `${questions} to answer` }
+    : running === undefined
+      ? NO_READING
+      : running > 0
+        ? { state: 'progress', word: `${running} ${running === 1 ? 'agent' : 'agents'} running` }
+        : { word: 'Nothing running' }
 
 export const renderCockpit = (context: CockpitContext) => {
   const ui = withLook(context.ui, context.look ?? lookFor('terminal', null))
@@ -214,13 +282,13 @@ export const renderCockpit = (context: CockpitContext) => {
         {agents.length > 0 &&
           Pill(ui, {
             label: `Series running · ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`,
-            hue: TONE.warning,
+            hue: TONE.info,
           })}
         {promo !== undefined && Pill(ui, promoPill(promo, readAt))}
         {pending.length > 0 &&
           Pill(ui, {
             label: `${pending.length} ${pending.length === 1 ? 'question needs' : 'questions need'} you`,
-            hue: PALETTE.accent,
+            hue: TONE.warning,
           })}
       </Box>
     </Box>
@@ -237,77 +305,107 @@ export const renderCockpit = (context: CockpitContext) => {
     onSelect: id => actions.setTab(id as typeof view.tab),
   })
 
-  // One window of the pace card: the number, the bar, where it resets.
-  const windowRow = (
-    kind: 'five' | 'week',
-    reading: Reading,
-    marker: { at: number; hue: string } | undefined,
-    note: string,
-  ) => (
-    <Box key={`window:${kind}`} flexDirection="column" minWidth={0}>
-      <Text>
-        <Text {...roleProps(ui, 'figure')}>{`${Math.round(reading.percent)} %`}</Text>
-        {` ${kind === 'five' ? '5 h window' : 'week'}`}
-      </Text>
-      {Bar(ui, {
-        percent: reading.percent,
-        cells,
-        hue: reading.percent >= 90 ? TONE.error : reading.percent >= 70 ? TONE.warning : TONE.success,
-        markers: marker === undefined ? [] : [marker],
-      })}
-      <Text {...roleProps(ui, 'caption')} wrap="truncate">{`resets ${resetOf(kind, reading.resetsAt)}${note}${ageNote(reading) === null ? '' : ` · ${ageNote(reading)}`}`}</Text>
-    </Box>
-  )
-
   const five = readingOf(live, 'five', hasQuota ? quota.counters.five : undefined, readAt)
   const week = readingOf(live, 'week', hasQuota ? quota.counters.week : undefined, readAt)
   const running = runningOf(board)
+  const settings = hasQuota ? quota : undefined
+  const pacing = settings?.pace ?? undefined
 
-  const pace = Card(ui, {
-    box: { flexGrow: 1, minWidth: CARD_MIN },
-    children: (
-      <Box flexDirection="column" gap={1} minWidth={0}>
-        <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          {heading('Launch pace')}
-          {hasQuota &&
-            Pill(ui, { label: adviceOf(quota), hue: adviceHue(quota.advice.level) })}
-        </Box>
-        {isOff && <Text dimColor>{`Quota off: ${quota.reason}`}</Text>}
-        {!isOff && five === undefined && week === undefined && (
-          <Text dimColor>No rate-limit reading yet.</Text>
+  const inRow = mainContext.columns >= TILES_ROW_MIN
+  const tileWidth = inRow ? Math.floor((mainContext.columns - 2) / 3) : mainContext.columns
+
+  const windowTile = (
+    kind: 'five' | 'week',
+    reading: Reading | undefined,
+    verdict: Verdict,
+    markers: { at: number; hue: string }[],
+    notes: string[],
+  ) => {
+    // The age qualifies the reading, so it closes the last caption.
+    const age = reading === undefined ? null : ageNote(reading)
+    const captions = [...notes]
+
+    if (age !== null) {
+      const last = captions.pop()
+
+      captions.push(last === undefined ? age : `${last} · ${age}`)
+    }
+
+    return StatTile(ui, {
+      keyName: `tile:${kind}`,
+      width: tileWidth,
+      label: kind === 'five' ? '5 h window' : 'Week',
+      ...verdict,
+      value: reading === undefined ? '—' : `${Math.round(reading.percent)} %`,
+      ...(reading === undefined ? {} : { gauge: { percent: reading.percent, markers } }),
+      notes:
+        reading === undefined
+          ? []
+          : [
+              ...(reading.resetsAt === undefined ? [] : [`resets ${resetOf(kind, reading.resetsAt)}`]),
+              ...captions,
+            ],
+    })
+  }
+
+  // No state file is no count, not a count of zero.
+  const hasTable = light?.missions !== undefined && light.missions.stateStamp !== null
+  const missionsTile = StatTile(ui, {
+    keyName: 'tile:missions',
+    width: tileWidth,
+    label: 'Missions',
+    ...missionsVerdict(pending.length, light?.agents == null ? undefined : agents.length),
+    value: hasTable
+      ? String(viewsOf(board).views.filter(view => view.column !== 'merged').length)
+      : '—',
+  })
+
+  const tiles = (
+    <Box flexDirection={inRow && !isOff ? 'row' : 'column'} gap={inRow && !isOff ? 1 : 0} minWidth={0}>
+      {isOff ? (
+        <Text dimColor>{`Quota off: ${quota.reason}`}</Text>
+      ) : (
+        windowTile(
+          'five',
+          five,
+          fiveVerdict(five, settings),
+          settings === undefined ? [] : [{ at: settings.limits.fiveHour, hue: TONE.error }],
+          settings === undefined ? [] : [`limit ${settings.limits.fiveHour} %`],
+        )
+      )}
+      {!isOff &&
+        windowTile(
+          'week',
+          week,
+          weekVerdict(week, settings),
+          pacing === undefined ? [] : [{ at: pacing.expected, hue: PALETTE.text }],
+          [
+            ...(pacing === undefined
+              ? []
+              : [
+                  `expected ${pacing.expected} % · actual ${pacing.actual} % (${pacing.delta > 0 ? '+' : ''}${pacing.delta})`,
+                ]),
+            ...(settings === undefined ? [] : [`target ${settings.limits.target} %`]),
+          ],
         )}
-        {!isOff && five !== undefined &&
-          windowRow(
-            'five',
-            five,
-            hasQuota ? { at: quota.limits.fiveHour, hue: TONE.error } : undefined,
-            hasQuota ? ` · limit ${quota.limits.fiveHour} %` : '',
-          )}
-        {!isOff && week !== undefined &&
-          windowRow(
-            'week',
-            week,
-            hasQuota && quota.pace !== null ? { at: quota.pace.expected, hue: PALETTE.text } : undefined,
-            hasQuota ? ` · target ${quota.limits.target} %` : '',
-          )}
-        {hasQuota && (
-          <Box flexDirection="column" minWidth={0}>
-            {quota.pace !== null && (
-              <Text {...roleProps(ui, 'caption')}>
-                {`expected ${quota.pace.expected} % · actual ${quota.pace.actual} % (${quota.pace.delta > 0 ? '+' : ''}${quota.pace.delta})`}
-              </Text>
-            )}
-            {running !== undefined && (
-              <Text {...roleProps(ui, 'caption')}>{`${running.total} running on the account${asOf(running)}`}</Text>
-            )}
-          </Box>
-        )}
-        {quota !== undefined && isFailed(quota) && (
-          <Text dimColor>{`Pace unavailable: ${quota.error}`}</Text>
+      {missionsTile}
+    </Box>
+  )
+
+  const pace = (
+    <Box flexDirection="column" minWidth={0}>
+      <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
+        {heading('Launch pace')}
+        {hasQuota && Pill(ui, { label: adviceOf(quota), hue: adviceHue(quota.advice.level) })}
+        {running !== undefined && (
+          <Text {...roleProps(ui, 'caption')}>{`${running.total} running on the account${asOf(running)}`}</Text>
         )}
       </Box>
-    ),
-  })
+      {quota !== undefined && isFailed(quota) && (
+        <Text dimColor>{`Pace unavailable: ${quota.error}`}</Text>
+      )}
+    </Box>
+  )
 
   const ctx = status !== undefined && !isFailed(status.context) ? status.context : undefined
   const contextBox = Card(ui, {
@@ -322,10 +420,10 @@ export const renderCockpit = (context: CockpitContext) => {
         {ctx !== undefined && (
           <Box flexDirection="column" minWidth={0}>
             <Text>
-              <Text {...roleProps(ui, 'figure')}>{`${ctx.percent} %`}</Text>
+              <Text weight="bold">{`${ctx.percent} %`}</Text>
               {` ${thousands(ctx.tokens)} of ${thousands(ctx.threshold)} tokens`}
             </Text>
-            {Bar(ui, { percent: ctx.percent, cells, hue: contextHue(ctx.percent) })}
+            {Gauge(ui, { percent: ctx.percent, cells, state: contextState(ctx.percent) })}
             <Text {...roleProps(ui, 'caption')}>{contextSentence(ctx.tokens, ctx.threshold)}</Text>
           </Box>
         )}
@@ -351,7 +449,7 @@ export const renderCockpit = (context: CockpitContext) => {
         {series !== undefined && !isFailed(series) && (
           <Box flexDirection="column" minWidth={0}>
             <Text>
-              <Text {...roleProps(ui, 'figure')}>{`$${series.total.cost.toFixed(2)}`}</Text>
+              <Text weight="bold">{`$${series.total.cost.toFixed(2)}`}</Text>
               {` · ${series.runs.length} ${series.runs.length === 1 ? 'run' : 'runs'}`}
             </Text>
             {parts.length > 0 && StackedBar(ui, { parts, cells })}
@@ -364,7 +462,6 @@ export const renderCockpit = (context: CockpitContext) => {
 
   const vitals = (
     <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      {pace}
       {contextBox}
       {cost}
     </Box>
@@ -388,10 +485,12 @@ export const renderCockpit = (context: CockpitContext) => {
 
   const cockpit = (
     <Box flexDirection="column" gap={1}>
-      {vitals}
+      {tiles}
+      {pace}
+      {renderQuestions(mainContext)}
       {renderMissions(mainContext)}
       {renderAgents(mainContext)}
-      {renderQuestions(mainContext)}
+      {vitals}
     </Box>
   )
   const body =

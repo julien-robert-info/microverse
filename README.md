@@ -161,8 +161,10 @@ control is `fix`.
 of Claude Desktop, and in a project with no orchestration profile it says so
 and points to `/microverse:init` instead. With a profile, the pane also opens
 at the start of a session on Desktop, on a terminal only `/board` opens it
-(the `board_autoopen` option changes this). The Cockpit tab shows the launch pace, the context,
-the series cost and the running agents; the Usage tab shows the week's quota
+(the `board_autoopen` option changes this). The Cockpit tab shows three tiles (5-hour window,
+week, missions), each saying its state in a word and a colour, then the launch
+pace, the questions waiting on you, the missions, the running agents, the
+context and the series cost; the Usage tab shows the week's quota
 curve against the expected pace, the cost per mission and model, and recent
 agent runs. The header announces a quota promotion from 7 days before its start
 and shows it while it runs; the Usage curve then marks the part of the week it

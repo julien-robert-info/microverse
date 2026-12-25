@@ -308,9 +308,11 @@ for (const surface of SURFACES) {
   test(`T9 without rate limits both bars come from the quota counters (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { counters: true }, false)
 
-    expect(await ui.find({ type: 'Text', text: /61 % 5 h window/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /33 % week/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /No rate-limit reading/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^61 %$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^5 h window$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^33 %$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Week$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^No reading$/ })).toBeUndefined()
     await ui.unmount()
   })
 }
@@ -324,7 +326,7 @@ for (const surface of SURFACES) {
     expect(line?.props?.dimColor).toBe(true)
     expect(await ui.find({ type: 'Text', text: 'Launch pace' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Pace unavailable/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /No rate-limit reading/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^No reading$/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /5 h window|% week/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /running on the account/ })).toBeUndefined()
     await ui.unmount()
