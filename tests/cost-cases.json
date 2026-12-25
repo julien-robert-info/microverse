@@ -1,0 +1,299 @@
+{
+  "about": "Synthetic transcripts and calibrations with their expected costs. A transcript is one agent's file, one entry per line (a string is written as is). `cost` is in API-equivalent dollars, `points` in points of the five-hour counter. The expected figures follow from these prices in $ per million tokens (input, 5m cache write, 1h cache write, cache read, output): Opus 5.5 and 5.6 4/5/8/0.2/20; Sonnet 5.5 and 5.6 2/2.5/4/0.1/10; Sonnet 5 2/2.5/4/0.2/10; Haiku 5.5 up to 100000 tokens of context 0.1/0.125/0.2/0.01/0.5, above 0.5/0.625/1/0.05/2.5.",
+  "transcripts": [
+    {
+      "name": "both cache write durations, a cache read and an output",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:00:00.000Z",
+          "requestId": "req-a",
+          "message": {
+            "id": "msg-a",
+            "model": "claude-opus-5-5",
+            "usage": {
+              "input_tokens": 1000,
+              "cache_creation_input_tokens": 5000,
+              "cache_creation": { "ephemeral_5m_input_tokens": 2000, "ephemeral_1h_input_tokens": 3000 },
+              "cache_read_input_tokens": 10000,
+              "output_tokens": 500
+            }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.05, "priced": true }
+    },
+    {
+      "name": "a cache write without its breakdown is a 5m one",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:01:00.000Z",
+          "requestId": "req-b",
+          "message": {
+            "id": "msg-b",
+            "model": "claude-sonnet-5-6",
+            "usage": { "input_tokens": 100, "cache_creation_input_tokens": 4000, "output_tokens": 200 }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.0122, "priced": true }
+    },
+    {
+      "name": "a streamed reply counts once, the same message id under another request id counts again",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:02:00.000Z",
+          "requestId": "req-c",
+          "message": { "id": "msg-c", "model": "claude-sonnet-5-5", "usage": { "input_tokens": 2000, "output_tokens": 10 } }
+        },
+        {
+          "timestamp": "2031-03-04T10:02:01.000Z",
+          "requestId": "req-c",
+          "message": { "id": "msg-c", "model": "claude-sonnet-5-5", "usage": { "input_tokens": 2000, "output_tokens": 800 } }
+        },
+        {
+          "timestamp": "2031-03-04T10:02:02.000Z",
+          "requestId": "req-c2",
+          "message": { "id": "msg-c", "model": "claude-sonnet-5-5", "usage": { "input_tokens": 1000, "output_tokens": 0 } }
+        }
+      ],
+      "expected": { "requests": 2, "cost": 0.014, "priced": true }
+    },
+    {
+      "name": "Sonnet 5 keeps its own cache read price",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:03:00.000Z",
+          "requestId": "req-d",
+          "message": { "id": "msg-d", "model": "claude-sonnet-5", "usage": { "cache_read_input_tokens": 100000 } }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.02, "priced": true }
+    },
+    {
+      "name": "Haiku under 100K tokens of context",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:04:00.000Z",
+          "requestId": "req-e",
+          "message": {
+            "id": "msg-e",
+            "model": "claude-haiku-5-5",
+            "usage": { "input_tokens": 20000, "cache_read_input_tokens": 70000, "output_tokens": 1000 }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.0032, "priced": true }
+    },
+    {
+      "name": "Haiku above 100K tokens of context",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:05:00.000Z",
+          "requestId": "req-f",
+          "message": {
+            "id": "msg-f",
+            "model": "claude-haiku-5-5",
+            "usage": { "input_tokens": 50000, "cache_read_input_tokens": 60000, "output_tokens": 1000 }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.0305, "priced": true }
+    },
+    {
+      "name": "Haiku is priced call by call, not on the sum of its steps",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:06:00.000Z",
+          "requestId": "req-g",
+          "message": {
+            "id": "msg-g",
+            "model": "claude-haiku-5-5",
+            "usage": {
+              "input_tokens": 20000,
+              "cache_read_input_tokens": 100000,
+              "output_tokens": 1000,
+              "iterations": [
+                { "type": "message", "input_tokens": 10000, "cache_read_input_tokens": 50000, "output_tokens": 500 },
+                { "type": "message", "input_tokens": 10000, "cache_read_input_tokens": 50000, "output_tokens": 500 }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.0035, "priced": true }
+    },
+    {
+      "name": "an advisor step is added at its own model's price",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:07:00.000Z",
+          "requestId": "req-h",
+          "message": {
+            "id": "msg-h",
+            "model": "claude-sonnet-5-6",
+            "usage": {
+              "input_tokens": 1000,
+              "output_tokens": 100,
+              "iterations": [
+                { "type": "message", "input_tokens": 1000, "output_tokens": 100 },
+                { "type": "advisor_message", "model": "claude-opus-5-6", "input_tokens": 30000, "output_tokens": 2000 }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.163, "priced": true }
+    },
+    {
+      "name": "a version newer than every known one of its family takes the newest price",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:08:00.000Z",
+          "requestId": "req-i",
+          "message": { "id": "msg-i", "model": "claude-opus-5-9", "usage": { "input_tokens": 1000 } }
+        },
+        {
+          "timestamp": "2031-03-04T10:08:30.000Z",
+          "requestId": "req-i2",
+          "message": { "id": "msg-i2", "model": "claude-opus-5-5[1m]", "usage": { "input_tokens": 2000 } }
+        }
+      ],
+      "expected": { "requests": 2, "cost": 0.012, "priced": true }
+    },
+    {
+      "name": "an older version has no price: it is left out and reported",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:09:00.000Z",
+          "requestId": "req-j",
+          "message": { "id": "msg-j", "model": "claude-opus-4-1", "usage": { "input_tokens": 5000 } }
+        },
+        {
+          "timestamp": "2031-03-04T10:09:30.000Z",
+          "requestId": "req-j2",
+          "message": { "id": "msg-j2", "model": "claude-sonnet-5-6", "usage": { "output_tokens": 300 } }
+        }
+      ],
+      "expected": { "requests": 2, "cost": 0.003, "priced": false }
+    },
+    {
+      "name": "an advisor without a price leaves the executor's cost, unpriced",
+      "lines": [
+        {
+          "timestamp": "2031-03-04T10:10:00.000Z",
+          "requestId": "req-k",
+          "message": {
+            "id": "msg-k",
+            "model": "claude-opus-5-6",
+            "usage": {
+              "input_tokens": 500,
+              "iterations": [
+                { "type": "message", "input_tokens": 500 },
+                { "type": "advisor_message", "model": "claude-fable-9", "input_tokens": 7000 }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.002, "priced": false }
+    },
+    {
+      "name": "torn lines, lines without usage and synthetic replies are not requests",
+      "lines": [
+        "{\"message\":{\"usage\":{\"input_tokens\":9",
+        { "timestamp": "2031-03-04T10:11:00.000Z", "type": "user", "message": { "id": "msg-l0", "content": "hello" } },
+        {
+          "timestamp": "2031-03-04T10:11:01.000Z",
+          "requestId": "req-l1",
+          "message": { "id": "msg-l1", "model": "<synthetic>", "usage": { "input_tokens": 90000 } }
+        },
+        {
+          "timestamp": "2031-03-04T10:11:02.000Z",
+          "requestId": "req-l2",
+          "message": { "id": "msg-l2", "model": "claude-opus-5-6", "usage": { "output_tokens": 50 } }
+        }
+      ],
+      "expected": { "requests": 1, "cost": 0.001, "priced": true }
+    }
+  ],
+  "calibrations": {
+    "measured": {
+      "ratio5": 4,
+      "roles": { "rick": { "n": 5, "median": 2 }, "morty": { "n": 10, "median": 1 }, "council": { "n": 5, "median": 3 } },
+      "cells": {
+        "morty/sonnet/high": { "n": 6, "median": 1.5 },
+        "morty/sonnet": { "n": 8, "median": 1.25 },
+        "rick/opus/high": { "n": 2, "median": null },
+        "rick/opus": { "n": 7, "median": 2.5 }
+      }
+    },
+    "more councils than mortys": {
+      "ratio5": 4,
+      "roles": { "morty": { "n": 5, "median": 2 }, "council": { "n": 9, "median": 3 } }
+    },
+    "no ratio": {
+      "ratio5": null,
+      "roles": { "rick": { "n": 5, "median": 2 }, "morty": { "n": 10, "median": 1 } }
+    },
+    "tiny ratio": {
+      "ratio5": 0.01,
+      "roles": { "rick": { "n": 5, "median": 2.5 } }
+    }
+  },
+  "launches": [
+    {
+      "name": "a morty takes its cell and half a council",
+      "calibration": "measured",
+      "launch": { "role": "morty", "model": "sonnet", "effort": "high" },
+      "expected": { "points": 12, "source": "cell", "cell": "morty/sonnet/high", "runs": 6 }
+    },
+    {
+      "name": "an effort without runs falls to the model",
+      "calibration": "measured",
+      "launch": { "role": "morty", "model": "sonnet", "effort": "medium" },
+      "expected": { "points": 11, "source": "model", "cell": "morty/sonnet", "runs": 8 }
+    },
+    {
+      "name": "a rick takes its default model and effort, and no review",
+      "calibration": "measured",
+      "launch": { "role": "rick" },
+      "expected": { "points": 10, "source": "model", "cell": "rick/opus", "runs": 7 }
+    },
+    {
+      "name": "a plugin prefix and a full model name name the same cell",
+      "calibration": "measured",
+      "launch": { "role": "microverse:rick", "model": "claude-opus-5-5" },
+      "expected": { "points": 10, "source": "model", "cell": "rick/opus", "runs": 7 }
+    },
+    {
+      "name": "a council falls to its role",
+      "calibration": "measured",
+      "launch": { "role": "council" },
+      "expected": { "points": 12, "source": "role", "cell": "council", "runs": 5 }
+    },
+    {
+      "name": "an unnamed launch is the dearest of a rick and a morty",
+      "calibration": "measured",
+      "launch": null,
+      "expected": { "points": 11, "source": "model", "cell": "morty/sonnet", "runs": 8 }
+    },
+    {
+      "name": "the review never exceeds one council per morty",
+      "calibration": "more councils than mortys",
+      "launch": { "role": "morty" },
+      "expected": { "points": 20, "source": "role", "cell": "morty", "runs": 5 }
+    },
+    {
+      "name": "without a ratio the default stands for a morty and its review",
+      "calibration": "no ratio",
+      "launch": { "role": "morty" },
+      "expected": { "points": 15, "source": "default", "cell": null, "runs": null }
+    },
+    {
+      "name": "a launch costs at least one point",
+      "calibration": "tiny ratio",
+      "launch": { "role": "rick" },
+      "expected": { "points": 1, "source": "role", "cell": "rick", "runs": 5 }
+    }
+  ]
+}
