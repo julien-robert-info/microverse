@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Orchestration skill: each merge adds a line `Merged: <hash>, <date>` to the mission's notes file, so a script can tell which commit delivered the mission.
+
 - The installed status line is no longer replaced by an older one: `statusline.js` carries a version, a command refreshes the copy only with a higher one, and `--install` keeps a higher copy.
 
 - `calibration.json` is written aside and then renamed, so a reader never sees a truncated file. When Windows keeps refusing the replacement, the old file stays, `orch-quota` goes on with the computed calibration, and `--calibrate` says on stderr that it was not saved.
