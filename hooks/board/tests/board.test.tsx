@@ -268,7 +268,8 @@ test('the cockpit draws pace, context, series cost and agents', async ($, on) =>
     expect(await ui.find({ type: 'Text', text: /^Opus 75 %$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Sonnet 25 %$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Agents \(1\)/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /78 % 5 h window/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^78 %$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^5 h window$/ })).toBeDefined()
     await ui.unmount()
   }
 })

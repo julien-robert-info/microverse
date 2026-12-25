@@ -64,6 +64,28 @@ export const TONE = {
   muted: PALETTE.text3,
 }
 
+// What a card or a tile says about itself. A colour that says no state (model
+// family, agent kind) never tints a card.
+export const STATE = {
+  well: PALETTE.green,
+  waiting: PALETTE.yellow,
+  progress: PALETTE.blue,
+  blocked: PALETTE.red,
+} as const
+
+export type State = keyof typeof STATE
+
+// Gauge fills: an image gets no theme colours, so one set reads on both themes.
+export const GAUGE_HUE: Record<State, string> = {
+  well: '#2f9e6b',
+  waiting: '#b7791f',
+  progress: '#4f86ec',
+  blocked: '#d9534f',
+}
+
+// The blue of the palette is unreadable as text on a light surface.
+export const BLUE_ON_LIGHT = '#2563c9'
+
 // Spacing, in cells.
 export const SPACE = { section: 1, inline: 2, cardX: 1, cardY: 0 }
 

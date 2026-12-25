@@ -161,7 +161,7 @@ const press = async (ui: Mounted, key: string) => {
 }
 
 const STATE = (...bullets: string[]) =>
-  ['# État', '', '## Questions à Julien', '', ...bullets, '', '## Suite', '', '- Q99 hors section', ''].join('\n')
+  ['# État', '', '## Questions à Alex', '', ...bullets, '', '## Suite', '', '- Q99 hors section', ''].join('\n')
 
 const BLOCK = (id: string, lines: string[] = []) =>
   [
@@ -602,7 +602,7 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
       fill: async (one: { text: string }) => (seen.push(one.text), { isFilled: true }),
     },
   }
-  const out = await fillAnswer($ as never, { pending: null, sent: [] } as never, [
+  const out = await fillAnswer($ as never, { sent: [] }, [
     { question: 'Q96', token: 'Q96 a' },
   ])
 

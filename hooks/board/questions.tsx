@@ -408,7 +408,7 @@ export const optionText = (id: string, letter: string): string | null => {
   return /^Q\d+ [a-z]$/.test(text) ? text : null
 }
 
-// Julien's own words: one line, no control character, no Unicode separator,
+// The user's own words: one line, no control character, no Unicode separator,
 // `Q<id> ` included in the 500 characters. Null when nothing is left.
 export const freeText = (id: string, text: string): string | null => {
   if (!/^Q\d+$/.test(id)) {

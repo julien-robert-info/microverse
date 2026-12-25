@@ -177,6 +177,8 @@ tool, never from PowerShell or cmd.exe.
    `git merge --no-ff <branch>` with the subject `merge: …`. The full check of
    the main branch (build included) runs once, before a deployment, with the
    commands of `orch-trust --commands checks`, never read from `profile.json`.
+   After each merge, add the line `Merged: <hash>, <YYYY-MM-DD>` to the
+   mission's notes file if it has one, in English whatever its language.
 5. `agent-cleanup <branch>`: refuses while a process runs in the worktree or the
    branch is not merged.
 6. **State file**: the mission's line, merged commit, released reservation,
@@ -264,7 +266,8 @@ number is never reused.
 In the state file a pending question is one bullet,
 `- Q<n> (notes/<mission>.md) : <title>`; the board panel reads it with the
 question's block in that notes file and fills the user's answers into their input
-box, several at once (`Q97 b, Q98 a`) for one message.
+box, several at once (`Q97 b, Q98 a`) for one message; with an answer in the
+user's own words, one answer per line.
 
 ### What remains to ask
 

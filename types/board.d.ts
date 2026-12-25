@@ -413,7 +413,7 @@ export type AnswerPick = AnswerToken & { option?: string }
 // One question's answer as it appears in the box: `Q37 a` or `Q37 <free text>`.
 export type AnswerToken = { question: string; token: string }
 
-// Questions to Julien (hooks/board/questions.tsx).
+// Questions to the user (hooks/board/questions.tsx).
 export type QuestionOption = { letter: string; title: string; effect: string }
 
 // A fenced block or a Markdown table of a question block, lines kept as written.
@@ -546,7 +546,7 @@ export type BoardActions = {
   chooseAnswer: (id: string, letter: string) => unknown
   // Picks the recommended option of every open question without an answer.
   chooseRecommended: () => unknown
-  // Julien's own words, from an `Input`; the only text a render hands over.
+  // The user's own words, from an `Input`; the only text a render hands over.
   addFreeAnswer: (id: string, text: string) => unknown
   removeAnswer: (id: string) => unknown
   // Fills the prompt box with the picks. It takes no text: the text is built
