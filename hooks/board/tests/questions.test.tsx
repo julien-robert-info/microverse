@@ -1078,14 +1078,45 @@ test('M10a T12 the list and the detail drawn together share no key, with or with
   }
 })
 
-test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', () => {
-  for (const render of [renderQuestions, renderQuestionDetail]) {
-    const tree = direct('desktop', render, 40, { pending: { question: 'Q37', option: 'a' }, sent: [] })
-    const buttons = collect(tree, node => node.type === 'Button').map(one => String(one.node.props?.key))
+test('T12 sends waiting on a tap draw with no key twice, list and detail, with or without Input', () => {
+  const line = (id: string, question: string, stage: 'unconfirmed' | 'sent') => ({
+    id,
+    kind: 'answers',
+    text: `${question} a`,
+    answers: [{ question, token: `${question} a`, option: 'a' }],
+    at: 1,
+    stage,
+  })
+  const outbox = { items: [line('l1', 'Q37', 'unconfirmed'), line('l2', 'Q38', 'sent')] }
+  for (const surface of ['terminal', 'desktop'] as const) {
+    for (const components of [{}, { Input: undefined }] as Record<string, never>[]) {
+      const keys = [renderQuestions, renderQuestionDetail].flatMap(render =>
+        collect(
+          direct(surface, render, 160, { sent: [] }, { components, outbox }),
+          node => node.type === 'Button' || node.type === 'Input',
+        ).map(one => String(one.node.props?.key)),
+      )
 
-    expect(buttons.some(key => key.startsWith('answer:Q37:a'))).toBe(true)
-    expect(buttons.some(key => key.startsWith('send:') || key.startsWith('remove:'))).toBe(false)
-    expect(collect(tree, node => node.type === 'Text' && textOf(node).startsWith('●'))).toEqual([])
+      expect(keys).toEqual(
+        expect.arrayContaining(['putinbox:l1', 'dismiss:l1', 'dismiss:l2', 'putinbox:l1:detail', 'dismiss:l1:detail']),
+      )
+      expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
+    }
+  }
+})
+
+test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', () => {
+  // The answer-1 and answer-2 shapes; the board carries no outbox at all.
+  const old = [{ pending: { question: 'Q37', option: 'a' }, sent: [] }, { pending: null, sent: [] }]
+  for (const answered of old) {
+    for (const render of [renderQuestions, renderQuestionDetail]) {
+      const tree = direct('desktop', render, 40, answered)
+      const buttons = collect(tree, node => node.type === 'Button').map(one => String(one.node.props?.key))
+
+      expect(buttons.some(key => key.startsWith('answer:Q37:a'))).toBe(true)
+      expect(buttons.some(key => key.startsWith('send:') || key.startsWith('remove:'))).toBe(false)
+      expect(collect(tree, node => node.type === 'Text' && textOf(node).startsWith('●'))).toEqual([])
+    }
   }
 })
 
@@ -1129,7 +1160,7 @@ const direct = (
   render: typeof renderQuestions,
   columns = 40,
   answered: Record<string, unknown> = { sent: [] },
-  extra: { components?: Record<string, string>; block?: Record<string, unknown> } = {},
+  extra: { components?: Record<string, string>; block?: Record<string, unknown>; outbox?: unknown } = {},
 ) => {
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input', ...extra.components } as never,
@@ -1168,6 +1199,7 @@ const direct = (
       },
       view: { tab: 'cockpit', detail: { kind: 'question', id: 'Q37' }, toggled: [] },
       answer: answered,
+      outbox: extra.outbox,
     },
   } as never) as Node
 }
@@ -1294,3 +1326,347 @@ for (const surface of SURFACES) {
   })
 }
 
+
+// ---- Sending from the Board (E33m-M10b) ------------------------------------
+
+const RECENT = '2.1.354'
+
+const recent = async ($: Kit[0], on: Kit[1], initial: Record<string, string> = TWO) => {
+  const seen = await start($, on, initial)
+  seen.box.version = RECENT
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  return { ...seen, ui }
+}
+
+const pickAndSend = async (ui: Mounted, id = 'Q96', letter = 'a') => {
+  await press(ui, `answer:${id}:${letter}`)
+  await press(ui, 'send:answers')
+}
+
+// A call that answers only when the test says.
+const held = (box: { submit: ((e: Sent) => unknown) | undefined }) => {
+  const call = { resolve: () => {}, reject: () => {} }
+  box.submit = e =>
+    new Promise((resolve, reject) => {
+      call.resolve = () => resolve(e)
+      call.reject = () => reject(new Error('gone'))
+    })
+
+  return call
+}
+
+const turn = async ($: Kit[0], turnId: string, text: string, extra: object = {}) => {
+  await $.turn.start({ turnId, text, ...extra } as never)
+  await settle()
+}
+
+const end = async ($: Kit[0], turnId: string) => {
+  await $.turn.complete({ ...done(), turnId })
+  await settle()
+}
+
+const buttonKey = async (ui: Mounted, text: string) =>
+  String((await ui.find({ type: 'Button', text }))?.key)
+
+test('T3 an option gone before a direct send is left out; with nothing left there is no call', async ($, on) => {
+  const { ui, box, files } = await recent($, on)
+
+  await press(ui, 'answer:Q96:c')
+  await press(ui, 'answer:Q97:b')
+  files[`${ROOT}/notes/E10.md`] = WITHOUT_B
+  await press(ui, 'send:answers')
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 c'])
+  expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+
+  await press(ui, 'answer:Q97:a')
+  files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q96 (notes/E9.md) : un')
+  await press(ui, 'send:answers')
+  expect(box.sends).toHaveLength(1)
+  expect(box.fills).toEqual([])
+  await ui.unmount()
+})
+
+test('T4 a double press sends once, as the user', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await press(ui, 'answer:Q96:a')
+  await press(ui, 'answer:Q97:b')
+  await Promise.all([ui.press({ key: 'send:answers' }), ui.press({ key: 'send:answers' })])
+  await settle()
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 a, Q97 b'])
+  expect(box.sends[0].origin).toMatchObject({ kind: 'plugin', asUser: true })
+  expect(box.fills).toEqual([])
+  await ui.unmount()
+})
+
+const VERSIONS: [string | null, boolean][] = [
+  ['2.1.306', false],
+  ['2.1.353', false],
+  ['2.1.354', true],
+  ['2.2.0', true],
+  ['2.1.354-dev', true],
+  ['', false],
+  [null, false],
+]
+
+for (const [version, isDirect] of VERSIONS) {
+  test(`T5 version ${JSON.stringify(version)} ${isDirect ? 'sends' : 'fills the input box'}`, async ($, on) => {
+    const { ui, box } = await recent($, on)
+    box.version = version
+
+    await press(ui, 'answer:Q96:a')
+    expect(await shows(ui, /^Goes to this conversation$/)).toBe(true)
+    await press(ui, 'send:answers')
+    expect(box.sends.map(one => one.text)).toEqual(isDirect ? ['Q96 a'] : [])
+    expect(texts(box)).toEqual(isDirect ? [] : ['Q96 a'])
+    await ui.unmount()
+  })
+}
+
+test('T6 a dropped send goes to the input box and says why', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+
+  await pickAndSend(ui)
+  expect(box.sends).toHaveLength(1)
+  expect(box.fills).toEqual([{ text: 'Q96 a', mode: 'replace' }])
+  expect(await shows(ui, /^The send was dropped: busy$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('T6 a dropped send leaves a draft alone and gives the picks back', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+  box.draft = 'half typed'
+
+  await pickAndSend(ui)
+  expect(box.fills).toEqual([])
+  expect(box.draft).toBe('half typed')
+  expect(await shows(ui, /holds a draft/)).toBe(true)
+  expect(await shows(ui, /^The send was dropped: busy$/)).toBe(true)
+  expect(await label(ui)).toBe('Send 1 answer')
+  await ui.unmount()
+})
+
+test('T6 a rejected call fills nothing and sends nothing again, until the user says so', async ($, on) => {
+  const { ui, box, clock } = await recent($, on)
+  box.submit = () => {
+    throw new Error('gone')
+  }
+
+  await pickAndSend(ui)
+  await clock.advance(120_000)
+  await settle()
+  expect(box.sends).toHaveLength(1)
+  expect(box.fills).toEqual([])
+  expect(await stateShown(ui, 'Q96')).toBe('Not confirmed')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(box.sends).toHaveLength(1)
+  expect(texts(box)).toEqual(['Q96 a'])
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('T6 a rejection heard after the turn started keeps the answer sent', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  const call = held(box)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  call.reject()
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await ui.unmount()
+})
+
+test('T7 a draft does not stop a direct send, which neither reads nor fills the box', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.draft = 'half typed'
+
+  await pickAndSend(ui)
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 a'])
+  expect(box.fills).toEqual([])
+  expect(box.reads).toBe(0)
+  await ui.unmount()
+})
+
+test('T8 sent while another turn runs: that turn says nothing, ours makes it sent then read', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  const call = held(box)
+  await turn($, 'a', 'something else')
+
+  await pickAndSend(ui)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await end($, 'a')
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await turn($, 'b', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  call.resolve()
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T9 a subagent turn with our text is ignored, and Q9 does not count for Q97', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await pickAndSend(ui, 'Q97', 'a')
+  await turn($, 's', 'Q97 a', { agentId: 'sub' })
+  expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
+  await turn($, 'm', 'Q9 a, then Q97 again')
+  expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
+  await ui.unmount()
+})
+
+test('T10 queued at a session start is unconfirmed, and our turn still makes it sent', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await pickAndSend(ui)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Not confirmed')
+  await turn($, 'b', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await ui.unmount()
+})
+
+test('T10 queued is unconfirmed after a minute without a turn, not while one runs', async ($, on) => {
+  const { ui, box, clock } = await recent($, on)
+  held(box)
+  await turn($, 'a', 'something long')
+
+  await pickAndSend(ui)
+  await clock.advance(120_000)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await end($, 'a')
+  await clock.advance(30_000)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await clock.advance(40_000)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Not confirmed')
+  await ui.unmount()
+})
+
+test('T11 a changed state file reopens nothing before the answer is read', async ($, on) => {
+  const { ui, files, clock } = await recent($, on)
+
+  await pickAndSend(ui)
+  files[`${ROOT}/CLAUDE.local.md`] = `${TWO['CLAUDE.local.md']}\nMore.\n`
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await ui.unmount()
+})
+
+test('T11 read, then still pending at a later reading: the options return', async ($, on) => {
+  const { ui, clock } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Read, still open')
+  expect(await has(ui, 'answer:Q96:a')).toBe(true)
+  await ui.unmount()
+})
+
+test('T11 a question that left the pending list is done', async ($, on) => {
+  const { ui, files } = await recent($, on)
+
+  await pickAndSend(ui)
+  files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q97 (notes/E10.md) : deux', '- Répondues le 2026-10-28 : Q96 a')
+  await press(ui, 'refresh')
+  await press(ui, 'fold:answered')
+  expect(await shows(ui, /^Q96 a · 2026-10-28 · Done$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('T14 a filled answer sent by the user during a turn is read at its end', async ($, on) => {
+  const { box } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+  await turn($, 'x', 'something long')
+
+  await pickAndSend(ui)
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'x' } as never)
+  await settle()
+  expect(box.fills).toHaveLength(1)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T14 a message of the user that a hook drops leaves nothing on its way', async ($, on) => {
+  const { box } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await pickAndSend(ui)
+  box.submit = () => ({ drop: 'refused' })
+  await $.prompt.submit({ text: 'Q96 a' })
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('T15 a call ending with no turn heard shows Dismiss, which gives the options back', async ($, on) => {
+  const { ui } = await recent($, on)
+
+  await pickAndSend(ui)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await press(ui, await buttonKey(ui, 'Dismiss'))
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  expect(await has(ui, 'answer:Q96:a')).toBe(true)
+  await ui.unmount()
+})
+
+test('T15 the call may end before the turn is heard: the answer is still read', async ($, on) => {
+  const { ui } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  expect(await ui.find({ type: 'Button', text: 'Dismiss' })).toBeUndefined()
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T16 our own send heard by the hook adds no line and takes no other turn', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await pickAndSend(ui)
+  box.submit = undefined
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'other', origin: { kind: 'plugin', name: 'microverse' } } as never)
+  await settle()
+  await end($, 'other')
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await ui.unmount()
+})
+
+test('T16 a plugin message is not the user sending what waits in the box', async ($, on) => {
+  await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await pickAndSend(ui)
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'x', origin: { kind: 'plugin', name: 'other' } } as never)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  expect(await shows(ui, /^1 answer waits/)).toBe(true)
+  await ui.unmount()
+})
