@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Short circuit for small requests: with at most 4 settled rules, 3 code files, nothing risky and a plain revert, the orchestrator launches a `morty` at once, without `rick`, mission notes or `council`, and says which path it takes; you can impose either. It switches to the full circuit past 100 lines, 3 files or 60 tool calls, on a risky zone, an unsettled choice or a second send-back (`skills/orchestration/short-circuit.md`).
+
 - Quota promotions announced before they start: `orch-quota --json` adds `nextEvent`, the next one to begin, and the Board shows `Quota x2 from …` during the 7 days before. Optional watch, off until `orch-event watch on`: `orch-quota` then says when a check is more than 2 days old, `budget.md` says how to look for a promotion on official pages, `orch-event checked` notes the check and `orch-event add --watch` takes only what such a page gives.
 
 - Removed `user/CLAUDE.md`, writing rules that no part of the plugin reads. If your `~/.claude/CLAUDE.md` imports it from the catalog, copy the rules you want to keep before updating, then drop the import.

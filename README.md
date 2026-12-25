@@ -92,6 +92,12 @@ In a conversation opened at the project root, the `orchestration` skill loads
 on requests about missions and series; `/microverse:orchestration` forces it.
 Requests are understood by intent, in any language.
 
+A small request (few rules, few files, nothing risky) takes a shorter path: no
+design step, no mission notes, no review agent, a brief of a few rules. It
+switches to the full path if it grows. The orchestrator says which path it takes
+and why, and you can force either one. Entry conditions and limits:
+`skills/orchestration/short-circuit.md`.
+
 | You say (example) | The orchestrator |
 |---|---|
 | start a mission, or a series with its goal | designs or briefs it, launches it; the series then runs on its own |
