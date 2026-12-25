@@ -664,4 +664,9 @@ test("E49d3b T2 with the watch on, a check older than 2 days, or none, is remind
   assert.doesNotMatch(JSON.stringify(reading(fx, NONE)), /Promotion check/);
   script("orch-event", ["checked"], fx.project, fx.env);
   assert.doesNotMatch(quota(fx, NONE).out, DUE);
+  const blind = watched({ watch: true });
+  writeFileSync(blind.file, "{}");
+  const none = quota(blind, NONE);
+  assert.match(none.out, /Counters not found/);
+  assert.doesNotMatch(none.out, DUE, "no counters, nothing to check for");
 });
