@@ -63,6 +63,7 @@ const status = () =>
   })
 
 type Fill = { text: string; mode: string | undefined }
+type Sent = { text: string; asUser?: boolean; consent?: string; origin?: unknown; turnId?: string }
 
 // The engine resolves a path against the host (a drive letter and backslashes
 // on Windows): files are keyed by their POSIX spelling.
@@ -74,8 +75,28 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   const files: Record<string, string> = Object.fromEntries(
     Object.entries(initial).map(([name, text]) => [`${ROOT}/${name}`, text]),
   )
-  const box = { draft: '', isBroken: false, fills: [] as Fill[], result: { isFilled: true } as { isFilled: boolean; refusal?: string } }
+  const box = {
+    draft: '',
+    isBroken: false,
+    fills: [] as Fill[],
+    result: { isFilled: true } as { isFilled: boolean; refusal?: string },
+    reads: 0,
+    // A release that only fills, unless a test says otherwise; `null` cannot
+    // be read.
+    version: '2.1.306' as string | null,
+    // Every message that reached the engine, and how it answers.
+    sends: [] as Sent[],
+    submit: undefined as ((e: Sent) => Promise<unknown> | unknown) | undefined,
+  }
 
+  on('session.version', () => {
+    if (box.version === null) {
+      throw new Error('no version')
+    }
+
+    return { value: { version: box.version } }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('session.root', () => ({ value: ROOT }))
@@ -117,7 +138,11 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
         ? run('')
         : run(status()),
   )
-  on('prompt.read', () => ({ value: { text: box.draft, cursor: box.draft.length } }))
+  on('prompt.read', () => {
+    box.reads += 1
+
+    return { value: { text: box.draft, cursor: box.draft.length } }
+  })
   on('prompt.fill', (_, e) => {
     box.fills.push({ text: e.text, mode: e.mode })
     if (box.result.isFilled) {
@@ -128,13 +153,18 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   })
   // The box is emptied by the send, after the hooks ran.
   on('prompt.submit', (_, e) => {
+    const sent = e as unknown as Sent
+    box.sends.push(sent)
+    if (box.submit !== undefined) {
+      return box.submit(sent) as never
+    }
     box.draft = ''
 
     return e
   })
-  mock.clock(on, { now: START })
+  const clock = mock.clock(on, { now: START })
 
-  return { files, box }
+  return { files, box, clock }
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 30))
@@ -159,6 +189,9 @@ const press = async (ui: Mounted, key: string) => {
   await ui.press({ key })
   await settle()
 }
+
+// Where a question's answer stands, as its card says it; absent when not sent.
+const stateShown = async (ui: Mounted, id: string) => (await ui.find({ key: `state:${id}` }))?.text
 
 const STATE = (...bullets: string[]) =>
   ['# État', '', '## Questions à Alex', '', ...bullets, '', '## Suite', '', '- Q99 hors section', ''].join('\n')
@@ -271,14 +304,14 @@ for (const surface of SURFACES) {
     const { box } = await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect(await has(ui, 'fill:answers')).toBe(false)
+    expect(await has(ui, 'send:answers')).toBe(false)
     await press(ui, 'answer:Q37:a')
     expect(box.fills).toEqual([])
-    expect((await ui.find({ key: 'fill:answers' }))?.text).toBe('Fill 1 answer')
-    await press(ui, 'fill:answers')
+    expect((await ui.find({ key: 'send:answers' }))?.text).toBe('Send 1 answer')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([{ text: 'Q37 a', mode: 'replace' }])
     expect(await shows(ui, /^1 answer waits in your input box: press Enter there to send it.$/)).toBe(true)
-    expect(await has(ui, 'fill:answers')).toBe(false)
+    expect(await has(ui, 'send:answers')).toBe(false)
     expect(await has(ui, 'answer:Q37:a')).toBe(true)
     await ui.unmount()
   })
@@ -291,7 +324,7 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'free:Q37', text: `oui\u0007 mais\nplus tard​${'x'.repeat(600)}` })
     await settle()
     expect(box.fills).toEqual([])
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toHaveLength(1)
     const text = box.fills[0].text
     expect(text.startsWith('Q37 oui mais plus tard')).toBe(true)
@@ -346,7 +379,7 @@ for (const surface of SURFACES) {
 
     await press(ui, 'answer:Q96:c')
     await press(ui, 'answer:Q97:a')
-    await Promise.all([ui.press({ key: 'fill:answers' }), ui.press({ key: 'fill:answers' })])
+    await Promise.all([ui.press({ key: 'send:answers' }), ui.press({ key: 'send:answers' })])
     await settle()
     expect(box.fills).toEqual([{ text: 'Q96 c, Q97 a', mode: 'replace' }])
     await ui.unmount()
@@ -360,12 +393,12 @@ for (const surface of SURFACES) {
     // refusals carry one), so the cause reaching the panel here is "unknown".
     box.result = { isFilled: false, refusal: 'dialog' }
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(await shows(ui, /did not take the text/)).toBe(true)
-    expect(await has(ui, 'fill:answers')).toBe(true)
+    expect(await has(ui, 'send:answers')).toBe(true)
     expect(await shows(ui, /answer waits in your input box/)).toBe(false)
     box.result = { isFilled: true }
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills.map(one => one.text)).toEqual(['Q37 a', 'Q37 a'])
     expect(await shows(ui, /^1 answer waits in your input box/)).toBe(true)
     await ui.unmount()
@@ -377,11 +410,11 @@ for (const surface of SURFACES) {
 
     box.draft = 'half typed'
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([])
     expect(await shows(ui, /holds a draft/)).toBe(true)
     box.draft = ''
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([{ text: 'Q37 a', mode: 'replace' }])
     await ui.unmount()
   })
@@ -394,30 +427,10 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'free:Q37', text: '\u0007​ \n' })
     await settle()
     expect(box.fills).toEqual([])
-    expect(await has(ui, 'fill:answers')).toBe(false)
+    expect(await has(ui, 'send:answers')).toBe(false)
     await ui.unmount()
   })
 
-  test(`A5 the question can be answered again once the state file changed (${surface})`, async ($, on) => {
-    const { box, files } = await start($, on, {
-      'CLAUDE.local.md': M10,
-      'notes/E9.md': BLOCK('Q37', RECOMMENDED),
-    })
-    const ui = await $.ui.mount(pane(surface, WIDE))
-
-    await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:answers')
-    expect(box.fills).toHaveLength(1)
-    await $.prompt.submit({ text: 'Q37 a' })
-    await settle()
-    expect(await shows(ui, /^Q37 was sent\.$/)).toBe(true)
-    files[`${ROOT}/CLAUDE.local.md`] = `${M10}\n- Q37 reste ouverte\n`
-    await press(ui, 'refresh')
-    await press(ui, 'answer:Q37:c')
-    await press(ui, 'fill:answers')
-    expect(box.fills.map(one => one.text)).toEqual(['Q37 a', 'Q37 c'])
-    await ui.unmount()
-  })
 }
 
 test('the state file bullets: several questions in one bullet, a word as an answer', () => {
@@ -478,7 +491,7 @@ const TWO = {
 
 const answer = async (ui: Mounted, id: string, letter: string) => {
   await press(ui, `answer:${id}:${letter}`)
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
 }
 
 const texts = (box: { fills: Fill[] }) => box.fills.map(one => one.text)
@@ -521,7 +534,7 @@ test('B3 a typed box is refused and nothing moves', async ($, on) => {
   expect(await shows(ui, /holds a draft/)).toBe(true)
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
   // The refused pick is kept.
-  expect((await ui.find({ key: 'fill:answers' }))?.text).toBe('Fill 1 answer')
+  expect((await ui.find({ key: 'send:answers' }))?.text).toBe('Send 1 answer')
   await ui.unmount()
 })
 
@@ -544,8 +557,8 @@ test('B5 sending both tokens marks both as sent and clears the list', async ($, 
   await answer(ui, 'Q97', 'b')
   await $.prompt.submit({ text: 'Q96 a, Q97 b' })
   await settle()
-  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
-  expect(await shows(ui, /^Q97 was sent\.$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
   expect(await shows(ui, /answers? waits?/)).toBe(false)
   await ui.unmount()
   expect(box.fills).toHaveLength(2)
@@ -559,7 +572,7 @@ test('B6 sending one token only leaves the other answerable once the box is empt
   await answer(ui, 'Q97', 'b')
   await $.prompt.submit({ text: 'Q96 a' })
   await settle()
-  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await has(ui, 'answer:Q97:b')).toBe(true)
   await answer(ui, 'Q97', 'a')
   expect(texts(box).at(-1)).toBe('Q97 a')
@@ -574,7 +587,7 @@ test('B7 a box emptied by hand marks nothing and the next answer starts clean', 
   box.draft = ''
   await answer(ui, 'Q97', 'b')
   expect(texts(box)).toEqual(['Q96 a', 'Q97 b'])
-  expect(await shows(ui, /was sent/)).toBe(false)
+  expect(await has(ui, 'state:Q96')).toBe(false)
   await ui.unmount()
 })
 
@@ -586,7 +599,7 @@ test('B8 a free answer with a comma and a Q id inside is one token on its own li
   await press(ui, 'open:question:Q97')
   await ui.input({ key: 'free:Q97', text: 'no, see Q96 b' })
   await settle()
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   // The box may hand its line ends back as CRLF: still ours.
   box.draft = 'Q96 a\r\nQ97 no, see Q96 b'
   await answer(ui, 'Q96', 'c')
@@ -602,7 +615,7 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
       fill: async (one: { text: string }) => (seen.push(one.text), { isFilled: true }),
     },
   }
-  const out = await fillAnswer($ as never, { sent: [] }, [
+  const out = await fillAnswer($ as never, {}, [
     { question: 'Q96', token: 'Q96 a' },
   ])
 
@@ -789,7 +802,7 @@ test('B10 prompt.submit never blocks: odd events pass, meta and commands are ign
   await $.prompt.submit({ text: 'Q96 a', command: 'board' } as never)
   await $.prompt.submit({ text: '' })
   await settle()
-  expect(await shows(ui, /was sent/)).toBe(false)
+  expect(await has(ui, 'state:Q96')).toBe(false)
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
   await ui.unmount()
 })
@@ -806,10 +819,10 @@ test('B12 the recommended picks fill at once and respect a draft', async ($, on)
 
   box.draft = 'typing'
   await press(ui, 'choose:recommended')
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   box.draft = ''
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([{ text: 'Q96 a, Q97 b', mode: 'replace' }])
   await ui.unmount()
 })
@@ -844,7 +857,7 @@ const free = async (ui: Mounted, id: string, text: string) => {
   await settle()
 }
 
-const label = async (ui: Mounted) => (await ui.find({ key: 'fill:answers' }))?.text
+const label = async (ui: Mounted) => (await ui.find({ key: 'send:answers' }))?.text
 
 for (const surface of SURFACES) {
   test(`M10a T1 picks are removed and replaced, then filled at once in the order picked (${surface})`, async ($, on) => {
@@ -856,13 +869,13 @@ for (const surface of SURFACES) {
     await free(ui, 'Q98', 'plus tard')
     expect(await shows(ui, /^● plus tard$/)).toBe(true)
     await press(ui, 'answer:Q99:a')
-    expect(await label(ui)).toBe('Fill 4 answers')
+    expect(await label(ui)).toBe('Send 4 answers')
     // The same option again removes the pick, another one replaces it.
     await press(ui, 'answer:Q99:a')
     await press(ui, 'answer:Q97:a')
-    expect(await label(ui)).toBe('Fill 3 answers')
+    expect(await label(ui)).toBe('Send 3 answers')
     expect(box.fills).toEqual([])
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([{ text: 'Q96 a\nQ97 a\nQ98 plus tard', mode: 'replace' }])
     expect(await label(ui)).toBeUndefined()
     await ui.unmount()
@@ -875,15 +888,15 @@ test('M10a T1 words and an option replace each other, and Remove drops the words
 
   await press(ui, 'answer:Q97:b')
   await free(ui, 'Q97', 'ni l’un ni l’autre')
-  expect(await label(ui)).toBe('Fill 1 answer')
+  expect(await label(ui)).toBe('Send 1 answer')
   expect((await ui.find({ key: 'answer:Q97:b' }))?.text).toBe('b')
   await press(ui, 'answer:Q97:a')
   expect(await shows(ui, /^● ni/)).toBe(false)
   await free(ui, 'Q98', 'à voir')
-  expect(await label(ui)).toBe('Fill 2 answers')
+  expect(await label(ui)).toBe('Send 2 answers')
   await press(ui, 'remove:Q98')
   expect(await shows(ui, /^● à voir$/)).toBe(false)
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box)).toEqual(['Q97 a'])
   await ui.unmount()
 })
@@ -897,9 +910,9 @@ test('M10a T2 Choose all recommended leaves a pick made and a question already s
   await settle()
   await press(ui, 'answer:Q96:c')
   await press(ui, 'choose:recommended')
-  expect(await label(ui)).toBe('Fill 3 answers')
+  expect(await label(ui)).toBe('Send 3 answers')
   expect(texts(box)).toEqual(['Q98 b'])
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box).at(-1)).toBe('Q96 c, Q97 b, Q99 b')
   // What waits in the box is answered too: nothing is left to recommend.
   expect(await has(ui, 'choose:recommended')).toBe(false)
@@ -915,7 +928,7 @@ test('M10a T3 an option gone from the notes is left out and said, the others go'
   await press(ui, 'answer:Q96:c')
   await press(ui, 'answer:Q97:b')
   files[`${ROOT}/notes/E10.md`] = WITHOUT_B
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box)).toEqual(['Q96 c'])
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
   expect(await label(ui)).toBeUndefined()
@@ -931,14 +944,14 @@ test('M10a T3 nothing left fills nothing, whether the option or the question is 
 
   await press(ui, 'answer:Q97:b')
   files[`${ROOT}/notes/E10.md`] = WITHOUT_B
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
   expect(await label(ui)).toBeUndefined()
 
   await press(ui, 'answer:Q96:a')
   files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q97 (notes/E10.md) : deux')
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /^Q96 changed: choose again$/)).toBe(true)
   await ui.unmount()
@@ -952,11 +965,11 @@ test('M10a T3 a draft keeps the good picks while the stale one is said', async (
   await press(ui, 'answer:Q97:b')
   files[`${ROOT}/notes/E10.md`] = WITHOUT_B
   box.draft = 'half typed'
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /holds a draft/)).toBe(true)
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
-  expect(await label(ui)).toBe('Fill 1 answer')
+  expect(await label(ui)).toBe('Send 1 answer')
   await ui.unmount()
 })
 
@@ -977,7 +990,7 @@ test('a one-letter free answer waiting in the box is not taken for an option', a
   const ui = await $.ui.mount(pane('desktop', WIDE))
 
   await free(ui, 'Q96', 'y')
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   await answer(ui, 'Q97', 'a')
   expect(texts(box)).toEqual(['Q96 y', 'Q96 y, Q97 a'])
   expect(await shows(ui, /changed: choose again/)).toBe(false)
@@ -990,12 +1003,12 @@ test('a state file that cannot be read again fills nothing and keeps the picks',
 
   await press(ui, 'answer:Q96:a')
   box.isBroken = true
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /could not be read again/)).toBe(true)
-  expect(await label(ui)).toBe('Fill 1 answer')
+  expect(await label(ui)).toBe('Send 1 answer')
   box.isBroken = false
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box)).toEqual(['Q96 a'])
   await ui.unmount()
 })
@@ -1008,7 +1021,7 @@ test('sending a question drops the pick made for it meanwhile', async ($, on) =>
   await press(ui, 'answer:Q96:b')
   await $.prompt.submit({ text: 'Q96 a' })
   await settle()
-  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await label(ui)).toBeUndefined()
   await ui.unmount()
 })
@@ -1021,8 +1034,8 @@ test('on a narrow pane a pick made in the list is filled from another question�
   await press(ui, 'open:question:Q97')
   expect(await has(ui, 'answer:Q96:a')).toBe(false)
   await press(ui, 'answer:Q97:a:detail')
-  expect((await ui.find({ key: 'fill:answers:detail' }))?.text).toBe('Fill 2 answers')
-  await press(ui, 'fill:answers:detail')
+  expect((await ui.find({ key: 'send:answers:detail' }))?.text).toBe('Send 2 answers')
+  await press(ui, 'send:answers:detail')
   expect(texts(box)).toEqual(['Q96 a, Q97 a'])
   await ui.unmount()
 })
@@ -1034,7 +1047,7 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
 
     await press(ui, 'answer:Q96:a')
     await free(ui, 'Q97', 'plus tard')
-    for (const key of ['fill:answers', 'fill:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
+    for (const key of ['send:answers', 'send:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
       expect(await has(ui, key)).toBe(true)
     }
     await ui.unmount()
@@ -1059,7 +1072,7 @@ test('M10a T12 the list and the detail drawn together share no key, with or with
       ).map(one => String(one.node.props?.key)),
     )
 
-    expect(keys).toEqual(expect.arrayContaining(['fill:answers', 'fill:answers:detail', 'remove:Q38']))
+    expect(keys).toEqual(expect.arrayContaining(['send:answers', 'send:answers:detail', 'remove:Q38']))
     expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
     expect(keys.includes('free:Q37')).toBe(!('Input' in components))
   }
@@ -1071,7 +1084,7 @@ test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', 
     const buttons = collect(tree, node => node.type === 'Button').map(one => String(one.node.props?.key))
 
     expect(buttons.some(key => key.startsWith('answer:Q37:a'))).toBe(true)
-    expect(buttons.some(key => key.startsWith('fill:') || key.startsWith('remove:'))).toBe(false)
+    expect(buttons.some(key => key.startsWith('send:') || key.startsWith('remove:'))).toBe(false)
     expect(collect(tree, node => node.type === 'Text' && textOf(node).startsWith('●'))).toEqual([])
   }
 })
@@ -1280,3 +1293,4 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+

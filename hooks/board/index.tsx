@@ -14,6 +14,8 @@ import type {
   EngineRow,
   Light,
   OrchConfig,
+  Outbox,
+  OutboxItem,
   SettingsState,
   View,
 } from '../../types/board'
@@ -38,15 +40,31 @@ import {
   blockOf,
   fillAnswer,
   freeText,
+  joinTokens,
   optionText,
   parseBlocks,
   readBlockFiles,
   readQuestionsLight,
   openRecommended,
-  sentKey,
-  submittedIn,
   withAnswers,
+  type Refusal,
 } from './questions'
+import {
+  append,
+  boxed,
+  carried,
+  delivered,
+  expired,
+  isLocked,
+  lineOf,
+  rejected,
+  remove,
+  restarted,
+  sendsDirectly,
+  turnEnded,
+  turnStarted,
+  withBoxed,
+} from './outbox'
 import {
   autoOpenOf,
   modeOf,
@@ -83,8 +101,13 @@ const quotaSentAtom = atom({ plugin: 'microverse', key: 'quotaSent' } as const, 
 })
 const answerAtom = atom(
   { plugin: 'microverse', key: 'answer' } as const,
-  { sent: [] } as AnswerState,
-  { shape: 'answer-2' },
+  {} as AnswerState,
+  { shape: 'answer-3' },
+)
+const outboxAtom = atom(
+  { plugin: 'microverse', key: 'outbox' } as const,
+  { items: [] } as Outbox,
+  { shape: 'outbox-1' },
 )
 const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}, {
   shape: 'activity-1',
@@ -102,13 +125,15 @@ const hubAtom = atom(
   { status: null, readAt: null, error: null, open: null, blocks: {}, refusal: null } as HubState,
   { shape: 'hub-1' },
 )
-void [checksAtom, answerAtom, activityAtom, settingsAtom]
+void [checksAtom, answerAtom, outboxAtom, activityAtom, settingsAtom]
 
 const PANE = 'microverse-board'
 const LIGHT_MS = 30_000
 const HEAVY_EVERY_MS = 120_000
 // Two writes this close share one fill of the prompt box.
 const FILL_DELAY_MS = 1_500
+// What the person is told they agreed to when the Board sends for them.
+const CONSENT = 'Pressed "Send N answers" on the Board'
 
 // What one load of the module keeps between hooks. It lives in `register`'s
 // closure, not at module level: two sessions never share a timer or a lock.
@@ -121,8 +146,15 @@ type Run = {
   isHeavyRunning: boolean
   isLightRunning: boolean
   lastHeavyAt: number | undefined
-  // A fill of the prompt box is under way (questions).
-  isFilling: boolean
+  // A press that sends answers is under way (questions).
+  isSending: boolean
+  // The last write of the prompt box with answers: the next one waits for it.
+  boxWrite: Promise<unknown>
+  // The turn of the conversation now running, and since when none does.
+  mainTurn: string | undefined
+  idleSince: number
+  // Tells apart two send lines of one instant.
+  lines: number
   // The last `bodyColumns` logged.
   columns: number | undefined
   // What the folder is, as of the last gate: a profile (project), the hub
@@ -215,7 +247,7 @@ async function markAnswer($: EngineInterface, id: string, letter: string) {
     block === null ||
     !block.options.some(one => one.letter === letter) ||
     token === null ||
-    (await read($, answerAtom)).sent.includes(sentKey(id, questions.stateStamp))
+    isLocked((await read($, outboxAtom)).items, id, questions.startedAt)
   ) {
     return
   }
@@ -234,7 +266,7 @@ async function addFree($: EngineInterface, id: string, text: string) {
     questions === undefined ||
     !questions.pending.some(one => one.id === id) ||
     token === null ||
-    (await read($, answerAtom)).sent.includes(sentKey(id, questions.stateStamp))
+    isLocked((await read($, outboxAtom)).items, id, questions.startedAt)
   ) {
     return
   }
@@ -246,8 +278,9 @@ async function pickRecommended($: EngineInterface) {
   if (questions === undefined) {
     return
   }
+  const { items } = await read($, outboxAtom)
   await update($, answerAtom, (answer: AnswerState) =>
-    openRecommended(questions, answer).reduce(withPick, answer),
+    openRecommended(questions, answer, items).reduce(withPick, answer),
   )
 }
 
@@ -263,7 +296,11 @@ async function rereadQuestions($: EngineInterface): Promise<QuestionsLight | nul
     return null
   }
   const failures: string[] = []
-  const questions = await readQuestionsLight($, light.root, light.questions, failures)
+  const startedAt = await $.clock.now()
+  const questions = {
+    ...(await readQuestionsLight($, light.root, light.questions, failures)),
+    startedAt,
+  }
   await update($, lightAtom, (current: Light | null) =>
     current === null
       ? current
@@ -277,18 +314,125 @@ async function rereadQuestions($: EngineInterface): Promise<QuestionsLight | nul
   return failures.length === 0 ? questions : null
 }
 
-// The only place that fills the prompt box. What it writes is rebuilt here from
-// the picks, checked against the files as they stand now, never taken from a
-// render. A function declaration: the engine follows `$` only through those.
-async function fillPicks($: EngineInterface, run: Run) {
-  // Taken before the first await: a second press arriving meanwhile finds it held.
-  if (run.isFilling) {
+// The send lines, written only when a change moves one. Decided again on the
+// value being written: the hooks and the presses move lines side by side.
+async function moveLines($: EngineInterface, change: (items: OutboxItem[]) => OutboxItem[]) {
+  const { items } = await read($, outboxAtom)
+  const next = change(items)
+  if (next.length === items.length && next.every((line, index) => line === items[index])) {
     return
   }
-  run.isFilling = true
+  await update($, outboxAtom, (outbox: Outbox) => ({ items: change(outbox.items) }))
+}
+
+const lineId = (run: Run, at: number) => `${at}-${(run.lines += 1)}`
+
+const without = (picks: AnswerPick[], gone: AnswerPick[]) =>
+  picks.filter(one => !gone.some(item => item.question === one.question && item.token === one.token))
+
+const idsOf = (picks: AnswerPick[]) => [...new Set(picks.map(one => one.question))]
+
+// Whether an answer still applies to the questions as they stand: its question
+// is pending, not on its way already, and its option is still offered.
+const appliesTo = (questions: QuestionsLight, items: OutboxItem[]) => (one: AnswerPick) => {
+  const question = questions.pending.find(item => item.id === one.question)
+
+  return (
+    question !== undefined &&
+    !isLocked(items, one.question, questions.startedAt) &&
+    (one.option === undefined ||
+      blockOf(questions, question)?.options.some(item => item.letter === one.option) === true)
+  )
+}
+
+// The only place that fills the prompt box: the answers waiting there that
+// `keeps` accepts, plus `added`. One write at a time, the next reading what
+// this one left. `erased` are the answers the new text leaves out.
+async function writeBox(
+  $: EngineInterface,
+  run: Run,
+  added: AnswerPick[],
+  keeps: (one: AnswerPick) => boolean,
+): Promise<{ refusal: Refusal | null; erased: AnswerPick[] }> {
+  const write = async () => {
+    const answer = await read($, answerAtom)
+    const waiting = boxed((await read($, outboxAtom)).items)
+    const kept = waiting.filter(keeps)
+    const result = await fillAnswer($, { answers: kept, filled: answer.filled }, added)
+    if (result.refusal !== null) {
+      return { refusal: result.refusal, erased: [] }
+    }
+    const at = await $.clock.now()
+    const line = { id: lineId(run, at), text: result.filled ?? '', answers: result.answers, at }
+    await moveLines($, items => withBoxed(items, line))
+    await update($, answerAtom, (current: AnswerState) => ({ ...current, filled: result.filled }))
+
+    return { refusal: null, erased: waiting.filter(one => !kept.includes(one)) }
+  }
+  const written = run.boxWrite.then(write, write)
+  run.boxWrite = written
+
+  return written
+}
+
+// A send the engine or a hook turned down did not leave: its answers go to the
+// prompt box, or back to the picks when the box refuses them too.
+async function fillDropped($: EngineInterface, run: Run, id: string, reason: string) {
+  const line = lineOf((await read($, outboxAtom)).items, id)
+  // Dismissed, or already heard in a turn: nothing to take back.
+  if (line === undefined || (line.stage !== 'queued' && line.stage !== 'unconfirmed')) {
+    return
+  }
+  await moveLines($, items => remove(items, id))
+  const { refusal } = await writeBox($, run, line.answers, () => true)
+  await update($, answerAtom, (answer: AnswerState) => ({
+    ...answer,
+    // A pick made since wins over the one that was sent.
+    picks: refusal === null ? (answer.picks ?? []) : withAnswers(line.answers, answer.picks ?? []),
+    refusal: { question: line.answers[0].question, cause: refusal ?? 'dropped', reason },
+  }))
+}
+
+// Not awaited by the press: the call answers only once the conversation is
+// idle. The call is made before any await, within the press the person made.
+async function deliver($: EngineInterface, run: Run, id: string, text: string) {
+  let dropped: string | undefined
   try {
-    const current = await read($, answerAtom)
-    const picks = current.picks ?? []
+    dropped = (await $.prompt.submit({ text, asUser: true, consent: CONSENT })).drop
+  } catch (error) {
+    // Whether it left is not known: nothing is filled or sent again.
+    $.ui.log(`board: send failed: ${reasonOf(error)}`, { to: 'debug' })
+    await guarded($, 'send', () => moveLines($, items => rejected(items, id)))
+
+    return
+  }
+  await guarded($, 'send', () =>
+    dropped === undefined
+      ? moveLines($, items => delivered(items, id))
+      : fillDropped($, run, id, dropped),
+  )
+}
+
+// A release that cannot say its version is filled for, not sent for.
+async function canSend($: EngineInterface) {
+  try {
+    return sendsDirectly((await $.session.version()).version)
+  } catch {
+    return false
+  }
+}
+
+// Sends the picks. What leaves is rebuilt here from them, checked against the
+// files as they stand now, never taken from a render. A function declaration:
+// the engine follows `$` only through those.
+async function sendPicks($: EngineInterface, run: Run) {
+  // Taken before the first await: a second press arriving meanwhile finds it held.
+  if (run.isSending) {
+    return
+  }
+  run.isSending = true
+  try {
+    const picks = (await read($, answerAtom)).picks ?? []
     const [first] = picks
     if (first === undefined) {
       return
@@ -302,77 +446,135 @@ async function fillPicks($: EngineInterface, run: Run) {
 
       return
     }
-    const applies = (one: AnswerPick) => {
-      const question = questions.pending.find(item => item.id === one.question)
-
-      return (
-        question !== undefined &&
-        !current.sent.includes(sentKey(one.question, questions.stateStamp)) &&
-        (one.option === undefined ||
-          blockOf(questions, question)?.options.some(item => item.letter === one.option) === true)
-      )
-    }
+    const applies = appliesTo(questions, (await read($, outboxAtom)).items)
     const valid = picks.filter(applies)
     const gone = picks.filter(one => !applies(one))
-    // An answer already in the box is written again: it is checked too.
-    const waiting = (current.answers ?? []).filter(applies)
-    const result =
-      valid.length === 0
-        ? null
-        : await fillAnswer($, { answers: waiting, filled: current.filled }, valid)
-    // What left the picks: the stale ones, and those the box took. A pick made
-    // during the fill is neither.
-    const left = result !== null && result.refusal === null ? [...gone, ...valid] : gone
-    // An answer the new text leaves out of the box is reported too.
-    const erased =
-      result !== null && result.refusal === null
-        ? (current.answers ?? []).filter(one => !waiting.includes(one))
-        : []
-    await update($, answerAtom, (answer: AnswerState) => ({
-      ...answer,
-      picks: (answer.picks ?? []).filter(
-        one => !left.some(item => item.question === one.question && item.token === one.token),
-      ),
-      dropped: [...new Set([...gone, ...erased].map(one => one.question))].filter(
-        id => !valid.some(one => one.question === id),
-      ),
-      ...(result === null
-        ? { refusal: null }
-        : result.refusal === null
-          ? { answers: result.answers, filled: result.filled, refusal: null }
-          : { refusal: { question: (valid[0] ?? first).question, cause: result.refusal } }),
-    }))
+    // What leaves the picks: the stale ones, and those that leave the Board.
+    // A pick made meanwhile is neither.
+    const settle = (left: AnswerPick[], erased: AnswerPick[], refusal: AnswerState['refusal']) =>
+      update($, answerAtom, (answer: AnswerState) => ({
+        ...answer,
+        picks: without(answer.picks ?? [], left),
+        dropped: idsOf([...gone, ...erased]).filter(id => !valid.some(one => one.question === id)),
+        refusal,
+      }))
+    if (valid.length === 0) {
+      await settle(gone, [], null)
+    } else if (await canSend($)) {
+      const text = joinTokens(valid)
+      const at = await $.clock.now()
+      const id = lineId(run, at)
+      // Written before the call: its turn may be heard while it runs.
+      await moveLines($, items =>
+        append(items, { id, kind: 'answers', text, answers: valid, at, stage: 'queued' }),
+      )
+      await settle([...gone, ...valid], [], null)
+      // Refused by `append`: the person sent these answers meanwhile.
+      if (lineOf((await read($, outboxAtom)).items, id) !== undefined) {
+        void deliver($, run, id, text)
+      }
+    } else {
+      // An answer already in the box is written again: it is checked too.
+      const { refusal, erased } = await writeBox($, run, valid, applies)
+      await (refusal === null
+        ? settle([...gone, ...valid], erased, null)
+        : settle(gone, [], { question: valid[0].question, cause: refusal }))
+    }
   } finally {
-    run.isFilling = false
+    run.isSending = false
   }
 }
 
-// `prompt.submit`: the answers whose token is in the message just sent become
-// sent, the others stay waiting. Never throws: it runs on every message.
-async function markSubmitted($: EngineInterface, text: unknown) {
+// An unconfirmed message, written in the prompt box instead: the person sends it.
+async function putInBox($: EngineInterface, run: Run, id: string) {
+  if (run.isSending) {
+    return
+  }
+  run.isSending = true
   try {
-    const current = await read($, answerAtom)
-    const waiting = current.answers ?? []
-    const gone = typeof text === 'string' ? submittedIn(waiting, text) : []
-    if (gone.length === 0) {
+    const line = lineOf((await read($, outboxAtom)).items, id)
+    if (line === undefined || line.stage !== 'unconfirmed') {
       return
     }
-    const stamp = (await read($, lightAtom))?.questions?.stateStamp ?? null
-    await update($, answerAtom, (answer: AnswerState) => {
-      const left = (answer.answers ?? []).filter(one => !gone.some(item => item.question === one.question))
-      const keys = gone.map(one => sentKey(one.question, stamp))
-
-      return {
+    const questions = await rereadQuestions($)
+    if (questions === null) {
+      await update($, answerAtom, (answer: AnswerState) => ({
         ...answer,
-        picks: (answer.picks ?? []).filter(one => !gone.some(item => item.question === one.question)),
-        answers: left,
-        filled: left.length === 0 ? null : (answer.filled ?? null),
-        sent: [...answer.sent, ...keys.filter(key => !answer.sent.includes(key))],
-      }
+        refusal: { question: line.answers[0].question, cause: 'unread' as const },
+      }))
+
+      return
+    }
+    const applies = appliesTo(questions, remove((await read($, outboxAtom)).items, id))
+    const valid = line.answers.filter(applies)
+    const gone = line.answers.filter(one => !applies(one))
+    const { refusal, erased } =
+      valid.length === 0 ? { refusal: null, erased: [] } : await writeBox($, run, valid, applies)
+    // Refused: the line stays, to be tried again.
+    if (refusal === null) {
+      await moveLines($, items => remove(items, id))
+    }
+    await update($, answerAtom, (answer: AnswerState) => ({
+      ...answer,
+      dropped: idsOf([...gone, ...erased]),
+      refusal: refusal === null ? null : { question: valid[0].question, cause: refusal },
+    }))
+  } finally {
+    run.isSending = false
+  }
+}
+
+// `prompt.submit` of the person: the answers of the box whose token is in the
+// message become a line of their own, the others stay waiting. `turnId` is the
+// running turn the message was typed over, which carries it. Returns the line.
+// Never throws: it runs on every message.
+async function markSubmitted($: EngineInterface, run: Run, text: unknown, turnId: string | undefined) {
+  try {
+    const waiting = boxed((await read($, outboxAtom)).items)
+    const gone = typeof text === 'string' ? (carried(waiting, text) as AnswerPick[]) : []
+    if (gone.length === 0) {
+      return undefined
+    }
+    const at = await $.clock.now()
+    const id = lineId(run, at)
+    const left = without(waiting, gone)
+    await moveLines($, items => {
+      const sent = append(
+        items.filter(line => line.stage !== 'boxed'),
+        {
+          id,
+          kind: 'answers',
+          text: joinTokens(gone),
+          answers: gone,
+          at,
+          ...(turnId === undefined ? { stage: 'queued' } : { stage: 'sent', turnId }),
+        },
+      )
+      const box = items.find(line => line.stage === 'boxed')
+
+      return box === undefined || left.length === 0 ? sent : append(sent, { ...box, answers: left })
     })
+    await update($, answerAtom, (answer: AnswerState) => ({
+      ...answer,
+      picks: (answer.picks ?? []).filter(one => !gone.some(item => item.question === one.question)),
+      filled: left.length === 0 ? null : (answer.filled ?? null),
+    }))
+
+    return id
   } catch (error) {
     $.ui.log(`board: submit failed: ${reasonOf(error)}`, { to: 'debug' })
+
+    return undefined
   }
+}
+
+// A queued line whose turn never came, once no turn has run for a while.
+async function expireQueued($: EngineInterface, run: Run) {
+  if (run.mainTurn !== undefined) {
+    return
+  }
+  const now = await $.clock.now()
+  await moveLines($, items => expired(items, now, run.idleSince))
 }
 
 // `orch-config --json`: the options as the scripts read them. A failed read
@@ -475,21 +677,25 @@ const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
   try {
     const previous = await read($, lightAtom)
     const sensed: Light = await readLight($, root, previous)
+    const earlier = previous !== null && samePath(previous.root, root) ? previous : undefined
+    const missions = await readMissions(
+      $,
+      root,
+      earlier?.missions,
+      (sensed.agents?.value ?? []).map(agent => agent.id),
+      sensed.failures,
+    )
+    const found = sensed.failures.length
+    const startedAt = await $.clock.now()
+    const questions = await readQuestionsLight($, root, earlier?.questions, sensed.failures)
     const next: Light = {
       ...sensed,
-      missions: await readMissions(
-        $,
-        root,
-        previous !== null && samePath(previous.root, root) ? previous.missions : undefined,
-        (sensed.agents?.value ?? []).map(agent => agent.id),
-        sensed.failures,
-      ),
-      questions: await readQuestionsLight(
-        $,
-        root,
-        previous !== null && samePath(previous.root, root) ? previous.questions : undefined,
-        sensed.failures,
-      ),
+      missions,
+      // A reading that missed something says nothing newer than the one before.
+      questions: {
+        ...questions,
+        startedAt: sensed.failures.length === found ? startedAt : earlier?.questions?.startedAt,
+      },
     }
     await update($, lightAtom, () => next)
   } finally {
@@ -864,6 +1070,9 @@ const gate = async ($: EngineInterface, run: Run) => {
     run.cancel = $.clock.every(LIGHT_MS, () => {
       void guarded($, 'refresh', async () => {
         const current = await gate($, run)
+        if (current.mode === 'project') {
+          await expireQueued($, run)
+        }
         if (current.mode !== null && (await isPaneOpen($))) {
           await (current.mode === 'project'
             ? refreshLight($, run, current.root)
@@ -897,7 +1106,11 @@ export const register: Register = (on, options) => {
     isHeavyRunning: false,
     isLightRunning: false,
     lastHeavyAt: undefined,
-    isFilling: false,
+    isSending: false,
+    boxWrite: Promise.resolve(),
+    mainTurn: undefined,
+    idleSince: 0,
+    lines: 0,
     columns: undefined,
     mode: undefined,
     isHubRunning: false,
@@ -921,6 +1134,11 @@ export const register: Register = (on, options) => {
           ]),
         ),
       )
+    })
+    await guarded($, 'outbox', async () => {
+      run.mainTurn = undefined
+      run.idleSince = await $.clock.now()
+      await moveLines($, restarted)
     })
     await guarded($, 'start', async () => {
       const hub = await ensureHub($, run)
@@ -1013,10 +1231,31 @@ export const register: Register = (on, options) => {
     return result
   }).catch(($, e, next) => next(e))
 
+  // The turn that carries what the Board sent, told by its text. A subagent's
+  // is not one of the conversation.
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      run.mainTurn = e.turnId
+      await guarded($, 'outbox', () => moveLines($, items => turnStarted(items, e.turnId, e.text)))
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     // A subagent's end carries agentId: it is not a turn of the orchestrator.
     if (e.agentId === undefined) {
+      // Not awaited, like what follows: the turn's end waits for nothing here.
+      void guarded($, 'outbox', async () => {
+        const now = await $.clock.now()
+        // Idle from here only, unless another turn has started meanwhile.
+        run.idleSince = now
+        if (run.mainTurn === e.turnId) {
+          run.mainTurn = undefined
+        }
+        await moveLines($, items => turnEnded(items, e.turnId, now))
+      })
       void guarded($, 'quota', () => recordQuota($))
       void guarded($, 'turn', async () => {
         const current = await gate($, run)
@@ -1034,16 +1273,27 @@ export const register: Register = (on, options) => {
   // Every message of the user passes through here, unchanged and unwaited-for
   // beyond one atom read.
   on('prompt.submit', async ($, e, next) => {
+    let id: string | undefined
     if (e.isMeta !== true && e.command === undefined) {
-      await markSubmitted($, e.text)
+      // A plugin's message empties no box, and the turn running when it was
+      // submitted is not the one that carries it.
+      if (e.origin?.kind !== 'plugin') {
+        // Before the message goes on: its turn may start while it does.
+        id = await markSubmitted($, run, e.text, e.turnId)
+      }
       // The line sent: the next writes start a new count.
       if (run.filled !== undefined && typeof e.text === 'string' && e.text.trim() === run.filled.trim()) {
         run.batch = { count: 0, names: [] }
         run.filled = undefined
       }
     }
+    const result = await next(e)
+    if (id !== undefined && result.drop !== undefined) {
+      const dropped = id
+      await guarded($, 'outbox', () => moveLines($, items => remove(items, dropped)))
+    }
 
-    return next(e)
+    return result
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -1058,12 +1308,13 @@ export const register: Register = (on, options) => {
         look: lookFor(e.surface, await readTheme(() => $.config.list())),
       })
     }
-    const [light, heavy, view, checks, answer, activity, settings] = [
+    const [light, heavy, view, checks, answer, outbox, activity, settings] = [
       await read($, lightAtom),
       await read($, heavyAtom),
       await read($, viewAtom),
       await read($, checksAtom),
       await read($, answerAtom),
+      await read($, outboxAtom),
       await read($, activityAtom),
       await read($, settingsAtom),
     ]
@@ -1072,6 +1323,7 @@ export const register: Register = (on, options) => {
         guarded($, 'refresh', async () => {
           const root = await ensure($, run)
           if (root !== undefined) {
+            void guarded($, 'outbox', () => expireQueued($, run))
             await Promise.all([
               refreshLight($, run, root),
               refreshHeavy($, run, options, root, true),
@@ -1117,7 +1369,9 @@ export const register: Register = (on, options) => {
       chooseRecommended: () => guarded($, 'answer', () => pickRecommended($)),
       addFreeAnswer: (id, text) => guarded($, 'answer', () => addFree($, id, text)),
       removeAnswer: id => guarded($, 'answer', () => removePick($, id)),
-      sendAnswers: () => guarded($, 'answer', () => fillPicks($, run)),
+      sendAnswers: () => guarded($, 'answer', () => sendPicks($, run)),
+      putInBox: id => guarded($, 'answer', () => putInBox($, run, id)),
+      dismissSend: id => guarded($, 'answer', () => moveLines($, items => remove(items, id))),
       ...agentActions($, watch),
     }
     // Logged when the width changes, not at every redraw.
@@ -1134,6 +1388,7 @@ export const register: Register = (on, options) => {
         view,
         checks,
         answer,
+        outbox,
         activity: activity as Record<string, Activity>,
         settings,
         engineRows: view.tab === 'settings' ? await engineRowsOf($) : undefined,
