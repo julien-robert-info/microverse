@@ -6,7 +6,7 @@
 
 const { readFileSync } = require("node:fs");
 const { homedir } = require("node:os");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
 
 const COUNTERS = ["five-hour", "seven-day"];
 // A date without a zone would be read as local time.
@@ -55,6 +55,22 @@ function readDeclarations(file = userEventsFile()) {
     if (e.code === "ENOENT") return { state: "absent", data: empty };
   }
   return { state: "invalid", data: empty };
+}
+
+// When the watch for new promotions last looked, beside the declarations
+// rather than in them: a check must not rewrite those.
+const checkedFile = () => join(dirname(userEventsFile()), "quota-events-checked.json");
+const CHECK_EVERY = 2 * 24 * 3600e3;
+
+// Whether the watch is on and due. A date that is missing, unreadable or in the
+// future is no check at all.
+function checkDue(now) {
+  if (readDeclarations().data.watch !== true) return false;
+  let at = NaN;
+  try {
+    at = utcTime(JSON.parse(readFileSync(checkedFile(), "utf8"))?.at);
+  } catch {}
+  return !(at <= now && now - at <= CHECK_EVERY);
 }
 
 // Whether two entries share an instant on a same counter.
@@ -133,4 +149,4 @@ function calibrationInForce(cal, events, now) {
   return copy;
 }
 
-module.exports = { COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce, eventFactor, intervalFactor, currentEvent, nextEvent, eventsKey, calibrationCurrent, calibrationInForce };
+module.exports = { COUNTERS, loadEvents, userEventsFile, readDeclarations, resolveEvents, overlaps, inForce, eventFactor, intervalFactor, currentEvent, nextEvent, eventsKey, calibrationCurrent, calibrationInForce, checkedFile, checkDue };

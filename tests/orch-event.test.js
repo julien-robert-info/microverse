@@ -319,3 +319,88 @@ test("E49d3a T5 an entry of the same name is no overlap for end", () => {
   const fx = setup({ shipped: [entry("same", now - DAY, now + DAY)], declarations: file([entry("same", now + 3 * DAY, now + 4 * DAY)]) });
   fx.ok("end", "same", "--at", iso(now + 5 * DAY));
 });
+
+// What the watch passes: everything read on the official page.
+const watched = (over = {}) => {
+  const fields = { "--start": iso(now + DAY), "--end": iso(now + 3 * DAY), "--factor": "2", "--counters": BOTH.join(","), "--source": "https://support.claude.com/en/articles/1", ...over };
+  return ["add", "--watch", "--id", "found", ...Object.entries(fields).filter(([, v]) => v !== undefined).flat()];
+};
+
+test("E49d3b T3 add --watch takes an https page of an official host and no other address", () => {
+  for (const host of ["support.claude.com", "claude.com", "www.claude.com", "support.anthropic.com", "anthropic.com", "www.anthropic.com"]) {
+    const fx = setup();
+    fx.ok(...watched({ "--source": `https://${host}/en/articles/1?x=1` }));
+    assert.equal(fx.stored().events[0].source, `https://${host}/en/articles/1?x=1`);
+  }
+  const fx = setup();
+  for (const source of [
+    "https://evilclaude.com/a",
+    "https://claude.com.example.org/a",
+    "https://claude.ai/a",
+    "https://claude.site/a",
+    "http://claude.com/a",
+    "https://claude.com@example.org/a",
+    "https://user@claude.com/a",
+    "https://user:secret@claude.com/a",
+    "https://claude.com:443/a",
+    "https://claude.com:8443/a",
+    "https://claude.com\\@example.org/a",
+    "claude.com/a",
+    "see https://claude.com/a",
+    "",
+  ])
+    fx.refused(watched({ "--source": source }), /--watch takes as --source an https page/);
+  assert.equal(fx.bytes(), null);
+  // Without --watch the source stays free text.
+  fx.ok("add", "--start", "now", "--end", iso(now + DAY), "--source", "a colleague");
+});
+
+test("E49d3b T4 add --watch takes nothing by default, and no start of now", () => {
+  const fx = setup({ declarations: file() });
+  for (const flag of ["--start", "--end", "--factor", "--counters", "--source"]) fx.refused(watched({ [flag]: undefined }), new RegExp(`--watch needs ${flag}:`));
+  fx.refused(watched({ "--start": "now" }), /--watch needs --start as a date/);
+  // The other limits still hold.
+  fx.refused(watched({ "--factor": "11" }), /--factor must be/);
+  fx.refused([...watched(), "--watch"], /--watch given twice/);
+  fx.refused(["end", "found", "--watch"], /unknown argument "--watch"/);
+  fx.ok(...watched());
+  assert.deepEqual(fx.stored().events, [{ id: "found", start: iso(now + DAY), end: iso(now + 3 * DAY), factor: 2, counters: BOTH, source: "https://support.claude.com/en/articles/1" }]);
+});
+
+test("E49d3b T7 watch on and off keep every other part of the file, known or not", () => {
+  const invalid = { id: "broken", start: "soon" };
+  const before = file([entry("mine", now + DAY, now + 2 * DAY), invalid], { ends: { mine: iso(now + 36 * HOUR) }, refused: ["gone"], later: { kept: 1 } });
+  const fx = setup({ declarations: before });
+  fx.ok("watch", "on");
+  assert.deepEqual(fx.stored(), { ...before, watch: true });
+  assert.match(fx.ok("watch", "on"), /already on; nothing changed/);
+  fx.ok("watch", "off");
+  assert.deepEqual(fx.stored(), before);
+  assert.match(fx.ok("watch", "off"), /already off; nothing changed/);
+  for (const args of [["watch"], ["watch", "yes"], ["watch", "on", "off"]]) fx.refused(args, /watch takes on or off/);
+});
+
+test("E49d3b T7 the other subcommands keep the watch switch and the unknown fields", () => {
+  const fx = setup({ declarations: file([], { watch: true, later: 1 }) });
+  const kept = () => [fx.stored().watch, fx.stored().later];
+  for (const args of [watched(), ["end", "found", "--at", iso(now + 2 * DAY)], ["refuse", "found"], ["restore", "found"]]) {
+    fx.ok(...args);
+    assert.deepEqual(kept(), [true, 1], args.join(" "));
+  }
+});
+
+test("E49d3b an unreadable declarations file is not rewritten by watch nor add --watch", () => {
+  const fx = setup({ declarations: "{broken" });
+  for (const args of [["watch", "on"], ["watch", "off"], watched()]) fx.refused(args, /cannot be read/, 1);
+});
+
+test("E49d3b checked notes the date beside the declarations, which it leaves alone", () => {
+  const fx = setup();
+  const before = Date.now();
+  fx.ok("checked");
+  const written = JSON.parse(readFileSync(join(fx.dir, "quota-events-checked.json"), "utf8"));
+  assert.equal(written.v, 1);
+  assert.ok(Date.parse(written.at) >= before && Date.parse(written.at) <= Date.now(), written.at);
+  assert.equal(fx.bytes(), null);
+  fx.refused(["checked", "today"], /checked takes no name/);
+});
