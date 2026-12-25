@@ -58,20 +58,34 @@ function risingOnly(observations) {
     const obs = observations
       .filter((o) => o.periodType === type)
       .sort((a, b) => a.observedAt - b.observedAt || a.usedFraction - b.usedFraction);
-    const windows = []; // { first, max }, those with a finite reset
+    // The windows with a finite reset, by the hour of their first reset: those
+    // within an hour of a reading are in its hour or a neighbouring one, which
+    // spares a scan of every window of a long history. `rank`, the order of
+    // creation, gives an equal distance to the older window across hours.
+    const byHour = new Map(); // hour -> [{ first, max, rank }]
+    let rank = 0;
     let last = null; // the window of the previous reading
     for (const o of obs) {
       const gap = (w) => Math.abs(o.resetAt - w.first.resetAt);
+      const hour = Math.floor(o.resetAt / HOUR);
       let window = null;
       if (Number.isFinite(o.resetAt)) {
-        for (const w of windows) if (gap(w) < HOUR && (!window || gap(w) < gap(window))) window = w;
+        for (let h = hour - 1; h <= hour + 1; h++) {
+          for (const w of byHour.get(h) ?? []) {
+            if (gap(w) >= HOUR) continue;
+            if (!window || gap(w) < gap(window) || (gap(w) === gap(window) && w.rank < window.rank)) window = w;
+          }
+        }
       } else if (last && gap(last) < HOUR) window = last;
       if (window) last = window;
       const reset = window !== null && isReset(o, window.max);
       if (window && !reset && o.usedFraction <= window.max) continue;
       if (!window) {
-        last = window = { first: o };
-        if (Number.isFinite(o.resetAt)) windows.push(window);
+        last = window = { first: o, rank: rank++ };
+        if (Number.isFinite(o.resetAt)) {
+          if (!byHour.has(hour)) byHour.set(hour, []);
+          byHour.get(hour).push(window);
+        }
       }
       window.max = o.usedFraction;
       // The mark stays only on a reset that counts.
