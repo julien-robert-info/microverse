@@ -70,7 +70,7 @@ function risingOnly(observations) {
       const hour = Math.floor(o.resetAt / HOUR);
       let window = null;
       if (Number.isFinite(o.resetAt)) {
-        for (let h = hour - 1; h <= hour + 1; h++) {
+        for (const h of [hour - 1, hour, hour + 1]) {
           for (const w of byHour.get(h) ?? []) {
             if (gap(w) >= HOUR) continue;
             if (!window || gap(w) < gap(window) || (gap(w) === gap(window) && w.rank < window.rank)) window = w;

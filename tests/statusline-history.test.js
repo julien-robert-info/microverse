@@ -369,6 +369,24 @@ test("by window T5: readings without a usable reset are grouped only with the on
   assert.deepEqual(rejoin.map((x) => x.observedAt), [1, 2, 3, 4, 5]);
 });
 
+test("by window T6: a huge finite reset returns instead of looping on its hour", () => {
+  // A synchronous endless loop blocks the test's own timeout: only a child
+  // process can be stopped.
+  const code = `
+    const { risingOnly } = require(${JSON.stringify(join(ROOT, "scripts", "quota", "readings.js"))});
+    const out = [1e300, -1e300, Number.MAX_VALUE].map((resetAt) => {
+      const o = (observedAt, usedFraction) => ({ periodType: "seven-day", observedAt, usedFraction, resetAt });
+      const seen = (list) => risingOnly(list).map((x) => [x.observedAt, x.usedFraction]);
+      return [seen([o(1, 0.2)]), seen([o(1, 0.2), o(2, 0.1), o(3, 0.3)])];
+    });
+    process.stdout.write(JSON.stringify(out));
+  `;
+  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20e3 });
+  assert.equal(r.status, 0, r.error?.message ?? r.stderr);
+  const each = [[[1, 0.2]], [[1, 0.2], [3, 0.3]]];
+  assert.deepEqual(JSON.parse(r.stdout), [each, each, each]);
+});
+
 test("T8: the usage at the start of the weekday period comes from the history", () => {
   const now = Date.now();
   // A reset two days ahead keeps `now` inside the reserve period on any day of
