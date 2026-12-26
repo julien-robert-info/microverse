@@ -123,6 +123,8 @@ const done = (agentId?: string) => ({
 type World = {
   // argv of every `orch-status` run, in order.
   heavy: string[][]
+  // argv of every `orch-quota` run of the Board itself.
+  quota: string[][]
   opens: number
   commands: number
   every: number
@@ -140,6 +142,8 @@ const world = (
     profile?: boolean | { value: boolean }
     surfaces?: readonly string[]
     heavy?: (argv: readonly string[]) => unknown
+    // Answers the Board's own `orch-quota` run.
+    quota?: (argv: readonly string[]) => unknown
     clock?: boolean
     // While `armed`, every `clock.now` waits for `gate`, in call order.
     holdNow?: { gate: Promise<void>; armed: { value: boolean } }
@@ -155,11 +159,12 @@ const world = (
     roster?: () => unknown[]
   } = {},
 ) => {
-  const seen: World = { heavy: [], opens: 0, commands: 0, every: 0, gitRuns: 0, logs: [] }
+  const seen: World = { heavy: [], quota: [], opens: 0, commands: 0, every: 0, gitRuns: 0, logs: [] }
   const {
     profile = true,
     surfaces = ['desktop'],
     heavy = () => run(status(2)),
+    quota = () => run(JSON.stringify(JSON.parse(status(2)).quota)),
     root = ROOT,
     git = () => run(WORKTREES),
     paneOpen = false,
@@ -203,6 +208,11 @@ const world = (
     // The quota recorder's write is covered by quota.test.tsx.
     if (e.argv[1]?.endsWith('statusline.js') === true) {
       return run('')
+    }
+    if (e.argv[1]?.endsWith('orch-quota') === true) {
+      seen.quota.push([...e.argv])
+
+      return quota(e.argv)
     }
     seen.heavy.push([...e.argv])
 
@@ -337,6 +347,7 @@ for (const surface of SURFACES) {
     expect(seen.commands).toBe(1)
     expect(seen.gitRuns).toBe(0)
     expect(seen.heavy).toHaveLength(0)
+    expect(seen.quota).toHaveLength(0)
     expect(seen.every).toBe(0)
     expect(seen.opens).toBe(0)
   })

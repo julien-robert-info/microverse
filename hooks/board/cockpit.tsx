@@ -22,7 +22,15 @@ import {
 } from './kit'
 import { renderMissionDetail, renderMissions, viewsOf } from './missions'
 import { renderQuestionDetail, renderQuestions } from './questions'
-import { ageNote, asOf, readingOf, runningOf, type Reading } from './quota'
+import {
+  ageNote,
+  asOf,
+  counterOf,
+  readingOf,
+  runningOf,
+  shownQuota,
+  type Reading,
+} from './quota'
 import { renderSettings } from './settings'
 import { PALETTE, TONE, type State } from './tokens'
 import { renderUsage } from './usage'
@@ -250,10 +258,15 @@ export const renderCockpit = (context: CockpitContext) => {
   const agents = light?.agents?.value ?? []
   const pending = light?.state?.value.pending ?? []
   const isAudioOn = light?.state?.value.isAudioOn === true
-  const quota = status?.quota
+  const shown = shownQuota(board)
+  const quota = shown.value
   const live = light?.usage?.value.rateLimits ?? []
   const series = status?.report?.agents ?? status?.agents ?? undefined
-  const failures = [...(light?.failures ?? []), ...(heavy?.failure ? [heavy.failure] : [])]
+  const failures = [
+    ...(light?.failures ?? []),
+    ...(shown.failure === undefined ? [] : [shown.failure]),
+    ...(heavy?.failure ? [heavy.failure] : []),
+  ]
   const updatedAt = Math.max(light?.at ?? 0, heavy?.status?.at ?? 0)
 
   const sha = status?.lastReport?.sha.slice(0, 7)
@@ -305,8 +318,14 @@ export const renderCockpit = (context: CockpitContext) => {
     onSelect: id => actions.setTab(id as typeof view.tab),
   })
 
-  const five = readingOf(live, 'five', hasQuota ? quota.counters.five : undefined, readAt)
-  const week = readingOf(live, 'week', hasQuota ? quota.counters.week : undefined, readAt)
+  const five = readingOf(live, 'five', counterOf(shown, 'five', readAt), readAt)
+  const week = readingOf(live, 'week', counterOf(shown, 'week', readAt), readAt)
+  // Without a figure, a failed read, one still awaited and no reading differ.
+  const why = shown.failure ?? (quota !== undefined && isFailed(quota) ? quota.error : undefined)
+  const missing: { verdict: Verdict; notes: string[] } =
+    why !== undefined
+      ? { verdict: { state: 'blocked', word: 'Read failed' }, notes: [why] }
+      : { verdict: quota === undefined ? { word: 'Loading…' } : NO_READING, notes: [] }
   const running = runningOf(board)
   const settings = hasQuota ? quota : undefined
   const pacing = settings?.pace ?? undefined
@@ -322,7 +341,7 @@ export const renderCockpit = (context: CockpitContext) => {
     notes: string[],
   ) => {
     // The age qualifies the reading, so it closes the last caption.
-    const age = reading === undefined ? null : ageNote(reading)
+    const age = reading === undefined ? null : ageNote(reading, shown.failure !== undefined)
     const captions = [...notes]
 
     if (age !== null) {
@@ -335,12 +354,12 @@ export const renderCockpit = (context: CockpitContext) => {
       keyName: `tile:${kind}`,
       width: tileWidth,
       label: kind === 'five' ? '5 h window' : 'Week',
-      ...verdict,
+      ...(reading === undefined ? missing.verdict : verdict),
       value: reading === undefined ? '—' : `${Math.round(reading.percent)} %`,
       ...(reading === undefined ? {} : { gauge: { percent: reading.percent, markers } }),
       notes:
         reading === undefined
-          ? []
+          ? missing.notes
           : [
               ...(reading.resetsAt === undefined ? [] : [`resets ${resetOf(kind, reading.resetsAt)}`]),
               ...captions,
