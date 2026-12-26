@@ -349,8 +349,8 @@ does not load the orchestration skill. Edge cases are in
   (`agent-check`, the agent, `/microverse:init`), which execute the branch's
   code with your session's rights.
 - Reads: transcripts of `~/.claude/projects/` (token counts and agent metadata,
-  never message text), the quota file, `CLAUDE.local.md`, git data and the
-  process list.
+  never message text), the quota file, the quoca plugin's readings in
+  `~/.claude/quoca/`, `CLAUDE.local.md`, git data and the process list.
 - Writes: `~/.claude/microverse/` (or `CLAUDE_PLUGIN_DATA`) for status line data,
   calibration, approvals and logs; `.claude/settings.local.json` with your
   consent; a lock file in the worktree's git directory.

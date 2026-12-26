@@ -21,8 +21,8 @@
 // zone, e.g. 2026-11-06T20:00:00.199Z); one window is enough. Exit 0 on
 // success, 2 on invalid input (nothing written), 1 when the write failed.
 
-const { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } = require("node:fs");
-const { dirname, join } = require("node:path");
+const { mkdirSync, renameSync, unlinkSync, writeFileSync } = require("node:fs");
+const { dirname } = require("node:path");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");
 
@@ -95,11 +95,9 @@ function main() {
 
   const reading = { v: 1, at: now, ...(five && { five }), ...(week && { week }) };
 
-  // The previous reading is read before the write replaces it.
-  let previous = null;
-  try {
-    previous = JSON.parse(readFileSync(join(statusline.readingsDir(), `${SESSION}.json`), "utf8"));
-  } catch {}
+  // The previous readings are read before the write replaces them.
+  const previous = statusline.previousReading(SESSION);
+  const latest = statusline.latestReading(SESSION, now);
 
   // `get_usage` is live: a value clearly under the one the pacing holds means
   // the counter was reset. Read before the write as well.
@@ -119,7 +117,7 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  const lines = statusline.historyLines(reading, previous, counted);
+  const lines = statusline.historyLines(reading, previous, counted, latest);
   statusline.appendHistory(lines);
 
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");

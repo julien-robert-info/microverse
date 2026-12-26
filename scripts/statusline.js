@@ -4,7 +4,7 @@
 // Status line command of the microverse plugin. Claude Code pipes it a JSON
 // payload on each update; it records the quota counters (`rate_limits`) so
 // that orch-quota can read them without the VS Code extension, and prints one
-// line for the status bar. It also appends the rising readings to a 15-day
+// line for the status bar. It also appends the rising readings to a 365-day
 // history (statusline-history/), which orch-quota reads for the usage at the
 // start of a period and for the calibration.
 //
@@ -33,18 +33,24 @@ const { join } = require("node:path");
 
 // Raise it at each change of this file: the installed copy is only replaced by
 // a version at least as high, and several sources may install it.
-const COPY_VERSION = 1;
+const COPY_VERSION = 3;
+
+// The folder written, under ~/.claude, and the one of the quoca plugin, only
+// read. Other scripts take both from dataDir() and otherDir().
+const OWN = "microverse";
+const OTHER = "quoca";
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 // Not CLAUDE_PLUGIN_DATA: neither the status line command nor the Bash tool
-// receives it, only hooks do. One fixed folder avoids two of them.
-const dataDir = () => join(homedir(), ".claude", "microverse");
-const readingsDir = () => join(dataDir(), "statusline");
+// receives it, only hooks do. Fixed folders keep them on the same files.
+const dataDir = () => join(homedir(), ".claude", OWN);
+const otherDir = () => join(homedir(), ".claude", OTHER);
+const readingsDir = (base = dataDir()) => join(base, "statusline");
 // Its own folder: the pruning of readingsDir() must never reach it.
-const historyDir = () => join(dataDir(), "statusline-history");
+const historyDir = (base = dataDir()) => join(base, "statusline-history");
 // Kept longer than the default read of readHistory: a chart of past windows
 // needs months, the pacing needs two weeks.
 const HISTORY_KEEP_DAYS = 365;
@@ -133,12 +139,44 @@ function writeReading(session, reading) {
   }
 }
 
-// The readings of all sessions: [{ session, at, five?, week? }]. Truncated,
+// The reading a rise is judged against, null when unknown: the own folder's and,
+// only when it has no file for the session, the other's.
+function previousReading(session) {
+  for (const base of [dataDir(), otherDir()]) {
+    try {
+      return JSON.parse(readFileSync(join(readingsDir(base), `${session}.json`), "utf8"));
+    } catch (e) {
+      if (e.code !== "ENOENT") return null;
+    }
+  }
+  return null;
+}
+
+// The reading a reset is judged against: the newer of the two folders' for the
+// session, the own one on a tie, null when there is none. The own folder alone
+// would miss a reset when only the other one recorded the session since. A
+// reading that is unreadable or dated in the future does not compete.
+function latestReading(session, now = Date.now()) {
+  let latest = null;
+  for (const base of [dataDir(), otherDir()]) {
+    try {
+      const data = JSON.parse(readFileSync(join(readingsDir(base), `${session}.json`), "utf8"));
+      if (data && data.v === 1 && isNum(data.at) && data.at <= now && (!latest || data.at > latest.at)) latest = data;
+    } catch {}
+  }
+  return latest;
+}
+
+// The readings of all sessions, those of the own folder then those of the other:
+// [{ session, at, five?, week? }]. A session found in both gives two. Truncated,
 // foreign-version and temp files are skipped. `prune` deletes the readings and
-// temp files older than 8 days (by `at`, else by modification time) from this
+// temp files older than 8 days (by `at`, else by modification time) from the own
 // folder only.
 function readReadings({ now = Date.now(), prune = false } = {}) {
-  const dir = readingsDir();
+  return [...readingsIn(readingsDir(), now, prune), ...readingsIn(readingsDir(otherDir()), now, false)];
+}
+
+function readingsIn(dir, now, prune) {
   let names;
   try {
     names = readdirSync(dir);
@@ -187,15 +225,16 @@ const RESET_DROP = 10;
 // The counters of `reading` worth a history line given the session's previous
 // reading (null when it had none): a counter the previous one lacked, a new
 // window (reset moved by an hour or more), a higher value, or a counter reset
-// inside the window. Values are compared as the integers stored, so a repeat of
+// inside the window. The reset is judged against `latest`, which may differ from
+// `previous` (see latestReading). Values are compared as the integers stored, so a repeat of
 // 64.6 appends nothing.
 //
 // The values one session receives only move forward in time, so a clear fall
-// from its own previous reading is a reset, not a stale value; its line carries
+// from the session's latest reading is a reset, not a stale value; its line carries
 // `reset: true`. `counted` (same shape as a reading) is the value the pacing
 // holds: only a caller whose reading is known to be live may pass it. A value
 // above it is written too, even when the session's own previous one was higher.
-function historyLines(reading, previous, counted = null) {
+function historyLines(reading, previous, counted = null, latest = previous) {
   const out = [];
   for (const [type, key] of [["five-hour", "five"], ["seven-day", "week"]]) {
     const cur = reading[key];
@@ -203,7 +242,8 @@ function historyLines(reading, previous, counted = null) {
     const used = Math.min(100, Math.max(0, Math.round(cur.used)));
     const prev = previous && previous.v === 1 ? previous[key] : null;
     const known = prev && isNum(prev.used) && isNum(prev.resetsAt);
-    const fell = [known ? prev : null, counted && counted[key]].some(
+    const last = latest && latest.v === 1 ? latest[key] : null;
+    const fell = [last && isNum(last.used) && isNum(last.resetsAt) ? last : null, counted && counted[key]].some(
       (w) => w && Math.abs(cur.resetsAt - w.resetsAt) < HOUR && Math.round(w.used) - used >= RESET_DROP,
     );
     const live = counted && counted[key];
@@ -232,13 +272,18 @@ function appendHistory(lines) {
 }
 
 // The history as observations, oldest and newest included: the dated files of
-// the last `days` days (by the UTC date in the name). Torn, foreign-version and
-// non-numeric lines are skipped. `prune` deletes the dated files older
-// than HISTORY_KEEP_DAYS, whatever `days` is, and nothing else.
+// the last `days` days (by the UTC date in the name), those of the own folder
+// then those of the other. Torn, foreign-version and non-numeric lines are
+// skipped. `prune` deletes the dated files of the own folder older than
+// HISTORY_KEEP_DAYS, whatever `days` is, and nothing else.
 function readHistory({ now = Date.now(), days = 15, prune = false } = {}) {
+  return [...historyIn(historyDir(), now, days, prune), ...historyIn(historyDir(otherDir()), now, days, false)];
+}
+
+function historyIn(dir, now, days, prune) {
   let names;
   try {
-    names = readdirSync(historyDir());
+    names = readdirSync(dir);
   } catch {
     return [];
   }
@@ -249,7 +294,7 @@ function readHistory({ now = Date.now(), days = 15, prune = false } = {}) {
     if (!m) continue;
     const dayNo = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY);
     if (!Number.isFinite(dayNo)) continue;
-    const file = join(historyDir(), name);
+    const file = join(dir, name);
     if (prune && today - dayNo > HISTORY_KEEP_DAYS) {
       try {
         unlinkSync(file);
@@ -344,15 +389,13 @@ function main() {
   try {
     const reading = readingOf(input);
     if (reading) {
-      // The previous reading is read before anything is written; the history
+      // The previous readings are read before anything is written; the history
       // goes first so that a failing session file does not lose it.
-      let previous = null;
-      try {
-        previous = JSON.parse(readFileSync(join(readingsDir(), `${input.session_id}.json`), "utf8"));
-      } catch {}
+      const previous = previousReading(input.session_id);
+      const latest = latestReading(input.session_id);
       if (typeof input.session_id === "string" && SESSION_ID.test(input.session_id)) {
         try {
-          appendHistory(historyLines(reading, previous));
+          appendHistory(historyLines(reading, previous, null, latest));
         } catch {}
       }
       writeReading(input.session_id, reading);
@@ -368,4 +411,4 @@ if (require.main === module) {
   process.exitCode = 0;
 }
 
-module.exports = { dataDir, readingsDir, historyDir, historyLines, appendHistory, readHistory, readingOf, formatLine, writeReading, readReadings, install, refreshInstalled };
+module.exports = { dataDir, otherDir, readingsDir, historyDir, historyLines, appendHistory, readHistory, readingOf, formatLine, writeReading, previousReading, latestReading, readReadings, install, refreshInstalled };

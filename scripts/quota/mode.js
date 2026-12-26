@@ -3,22 +3,33 @@
 "use strict";
 
 const { readFileSync } = require("node:fs");
-const { homedir } = require("node:os");
 const { join } = require("node:path");
+const { dataDir, otherDir } = require("../statusline.js");
 const { mergeReadings, setOption } = require("./readings.js");
 
-// Marker left by `orch-reading --none`: the plan has no quota windows. Same
-// folder as statusline.js's dataDir(), but outside statusline/, which
-// readReadings() parses as readings.
-const quotaModeFile = () => join(homedir(), ".claude", "microverse", "quota-mode.json");
+// Marker left by `orch-reading --none`: the plan has no quota windows. In
+// statusline.js's dataDir(), but outside statusline/, which readReadings()
+// parses as readings.
+const quotaModeFile = (base = dataDir()) => join(base, "quota-mode.json");
 
-// The marker, or null when absent or not { v: 1, mode: "off", at, source }.
-function readQuotaMarker() {
+// The marker of one folder, or null when absent or not
+// { v: 1, mode: "off", at, source }.
+function markerIn(base) {
   try {
-    const m = JSON.parse(readFileSync(quotaModeFile(), "utf8"));
+    const m = JSON.parse(readFileSync(quotaModeFile(base), "utf8"));
     if (m && m.v === 1 && m.mode === "off" && Number.isFinite(m.at)) return { at: m.at, source: m.source === "user" ? "user" : "get_usage" };
   } catch {}
   return null;
+}
+
+// The newer of the own marker and the quoca plugin's, the own one on a tie, or
+// null. A quoca marker dated in the future is ignored: it would outrank every
+// reading.
+function readQuotaMarker(now = Date.now()) {
+  const own = markerIn(dataDir());
+  const other = markerIn(otherDir());
+  if (other && other.at <= now && (!own || other.at > own.at)) return other;
+  return own;
 }
 
 // How to pace: { mode: "off" | "metered" | "ask", reason, warning? }.
