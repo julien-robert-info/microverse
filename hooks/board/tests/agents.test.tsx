@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { renderAgentDetail, renderAgents } from '../agents'
+import { renderAgentDetail } from '../agents'
 import { parseBrief, safeBranch } from '../brief'
 import { lookFor, withLook } from '../kit'
 import { PALETTE, textColor } from '../tokens'
@@ -663,7 +663,7 @@ const SUMMARY = 'x'.repeat(200)
 
 const sensed = <T,>(value: T) => ({ value, at: START })
 
-const direct = (surface: 'terminal' | 'desktop', render: typeof renderAgents, brief = TEMPLATE) => {
+const direct = (surface: 'terminal' | 'desktop', render: typeof renderAgentDetail, brief = TEMPLATE) => {
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button' } as never,
     lookFor(surface, surface === 'desktop' ? 'dark' : null),
@@ -827,7 +827,7 @@ for (const surface of SURFACES) {
 
   test(`T6 no coloured Text sits inside a Text in the agents section nor its detail (${surface})`, () => {
     const found: string[] = []
-    for (const render of [renderAgents, renderAgentDetail]) {
+    for (const render of [renderAgentDetail]) {
       for (const brief of [TEMPLATE, RAW]) {
         walk(direct(surface, render, brief), (node, parent) => {
           let inText = false
@@ -849,7 +849,7 @@ for (const surface of SURFACES) {
   })
 
   test(`T6s the steps of a morty are marked done, doing, to come (${surface})`, () => {
-    const marks = collect(direct(surface, renderAgents), node => node.type === 'Text' && textOf(node) === '━')
+    const marks = collect(direct(surface, renderAgentDetail), node => node.type === 'Text' && textOf(node) === '━')
 
     expect(marks.map(one => one.node.props?.color)).toEqual(['success', 'success', textColor(PALETTE.blue), undefined])
   })

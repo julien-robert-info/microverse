@@ -1,4 +1,5 @@
 import type { BoardContext, NoteType, NotesItem } from '../../types/board'
+import { renderAtWork } from './agents'
 import {
   Action,
   Card,
@@ -262,6 +263,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
 
       {active === 'overview' && (
         <Box flexDirection="column" gap={1} minWidth={0}>
+          {renderAtWork(context, view.running)}
           {decided.length > 0 &&
             Card(ui, {
               children: (

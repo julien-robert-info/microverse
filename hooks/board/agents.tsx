@@ -15,6 +15,7 @@ import {
   Tabs,
   StackedBar,
   Steps,
+  air,
   cellsFor,
   roleProps,
 } from './kit'
@@ -146,75 +147,63 @@ const statePill = (ui: BoardContext['ui'], status: string) =>
 const callColor = (state: string) =>
   state === 'error' ? 'error' : state === 'running' ? 'warning' : 'success'
 
-export const renderAgents = (context: BoardContext) => {
-  const { ui } = context
+// The agents now at work on a mission, each line opening the agent's detail.
+export const renderAtWork = (context: BoardContext, agents: Pick<LightAgent, 'id'>[]) => {
+  const { ui, board, actions } = context
   const { Box, Button, Text } = ui
-  const { board, actions } = context
   const { light, checks, activity } = board
-  const agents = light?.agents?.value ?? []
   const runs = runsOf(context)
+  const shown = (light?.agents?.value ?? []).filter(agent => agents.some(one => one.id === agent.id))
+  if (shown.length === 0) {
+    return null
+  }
 
-  return (
-    <Box flexDirection="column">
-      <Text weight="semibold">{`Agents (${agents.length})`}</Text>
-      {agents.length === 0 && (
-        <Text dimColor>{light?.agents === null || light === null ? 'Unavailable.' : 'None running.'}</Text>
-      )}
-      {agents.map(agent => {
-        const seen: Activity | undefined = activity[agent.id]
-        const run = runs.find(one => one.agentId === agent.id)
-        const mission = missionOf(context, agent)
-        const branch = branchOf(context, agent.id)
-        const check = checkLine(branch === null ? undefined : checks[branch])
-        const model = run === undefined ? '' : family(run.model)
-        const facts = [
-          seen === undefined || seen.unavailable === true ? null : plural(seen.calls, 'call', 'calls'),
-          seen?.ahead === undefined || seen.ahead === null ? null : `${seen.ahead} ahead`,
-        ].filter(Boolean)
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
+        <Text {...roleProps(ui, 'heading')}>At work</Text>
+        {shown.map(agent => {
+          const seen: Activity | undefined = activity[agent.id]
+          const run = runs.find(one => one.agentId === agent.id)
+          const branch = branchOf(context, agent.id)
+          const check = checkLine(branch === null ? undefined : checks[branch])
+          const isRead = seen !== undefined && seen.unavailable !== true
+          const step = isRead && isMorty(agent.type) ? STEPS[STEP_AT[seen.step ?? ''] ?? -1] : undefined
+          const name = [kindOf(agent.type), run === undefined ? '' : family(run.model)]
+            .filter(part => part !== '')
+            .join(' · ')
+          const facts = [
+            step,
+            minutes((light?.at ?? 0) - agent.firstSeenAt),
+            isRead ? plural(seen.calls, 'call', 'calls') : null,
+            isRead && seen.ahead !== undefined && seen.ahead !== null ? `${seen.ahead} ahead` : null,
+            seen?.unavailable === true ? 'activity unavailable' : null,
+            check,
+          ].filter(part => part !== null && part !== undefined)
 
-        return (
-          <Box key={`agent:${agent.id}`} flexDirection="column" marginBottom={1}>
-            {Card(ui, {
-              children: (
-                <Box flexDirection="column" minWidth={0}>
-                  <Box flexDirection="row" gap={1} minWidth={0}>
-                    {avatarOf(ui, agent.type)}
-                    <Box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0}>
-                      <Button key={`agent:open:${agent.id}`} plain onPress={() => actions.openAgent(agent.id)}>
-                        <Text weight="semibold">{agent.type}</Text>
-                        {model !== '' && <Text dimColor>{` · ${model}`}</Text>}
-                      </Button>
-                    </Box>
-                    <Box flexShrink={0}>{statePill(ui, agent.status)}</Box>
-                  </Box>
-                  <Box flexDirection="row" gap={1} minWidth={0}>
-                    {/* One string: tests/board.test.tsx reads "running · task · 5 min". */}
-                    <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                      <Text {...roleProps(ui, 'id')} wrap="truncate">
-                        {`${agent.status} · ${mission ?? agent.description} · ${minutes((light?.at ?? 0) - agent.firstSeenAt)}`}
-                      </Text>
-                    </Box>
-                  </Box>
-                  {isMorty(agent.type) && seen !== undefined && Steps(ui, { steps: stepMarks(seen, run) })}
-                  {seen?.unavailable === true && <Text dimColor>activity unavailable</Text>}
-                  {seen !== undefined && seen.unavailable !== true && seen.lastTool !== '' && (
-                    <Box flexDirection="row" gap={1} minWidth={0}>
-                      <Box flexShrink={0}>{Pill(ui, { label: seen.lastTool, hue: toolHue(seen.lastTool) })}</Box>
-                      <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                        <Text wrap="truncate">{seen.lastSummary ?? ''}</Text>
-                      </Box>
-                    </Box>
-                  )}
-                  {facts.length > 0 && <Text dimColor>{facts.join(' · ')}</Text>}
-                  {check !== null && <Text dimColor wrap="truncate">{check}</Text>}
+          return (
+            <Button
+              key={`agent:open:${agent.id}`}
+              plain
+              label={`${name} · ${facts.join(' · ')}`}
+              onPress={() => actions.openAgent(agent.id)}
+            >
+              <Box flexDirection="row" gap={1} minWidth={0} alignItems="center">
+                {avatarOf(ui, agent.type)}
+                <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                  <Text weight="medium" wrap="truncate">{name}</Text>
+                  <Text {...roleProps(ui, 'caption')} wrap="wrap">{facts.join(' · ')}</Text>
                 </Box>
-              ),
-            })}
-          </Box>
-        )
-      })}
-    </Box>
-  )
+                {isRead && seen.lastTool !== '' && (
+                  <Box flexShrink={0}>{Pill(ui, { label: seen.lastTool, hue: toolHue(seen.lastTool) })}</Box>
+                )}
+              </Box>
+            </Button>
+          )
+        })}
+      </Box>
+    ),
+  })
 }
 
 // The detail of one agent (the drawer): brief, steps, calls, checks, usage,
