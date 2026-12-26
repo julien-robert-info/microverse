@@ -4,7 +4,7 @@ import type {
   ErrorJson,
   QuotaMetered,
 } from '../../types/board'
-import { missionOf, renderAgentDetail } from './agents'
+import { missionOf, renderAgentDetail, renderAtWork } from './agents'
 import {
   Action,
   air,
@@ -390,20 +390,9 @@ export const renderCockpit = (context: CockpitContext) => {
     </Box>
   )
 
-  // An agent of a mission is on its card; the others have only this line.
+  // An agent of a mission is on its card; the others have only this one.
   const others = agents.filter(agent => missionOf(mainContext, agent) === null)
-  const otherAgents = others.length > 0 && (
-    <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" minWidth={0}>
-      <Text {...roleProps(ui, 'secondary')}>Other agents</Text>
-      {others.map(agent =>
-        Action(ui, {
-          keyName: `agent:open:${agent.id}`,
-          label: agent.description,
-          onPress: () => actions.openAgent(agent.id),
-        }),
-      )}
-    </Box>
-  )
+  const otherAgents = renderAtWork(mainContext, others, { title: 'Other agents', isNamed: true })
 
   const cockpit = (
     <Box flexDirection="column" gap={1 + air(ui, 0.3)}>

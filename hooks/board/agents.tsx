@@ -147,8 +147,13 @@ const statePill = (ui: BoardContext['ui'], status: string) =>
 const callColor = (state: string) =>
   state === 'error' ? 'error' : state === 'running' ? 'warning' : 'success'
 
-// The agents now at work on a mission, each line opening the agent's detail.
-export const renderAtWork = (context: BoardContext, agents: Pick<LightAgent, 'id'>[]) => {
+// Agents now at work, each line opening the agent's detail. Without a mission
+// around them (`isNamed`), their description is what tells them apart.
+export const renderAtWork = (
+  context: BoardContext,
+  agents: Pick<LightAgent, 'id'>[],
+  { title = 'At work', isNamed = false } = {},
+) => {
   const { ui, board, actions } = context
   const { Box, Button, Text } = ui
   const { light, checks, activity } = board
@@ -161,7 +166,7 @@ export const renderAtWork = (context: BoardContext, agents: Pick<LightAgent, 'id
   return Card(ui, {
     children: (
       <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
-        <Text {...roleProps(ui, 'heading')}>At work</Text>
+        <Text {...roleProps(ui, 'heading')}>{title}</Text>
         {shown.map(agent => {
           const seen: Activity | undefined = activity[agent.id]
           const run = runs.find(one => one.agentId === agent.id)
@@ -169,10 +174,12 @@ export const renderAtWork = (context: BoardContext, agents: Pick<LightAgent, 'id
           const check = checkLine(branch === null ? undefined : checks[branch])
           const isRead = seen !== undefined && seen.unavailable !== true
           const step = isRead && isMorty(agent.type) ? STEPS[STEP_AT[seen.step ?? ''] ?? -1] : undefined
-          const name = [kindOf(agent.type), run === undefined ? '' : family(run.model)]
+          const who = [kindOf(agent.type), run === undefined ? '' : family(run.model)]
             .filter(part => part !== '')
             .join(' · ')
+          const name = isNamed ? agent.description : who
           const facts = [
+            isNamed ? who : null,
             step,
             minutes((light?.at ?? 0) - agent.firstSeenAt),
             isRead ? plural(seen.calls, 'call', 'calls') : null,

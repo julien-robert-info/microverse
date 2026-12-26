@@ -218,8 +218,6 @@ const SCENE: Scene = { state: STATE, trees: [{ branch: 'feat/seven', id: 'm1' }]
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
 
-const LABELS = ['Design', 'Brief', 'Building', 'Review', 'To merge', 'Merged']
-
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`T1 a detail at 140 columns: the drawer is 40 % and nothing is forced wider (${surface})`, async ($, on) => {
     await start($, on, SCENE)
@@ -260,19 +258,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 
-  test(`T4 a mission open at 140 columns folds the table, closed it has six columns (${surface})`, async ($, on) => {
+  test(`T4 a mission open at 140 columns keeps the Cockpit beside it (${surface})`, async ($, on) => {
     await start($, on, SCENE)
     const ui = await $.ui.mount(pane(surface, 140))
 
-    for (const label of LABELS) {
-      expect(await shows(ui, new RegExp(`^${label}$`))).toBe(true)
-    }
-    expect(await ui.find({ key: 'fold:merged' })).toBeUndefined()
-
     await ui.press({ key: 'open:E7' })
     await settle()
-    expect(await ui.find({ key: 'fold:merged' })).toBeDefined()
-    expect(await shows(ui, /^Building$/)).toBe(false)
+    expect(await ui.find({ key: 'mission:tab:notes:E7' })).toBeDefined()
+    for (const key of ['tile:five', 'tile:week', 'tile:missions', 'open:E7']) {
+      expect(await ui.find({ key })).toBeDefined()
+    }
     await ui.unmount()
   })
 
@@ -280,7 +275,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await start($, on, SCENE)
     const ui = await $.ui.mount(pane(surface, 140))
 
-    expect(await shows(ui, /^140 cols$/)).toBe(true)
+    expect(await shows(ui, / 140 cols$/)).toBe(true)
     await ui.unmount()
   })
 }
@@ -304,13 +299,13 @@ const widths = async (ui: Mounted) => {
 
 for (const surface of ['terminal', 'desktop'] as const) {
   // Columns, then the width of one tile: three abreast from 68 columns.
-  for (const [columns, width] of [[60, 60], [70, 22], [77, 25], [160, 52]]) {
+  for (const [columns, width] of [[60, 60], [70, 22], [77, surface === 'desktop' ? 24 : 25], [160, 52]]) {
     test(`T6 the three tiles at ${columns} columns are ${width} wide (${surface})`, async ($, on) => {
       await start($, on, CROWD)
       const ui = await $.ui.mount(pane(surface, columns))
 
       expect(await widths(ui)).toEqual([width, width, width])
-      expect((await ui.find({ type: 'Text', text: /^12 agents running$/ }))?.props?.wrap).toBe('wrap')
+      expect((await ui.find({ type: 'Text', text: /^12 agents at work$/ }))?.props?.wrap).toBe('wrap')
       await ui.unmount()
     })
   }

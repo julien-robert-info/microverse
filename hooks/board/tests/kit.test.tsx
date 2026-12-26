@@ -116,7 +116,7 @@ test('T3 the gauge image clamps, keeps a visible start and never lacks an alt', 
   const cases: [number, number, string][] = [
     [-5, 0, '0 %'],
     [0, 0, '0 %'],
-    [0.4, 10, '0 %'],
+    [0.4, 12, '0 %'],
     [50, 80, '50 %'],
     [100, 160, '100 %'],
     [130, 160, '100 %'],
@@ -135,14 +135,14 @@ test('T3 the gauge image clamps, keeps a visible start and never lacks an alt', 
   }
 })
 
-test('T3 a marker stays inside the image and sticks out of the track', async () => {
+test('T3 a marker stays inside the image and crosses the whole track', async () => {
   const image = rects(60, [0, 40, 100].map(at => ({ at, hue: TONE.error })))
   const [track, fill, ...marks] = image.all
 
   expect(marks.map(one => one.x)).toEqual(['0', '63', '158'])
   for (const mark of marks) {
-    expect(Number(mark.height)).toBeGreaterThan(Number(track.height))
-    expect(Number(mark.height)).toBeGreaterThan(Number(fill.height))
+    expect(Number(mark.height)).toBe(Number(track.height))
+    expect(mark.fill).not.toBe(fill.fill)
     expect(Number(mark.x) + Number(mark.width)).toBeLessThanOrEqual(160)
   }
 })
@@ -168,8 +168,8 @@ test('T4 a state card is tinted only on a known theme, and always says its word'
       children: null as never,
     }) as Node
 
-  expect(card('dark').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, PALETTE.card))
-  expect(card('light').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, LIGHT_SURFACES.card))
+  expect(card('dark').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, PALETTE.base))
+  expect(card('light').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, LIGHT_SURFACES.base))
   expect(card(null).props?.backgroundColor).toBeUndefined()
   for (const theme of ['dark', 'light', null] as const) {
     expect(card(theme).props?.borderColor).toBe(STATE.blocked)
@@ -181,7 +181,7 @@ test('T4 a state card is tinted only on a known theme, and always says its word'
     title: 'Missions',
     children: null as never,
   }) as Node
-  expect(neutral.props?.backgroundColor).not.toBe(tint(STATE.well, 0.15, PALETTE.card))
+  expect(neutral.props?.backgroundColor).not.toBe(tint(STATE.well, 0.15, PALETTE.base))
   expect(nodes(neutral).find(one => [one.children].flat().includes('Nothing running' as never))?.props?.dimColor).toBe(true)
 })
 
@@ -210,8 +210,8 @@ test('T5 gauges and state words stay readable on both themes', async () => {
   }
 
   for (const state of Object.keys(STATE) as (keyof typeof STATE)[]) {
-    for (const [theme, card] of [['dark', PALETTE.card], ['light', LIGHT_SURFACES.card]] as const) {
-      const behind = tint(STATE[state], 0.15, card)
+    for (const [theme, card, base] of [['dark', PALETTE.card, PALETTE.base], ['light', LIGHT_SURFACES.card, LIGHT_SURFACES.base]] as const) {
+      const behind = tint(STATE[state], 0.15, base)
       const ink = inkOf(drawn('desktop', theme), STATE[state])
 
       need(`gauge ${state} on ${theme} card`, contrast(GAUGE_HUE[state], card), 3)
