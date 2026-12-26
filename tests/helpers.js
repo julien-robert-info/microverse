@@ -24,6 +24,9 @@ const emptyHome = mkdtempSync(join(tmpdir(), "microverse-nohome-"));
 // No promotion unless a test names its own events file: the shipped one is
 // dated, and no expected value may depend on the day the tests run.
 process.env.MICROVERSE_EVENTS_FILE = join(emptyHome, "no-events.json");
+// Under Windows the VS Code extension file is searched in APPDATA, which a
+// temporary HOME does not move.
+process.env.APPDATA = join(emptyHome, "AppData", "Roaming");
 // Nor the declarations of whoever runs them.
 process.env.MICROVERSE_USER_EVENTS_FILE = join(emptyHome, "no-declarations.json");
 const script = (name, args, cwd, env) =>
@@ -99,7 +102,7 @@ function makeAccount() {
   return {
     home,
     data,
-    env: { HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: data },
+    env: { HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), CLAUDE_PLUGIN_DATA: data },
     // The directory of a project, which is also the working directory of a script run "in" it.
     project(name) {
       mkdirSync(join(home, name), { recursive: true });
