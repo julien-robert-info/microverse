@@ -2312,3 +2312,49 @@ test('what opens is scrolled to, and closing a detail goes back to what opened i
   expect(await after('tab:settings')).toEqual(['start'])
   await ui.unmount()
 })
+
+// ---- Drawing again ---------------------------------------------------------
+
+test('a draw with nothing new gives the last tree, and any change draws afresh', async ($, on) => {
+  let reads = 0
+  on('state.get', { key: 'answer' }, ($, e, next) => {
+    reads += 1
+    return next(e)
+  })
+  await start($, on, FOUR)
+  // One read for the version, a second one only when the tree is drawn afresh.
+  const drawnAfresh = async (surface: 'desktop' | 'terminal', columns: number) => {
+    reads = 0
+    const ui = await $.ui.mount(pane(surface, columns))
+    // Each draw numbers its handlers anew, a kept tree included.
+    const tree = JSON.stringify(await ui.drawn()).replace(/"handle":\d+/g, '')
+    const isFresh = reads > 1
+    await ui.unmount()
+    return { isFresh, tree }
+  }
+
+  const first = await drawnAfresh('desktop', 160)
+  const again = await drawnAfresh('desktop', 160)
+  expect(first.isFresh).toBe(true)
+  expect(again.isFresh).toBe(false)
+  expect(again.tree).toBe(first.tree)
+  expect((await drawnAfresh('desktop', 77)).isFresh).toBe(true)
+  expect((await drawnAfresh('terminal', 77)).isFresh).toBe(true)
+})
+
+test('a press on a kept tree acts on the current values', async ($, on) => {
+  await start($, on, FOUR)
+  const first = await $.ui.mount(pane('desktop', 160))
+  await first.unmount()
+  const ui = await $.ui.mount(pane('desktop', 160))
+  const kept = JSON.stringify(await ui.drawn())
+  await tap(ui, 'focus:Q98')
+  await settle()
+  const unfolded = JSON.stringify(await ui.drawn())
+  await tap(ui, 'answer:Q98:a')
+  await settle()
+
+  expect(unfolded === kept).toBe(false)
+  expect(JSON.stringify(await ui.drawn()) === unfolded).toBe(false)
+  await ui.unmount()
+})
