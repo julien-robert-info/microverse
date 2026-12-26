@@ -265,8 +265,8 @@ number is never reused.
 
 In the state file a pending question is one bullet,
 `- Q<n> (notes/<mission>.md) : <title>`; the board panel reads it with the
-question's block in that notes file and fills the user's answers into their input
-box, several at once (`Q97 b, Q98 a`) for one message; with an answer in the
+question's block in that notes file and sends the user's answers to the conversation,
+or fills their input box, several at once (`Q97 b, Q98 a`) in one message; with an answer in the
 user's own words, one answer per line.
 
 ### What remains to ask
