@@ -230,10 +230,10 @@ test("T4 orch-quota, orch-reading, the status line and --install leave the quoca
 
 const COPY_VERSION = Number(/^const COPY_VERSION = (\d+);$/m.exec(readFileSync(STATUSLINE, "utf8"))[1]);
 
-test("a version 1 copy of the status line is replaced, the quoca plugin's is not", () => {
-  assert.equal(COPY_VERSION, 2);
+test("an older copy of the status line is replaced, the quoca plugin's is not", () => {
+  assert.equal(COPY_VERSION, 3);
   const acc = account();
-  const older = "const COPY_VERSION = 1;\n// a copy\n";
+  const older = "const COPY_VERSION = 2;\n// a copy\n";
   const mine = put(join(acc.microverse, "statusline.js"), older);
   const theirs = put(join(acc.quoca, "statusline.js"), older);
   assert.equal(inHome(acc, () => statusline.refreshInstalled()), true);
@@ -353,7 +353,7 @@ test("the newer mode marker wins, the own one on a tie, a future quoca one is ig
 });
 
 const weekResets = () => epoch(25 * HOUR);
-const weekReading = (used, resets) => ({ v: 1, at: Date.now() - 2 * HOUR, week: { used, resetsAt: resets * 1000 } });
+const weekReading = (used, resets, ago = 2 * HOUR) => ({ v: 1, at: Date.now() - ago, week: { used, resetsAt: resets * 1000 } });
 const ownLines = (acc) => historyOf(acc.microverse).map((l) => [l.used, l.reset]);
 
 test("T7 the first reading of a session known to quoca alone is judged against quoca's", () => {
@@ -399,6 +399,65 @@ test("T8 the own reading of a session is its previous one, even unreadable", () 
     say(torn, 48);
     assert.deepEqual(ownLines(torn), [[48, undefined]], `${session}: torn own file`);
   }
+});
+
+// A history of one window and the reading files of one session, per folder.
+const weekLine = (resets, ago, used, extra) => ({ v: 1, at: Date.now() - ago, type: "seven-day", used, resetsAt: resets * 1000, ...extra });
+const sessionFile = (folder, session) => join(folder, "statusline", `${session}.json`);
+
+test("a reset only quoca has recorded since is seen by an idle microverse session", () => {
+  const resets = weekResets();
+  const acc = account();
+  put(sessionFile(acc.microverse, "s1"), weekReading(50, resets, 20 * HOUR));
+  putHistory(acc.microverse, [weekLine(resets, 20 * HOUR, 50)]);
+  put(sessionFile(acc.quoca, "s1"), weekReading(93, resets, 5 * HOUR));
+  putHistory(acc.quoca, [weekLine(resets, 5 * HOUR, 93)]);
+  render(acc, "s1", 45, resets);
+  assert.deepEqual(ownLines(acc), [[50, undefined], [45, true]]);
+  assert.equal(report(acc).counters.week.used, 45);
+});
+
+test("a reset quoca already saw is not written again over a fresher value", () => {
+  const resets = weekResets();
+  const acc = account();
+  put(sessionFile(acc.microverse, "s1"), weekReading(93, resets, 30 * HOUR));
+  putHistory(acc.microverse, [weekLine(resets, 30 * HOUR, 93)]);
+  put(sessionFile(acc.quoca, "s1"), weekReading(45, resets, 8 * HOUR));
+  putHistory(acc.quoca, [weekLine(resets, 8 * HOUR, 45, { reset: true })]);
+  put(sessionFile(acc.quoca, "s2"), weekReading(60, resets));
+  putHistory(acc.quoca, [weekLine(resets, 8 * HOUR, 45, { reset: true }), weekLine(resets, 2 * HOUR, 60)]);
+  render(acc, "s1", 45, resets);
+  assert.deepEqual(ownLines(acc), [[93, undefined]]);
+  assert.equal(report(acc).counters.week.used, 60);
+});
+
+test("orch-reading judges a reset against the newer reading too", () => {
+  const resets = weekResets();
+  const acc = account();
+  put(sessionFile(acc.microverse, "desktop"), weekReading(93, resets, 30 * HOUR));
+  put(sessionFile(acc.quoca, "desktop"), weekReading(45, resets, 8 * HOUR));
+  putHistory(acc.quoca, [weekLine(resets, 30 * HOUR, 93), weekLine(resets, 8 * HOUR, 45, { reset: true })]);
+  record(acc, 47, resets);
+  assert.deepEqual(ownLines(acc), [[47, undefined]]);
+});
+
+test("a reading that is older, tied, future-dated or unreadable does not judge a reset", () => {
+  const resets = weekResets();
+  const at = Date.now() - 2 * HOUR;
+  const said = (used, when) => ({ v: 1, at: when, week: { used, resetsAt: resets * 1000 } });
+  const after = (own, other) => {
+    const acc = account();
+    put(sessionFile(acc.microverse, "s1"), own);
+    put(sessionFile(acc.quoca, "s1"), other);
+    render(acc, "s1", 45, resets);
+    return ownLines(acc);
+  };
+  assert.deepEqual(after(said(50, at), said(93, at - HOUR)), [], "older");
+  assert.deepEqual(after(said(50, at), said(93, at)), [], "tie");
+  assert.deepEqual(after(said(50, at), said(93, Date.now() + HOUR)), [], "future");
+  assert.deepEqual(after(said(50, at), "{"), [], "other unreadable");
+  assert.deepEqual(after("{", said(93, at)), [[45, true]], "own unreadable");
+  assert.deepEqual(after(said(93, Date.now() + HOUR), said(50, at)), [], "own future");
 });
 
 test("the status line names the two folders, the marker is written in the own one", () => {

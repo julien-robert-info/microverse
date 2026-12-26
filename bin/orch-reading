@@ -95,8 +95,9 @@ function main() {
 
   const reading = { v: 1, at: now, ...(five && { five }), ...(week && { week }) };
 
-  // The previous reading is read before the write replaces it.
+  // The previous readings are read before the write replaces them.
   const previous = statusline.previousReading(SESSION);
+  const latest = statusline.latestReading(SESSION, now);
 
   // `get_usage` is live: a value clearly under the one the pacing holds means
   // the counter was reset. Read before the write as well.
@@ -116,7 +117,7 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  const lines = statusline.historyLines(reading, previous, counted);
+  const lines = statusline.historyLines(reading, previous, counted, latest);
   statusline.appendHistory(lines);
 
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");

@@ -258,12 +258,21 @@ the reader.
 A `reset` line counts only when it is 10 points or more under the highest value
 read since the previous reset; the readings before it are then ignored.
 
-A line is written only when the counter rose: first value of a session for that
-counter, a new window (reset moved by an hour or more), or a strictly higher
-rounded value than the session's previous reading. Repeats and falls append
-nothing. That previous reading is the session's file in this folder; the one
-of `~/.claude/quoca/` serves only when there is none here, so a file that
-exists but cannot be read means no previous reading.
+A line is written only when the counter rose or was reset: first value of a
+session for that counter, a new window (reset moved by an hour or more), a
+strictly higher rounded value than the session's previous reading, or a reset.
+Repeats and smaller falls append nothing. The two questions read the session's
+files differently:
+
+- **Rise:** the previous reading is the session's file in this folder; the one
+  of `~/.claude/quoca/` serves only when there is none here, so a file that
+  exists but cannot be read means no previous reading.
+- **Reset:** the fall is measured from the newer of the session's two files (by
+  `at`), this folder's on a tie. An unreadable or future-dated file does not
+  compete. `orch-reading` also measures it from the value the pacing holds.
+
+Known limit: a session left idle since before a reset that another session saw
+still redisplays its old value, which can then be read as a rise.
 
 ### 2.3 Marker: `~/.claude/microverse/quota-mode.json`
 

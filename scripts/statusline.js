@@ -33,7 +33,7 @@ const { join } = require("node:path");
 
 // Raise it at each change of this file: the installed copy is only replaced by
 // a version at least as high, and several sources may install it.
-const COPY_VERSION = 2;
+const COPY_VERSION = 3;
 
 // The folder written, under ~/.claude, and the one of the quoca plugin, only
 // read. Other scripts take both from dataDir() and otherDir().
@@ -139,9 +139,8 @@ function writeReading(session, reading) {
   }
 }
 
-// The session's last reading, null when unknown: the own folder's and, only when
-// it has no file for the session, the other's, so that a reset or a stale value
-// is still judged against what the session said before.
+// The reading a rise is judged against, null when unknown: the own folder's and,
+// only when it has no file for the session, the other's.
 function previousReading(session) {
   for (const base of [dataDir(), otherDir()]) {
     try {
@@ -151,6 +150,21 @@ function previousReading(session) {
     }
   }
   return null;
+}
+
+// The reading a reset is judged against: the newer of the two folders' for the
+// session, the own one on a tie, null when there is none. The own folder alone
+// would miss a reset when only the other one recorded the session since. A
+// reading that is unreadable or dated in the future does not compete.
+function latestReading(session, now = Date.now()) {
+  let latest = null;
+  for (const base of [dataDir(), otherDir()]) {
+    try {
+      const data = JSON.parse(readFileSync(join(readingsDir(base), `${session}.json`), "utf8"));
+      if (data && data.v === 1 && isNum(data.at) && data.at <= now && (!latest || data.at > latest.at)) latest = data;
+    } catch {}
+  }
+  return latest;
 }
 
 // The readings of all sessions, those of the own folder then those of the other:
@@ -211,15 +225,16 @@ const RESET_DROP = 10;
 // The counters of `reading` worth a history line given the session's previous
 // reading (null when it had none): a counter the previous one lacked, a new
 // window (reset moved by an hour or more), a higher value, or a counter reset
-// inside the window. Values are compared as the integers stored, so a repeat of
+// inside the window. The reset is judged against `latest`, which may differ from
+// `previous` (see latestReading). Values are compared as the integers stored, so a repeat of
 // 64.6 appends nothing.
 //
 // The values one session receives only move forward in time, so a clear fall
-// from its own previous reading is a reset, not a stale value; its line carries
+// from the session's latest reading is a reset, not a stale value; its line carries
 // `reset: true`. `counted` (same shape as a reading) is the value the pacing
 // holds: only a caller whose reading is known to be live may pass it. A value
 // above it is written too, even when the session's own previous one was higher.
-function historyLines(reading, previous, counted = null) {
+function historyLines(reading, previous, counted = null, latest = previous) {
   const out = [];
   for (const [type, key] of [["five-hour", "five"], ["seven-day", "week"]]) {
     const cur = reading[key];
@@ -227,7 +242,8 @@ function historyLines(reading, previous, counted = null) {
     const used = Math.min(100, Math.max(0, Math.round(cur.used)));
     const prev = previous && previous.v === 1 ? previous[key] : null;
     const known = prev && isNum(prev.used) && isNum(prev.resetsAt);
-    const fell = [known ? prev : null, counted && counted[key]].some(
+    const last = latest && latest.v === 1 ? latest[key] : null;
+    const fell = [last && isNum(last.used) && isNum(last.resetsAt) ? last : null, counted && counted[key]].some(
       (w) => w && Math.abs(cur.resetsAt - w.resetsAt) < HOUR && Math.round(w.used) - used >= RESET_DROP,
     );
     const live = counted && counted[key];
@@ -373,12 +389,13 @@ function main() {
   try {
     const reading = readingOf(input);
     if (reading) {
-      // The previous reading is read before anything is written; the history
+      // The previous readings are read before anything is written; the history
       // goes first so that a failing session file does not lose it.
       const previous = previousReading(input.session_id);
+      const latest = latestReading(input.session_id);
       if (typeof input.session_id === "string" && SESSION_ID.test(input.session_id)) {
         try {
-          appendHistory(historyLines(reading, previous));
+          appendHistory(historyLines(reading, previous, null, latest));
         } catch {}
       }
       writeReading(input.session_id, reading);
@@ -394,4 +411,4 @@ if (require.main === module) {
   process.exitCode = 0;
 }
 
-module.exports = { dataDir, otherDir, readingsDir, historyDir, historyLines, appendHistory, readHistory, readingOf, formatLine, writeReading, previousReading, readReadings, install, refreshInstalled };
+module.exports = { dataDir, otherDir, readingsDir, historyDir, historyLines, appendHistory, readHistory, readingOf, formatLine, writeReading, previousReading, latestReading, readReadings, install, refreshInstalled };
