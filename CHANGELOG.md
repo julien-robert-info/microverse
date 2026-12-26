@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Board: the Missions and Quota tabs are drawn much faster when there are many missions and long notes, which made scrolling jerky. On Desktop the buttons and the active tab have square corners instead of a pill shape.
+- Board: scrolling is less jerky. The app asks for the whole panel again at each scroll step, and the Board now gives back its last drawing while nothing changed; the Missions and Quota tabs are also drawn much faster when there are many missions and long notes. On Desktop the buttons and the active tab have square corners instead of a pill shape.
 
 - Board: the week says how many points it is ahead of or behind the expected pace, on the Cockpit tile and in the Quota tab.
 

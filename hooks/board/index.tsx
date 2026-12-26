@@ -24,6 +24,7 @@ import { safeBranch } from './brief'
 import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
 import { readFacts, readMissions } from './notes'
+import { keepLast } from './redraw'
 import {
   captureBrief,
   readActivity,
@@ -247,6 +248,24 @@ const recordQuota = async ($: EngineInterface) => {
 const stop = (run: Run) => {
   run.cancel?.()
   run.cancel = undefined
+}
+
+// Where each value the cockpit draws stands. Read at every draw, kept tree or not: the reads are
+// what makes the engine draw again after a write. The time of the light reading tells two sessions
+// apart when their versions agree. The keys are spelled out for `plugin validate`.
+const versionsOf = async ($: EngineInterface) => {
+  const held = await Promise.all([
+    $.state.get({ plugin: 'microverse', key: 'light' }),
+    $.state.get({ plugin: 'microverse', key: 'heavy' }),
+    $.state.get({ plugin: 'microverse', key: 'view' }),
+    $.state.get({ plugin: 'microverse', key: 'checks' }),
+    $.state.get({ plugin: 'microverse', key: 'answer' }),
+    $.state.get({ plugin: 'microverse', key: 'outbox' }),
+    $.state.get({ plugin: 'microverse', key: 'activity' }),
+    $.state.get({ plugin: 'microverse', key: 'settings' }),
+    $.state.get({ plugin: 'microverse', key: 'quota' }),
+  ])
+  return [...held.map(({ version }) => version), held[0].value?.at]
 }
 
 const isPaneOpen = async ($: EngineInterface) =>
@@ -1558,6 +1577,8 @@ export const register: Register = (on, options) => {
     return result
   }).catch(($, e, next) => next(e))
 
+  const lastDraw = keepLast<ReturnType<typeof renderCockpit>>()
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
     if ((run.mode ?? (await modeOf($, await $.session.root()))) === 'hub') {
@@ -1569,6 +1590,16 @@ export const register: Register = (on, options) => {
         actions: hubActions($, run),
         look: lookFor(e.surface, await readTheme(() => $.config.list())),
       })
+    }
+    const theme = await readTheme(() => $.config.list())
+    const columns = e.props.bodyColumns
+    const versions = await versionsOf($)
+    const { tab } = await read($, viewAtom)
+    const engineRows = tab === 'settings' ? await engineRowsOf($) : undefined
+    const key = JSON.stringify([versions, engineRows, theme, columns, e.surface])
+    const kept = lastDraw.find(key)
+    if (kept !== undefined) {
+      return kept
     }
     const [light, heavy, view, checks, answer, outbox, activity, settings] = [
       await read($, lightAtom),
@@ -1658,28 +1689,31 @@ export const register: Register = (on, options) => {
       ...agentActions($, watch),
     }
     // Logged when the width changes, not at every redraw.
-    if (run.columns !== e.props.bodyColumns) {
-      run.columns = e.props.bodyColumns
-      $.ui.log(`board: bodyColumns ${e.props.bodyColumns}`, { to: 'debug' })
+    if (run.columns !== columns) {
+      run.columns = columns
+      $.ui.log(`board: bodyColumns ${columns}`, { to: 'debug' })
     }
 
-    return renderCockpit({
-      ui,
-      board: {
-        light,
-        heavy,
-        quota,
-        view,
-        checks,
-        answer,
-        outbox,
-        activity: activity as Record<string, Activity>,
-        settings,
-        engineRows: view.tab === 'settings' ? await engineRowsOf($) : undefined,
-      },
-      columns: e.props.bodyColumns,
-      actions,
-      look: lookFor(e.surface, await readTheme(() => $.config.list())),
-    })
+    return lastDraw.keep(
+      key,
+      renderCockpit({
+        ui,
+        board: {
+          light,
+          heavy,
+          quota,
+          view,
+          checks,
+          answer,
+          outbox,
+          activity: activity as Record<string, Activity>,
+          settings,
+          engineRows,
+        },
+        columns,
+        actions,
+        look: lookFor(e.surface, theme),
+      }),
+    )
   })
 }
