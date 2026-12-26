@@ -405,6 +405,13 @@ export const innerOf = (ui: BoardUi, width: number) => {
   }
 }
 
+// A gauge as wide as the zone it sits in, `columns` cells across.
+export const widthOf = (columns: number) => {
+  const cells = Math.max(10, columns)
+
+  return { cells, pixels: cells * CELL_PIXELS }
+}
+
 // A thin line between two rows of a card. A terminal has only whole lines, so it
 // draws none.
 export const SplitLine = (ui: BoardUi, keyName: string) => {
