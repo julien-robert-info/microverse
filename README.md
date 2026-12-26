@@ -173,10 +173,14 @@ comes from (`orch-config`), and edits the common ones in two steps: pick or type
 a value, then press `Apply`. The write goes through the same setting as
 `/config`, so it applies to every project; a value another file overrides, or a
 line the engine will not write, is shown read-only. Missions, questions and
-agents have their own lists and detail views. On a question you pick an option or
-type your own words, and nothing leaves until you press `Send N answers`: the
-message then goes to this conversation, and each question shows how far it got
-(waiting, sent, read). Before Claude Code 2.1.354, or when a send is dropped, the
+agents have their own lists and detail views. Pending questions are answered one
+after the other: one is open with its context and its options, the others take a
+row each, and picking an answer opens the next. `More context` shows the whole
+explanation, with the reason for the recommendation when the question's block
+gives one. On a question you pick an option or type your own words, and nothing
+leaves until you press `Send N answers`: the message then goes to this
+conversation, and each question shows how far it got (waiting, sent, read).
+Before Claude Code 2.1.354, or when a send is dropped, the
 answers are written in your input box for you to send. A send that cannot be
 confirmed is never repeated by itself: the Board offers to put it in the input
 box or to dismiss it. The mod is
