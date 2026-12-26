@@ -1976,7 +1976,8 @@ test('T1 the open question is the stored one while pending, else the first witho
   }
   expect(open(undefined, ['Q1', 'Q3'], [line('Q2', 'sent')])).toBeNull()
   expect(open('Q9', ['Q1', 'Q2', 'Q3'])).toBeNull()
-  expect(open(null)).toBeNull()
+  expect(open(null)).toBe('Q1')
+  expect(open(null, ['Q1', 'Q2', 'Q3'])).toBeNull()
   // Read before this reading began: Q1 is open to an answer again.
   expect(open(undefined, [], [line('Q1', 'read', 5)])).toBe('Q1')
   expect(open('Q2', [], [line('Q1', 'read', 5)])).toBe('Q2')
@@ -2026,6 +2027,23 @@ for (const surface of ALL) {
     await tap(ui, 'focus:Q99')
     await tap(ui, 'answer:Q99:a')
     expect(await openIn(ui)).toEqual(['Q96'])
+    await ui.unmount()
+  })
+
+  test(`T2 a question arriving after all are answered opens (${surface})`, async ($, on) => {
+    const { files, clock } = await start($, on, {
+      'CLAUDE.local.md': STATE('- Q96 (notes/E9.md) : un'),
+      'notes/E9.md': BLOCK('Q96', RECOMMENDED),
+    })
+    const ui = await $.ui.mount({ ...pane('desktop', WIDE), surface })
+
+    await tap(ui, 'answer:Q96:a')
+    expect(await openIn(ui)).toEqual([])
+    files[`${ROOT}/notes/E10.md`] = other('Q97', 'b')
+    files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q96 (notes/E9.md) : un', '- Q97 (notes/E10.md) : deux')
+    await clock.advance(1_000)
+    await tap(ui, 'refresh')
+    expect(await openIn(ui)).toEqual(['Q97'])
     await ui.unmount()
   })
 

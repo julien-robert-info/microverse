@@ -535,7 +535,7 @@ const isUnanswered = (
 ) => ![...picks, ...boxed(items)].some(one => one.question === id) && !isLocked(items, id, readingAt)
 
 // The question the list shows in full. `stored` is the one the user opened, kept
-// while it is pending so that a redraw does not move it; null closes every row.
+// while it is pending so that a redraw does not move it.
 export const openQuestionId = (
   stored: string | null | undefined,
   pending: PendingQuestion[],
@@ -543,11 +543,9 @@ export const openQuestionId = (
   items: OutboxItem[],
   readingAt: number | undefined,
 ): string | null => {
-  if (stored === null || pending.some(one => one.id === stored)) {
-    return stored ?? null
-  }
+  const kept = pending.find(one => one.id === stored)
 
-  return pending.find(one => isUnanswered(one.id, picks, items, readingAt))?.id ?? null
+  return (kept ?? pending.find(one => isUnanswered(one.id, picks, items, readingAt)))?.id ?? null
 }
 
 // The next question without an answer after `id`, then from the start.

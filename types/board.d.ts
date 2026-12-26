@@ -323,8 +323,8 @@ export type View = {
   detail: { kind: DetailKind; id: string } | null
   // Keys of the folds flipped from their default.
   toggled: string[]
-  // The question opened in the list. Absent: the first one without an answer.
-  // Null: none.
+  // The question opened in the list. Absent or null: the first one without an
+  // answer.
   question?: string | null
 }
 
