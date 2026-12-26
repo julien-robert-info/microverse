@@ -432,6 +432,7 @@ type Direct = {
   fiveLimit?: number
   level?: string
   delta?: number | null
+  weekResetsAt?: string
   questions?: number
   // Null: the roster could not be read.
   agents?: number | null
@@ -460,6 +461,7 @@ const direct = (scene: Direct = {}): Node => {
     fiveLimit = 90,
     level = 'launch',
     delta = -5,
+    weekResetsAt = '2026-01-04T09:00:00Z',
     questions = 0,
     agents = 0,
     rows = [],
@@ -480,7 +482,14 @@ const direct = (scene: Direct = {}): Node => {
           ...base.quota,
           limits: { target: 95, reserve: 30, reserveDays: 5, fiveHour: fiveLimit },
           advice: { level, text: 'Advice', more: 0 },
-          pace: delta === null ? null : { expected: 40, actual: 40 + delta, delta, left: 63 },
+          counters: {
+            five: null,
+            week:
+              week === undefined
+                ? null
+                : { used: week, resetsAt: Date.parse('2026-01-04T09:00:00Z'), observedAt: START, source: 'statusline' },
+          },
+          pace: delta === null ? null : { expected: (week ?? 40) - delta, actual: week ?? 40, delta, left: 63 },
         }
   const pending = Array.from({ length: questions }, (_, index) => ({
     id: 'Q' + (index + 1),
@@ -489,7 +498,7 @@ const direct = (scene: Direct = {}): Node => {
   }))
   const rateLimits = [
     ...(five === undefined ? [] : [{ kind: 'five_hour', percentUsed: five, resetsAt: '2026-01-01T22:40:00Z' }]),
-    ...(week === undefined ? [] : [{ kind: 'seven_day', percentUsed: week, resetsAt: '2026-01-04T09:00:00Z' }]),
+    ...(week === undefined ? [] : [{ kind: 'seven_day', percentUsed: week, resetsAt: weekResetsAt }]),
   ]
   const board = {
     light: {
@@ -589,9 +598,13 @@ test('T1 the week word: advice before pace, pace before the raw value', () => {
     [{}, 'No reading', null],
     [{ week: 20, level: 'stop', delta: -5 }, 'Target reached', 'blocked'],
     [{ week: 20, level: 'week-limit', delta: -5 }, 'Near the target', 'waiting'],
-    [{ week: 20, delta: 5 }, 'On pace', 'well'],
-    [{ week: 20, delta: 6 }, 'Ahead of pace', 'waiting'],
-    [{ week: 95, delta: -3 }, 'On pace', 'well'],
+    [{ week: 20, delta: 0 }, 'On pace', 'well'],
+    [{ week: 20, delta: 1 }, '1 point ahead of pace', 'well'],
+    [{ week: 20, delta: 5 }, '5 points ahead of pace', 'well'],
+    [{ week: 20, delta: 6 }, '6 points ahead of pace', 'waiting'],
+    [{ week: 95, delta: -3 }, '3 points behind pace', 'well'],
+    // The live reading is in the window after the one the pace was read for.
+    [{ week: 2, delta: -90, weekResetsAt: '2026-01-10T09:00:00Z' }, 'OK', 'well'],
     [{ week: 69, delta: null }, 'OK', 'well'],
     [{ week: 70, delta: null }, 'High', 'waiting'],
     [{ week: 90, failed: true }, 'Very high', 'blocked'],

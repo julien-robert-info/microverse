@@ -27,6 +27,9 @@ import {
   ageNote,
   asOf,
   counterOf,
+  expectedOf,
+  gapOf,
+  gapWords,
   readingOf,
   shownQuota,
   type Reading,
@@ -213,14 +216,13 @@ const weekVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefin
   if (quota?.advice.level === 'week-limit') {
     return { state: 'waiting', word: 'Near the target' }
   }
-  const delta = quota?.pace?.delta
-  if (delta === undefined || !Number.isFinite(delta)) {
+  const expected = expectedOf(quota, reading)
+  if (expected === undefined) {
     return rawVerdict(reading.percent)
   }
+  const gap = gapOf(reading.percent, expected)
 
-  return delta > AHEAD
-    ? { state: 'waiting', word: 'Ahead of pace' }
-    : { state: 'well', word: 'On pace' }
+  return { state: gap > AHEAD ? 'waiting' : 'well', word: gapWords(gap) }
 }
 
 export const renderCockpit = (context: CockpitContext) => {
