@@ -19,7 +19,7 @@ import {
   withLook,
   type Look,
 } from './kit'
-import { readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
+import { gitReading, readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
 import { renderMissionDetail } from './mission-detail'
 import { renderGestures } from './gestures'
 import { renderQuestionDetail, renderQuestions } from './questions'
@@ -334,10 +334,10 @@ export const renderCockpit = (context: CockpitContext) => {
     })
   }
 
-  // No state file is no count, not a count of zero. Git alone tells the merged
-  // missions: no figure before it is read.
+  // No state file is no count, not a count of zero.
   const hasTable = light?.missions !== undefined && light.missions.stateStamp !== null
-  const isCounted = hasTable && heavy !== null
+  const reading = gitReading(board)
+  const isCounted = hasTable && reading === 'read'
   const { all } = standingsOf(board)
   const current = underWay(all).length
   const ready = readyToLaunch(all)
@@ -352,7 +352,7 @@ export const renderCockpit = (context: CockpitContext) => {
         : agents.length === 0
           ? 'No agent at work'
           : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} at work`,
-      ...(isCounted ? [`${ready} ready to launch`] : hasTable ? ['Loading…'] : []),
+      ...(isCounted ? [`${ready} ready to launch`] : hasTable ? [reading === 'failed' ? 'Read failed' : 'Loading…'] : []),
     ],
   })
 

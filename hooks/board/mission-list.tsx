@@ -76,6 +76,23 @@ const questionsOf = (pending: PendingQuestion[], view: MissionView, views: Missi
 
 export type Standing = { view: MissionView; standing: MissionState }
 
+// Git alone tells the merged missions: until it has been read once, every one
+// of them would show as under way. A later failure keeps the last reading.
+export const gitReading = (board: BoardData): 'read' | 'loading' | 'failed' =>
+  board.heavy?.status?.value !== undefined ? 'read' : board.heavy?.failure ? 'failed' : 'loading'
+
+const unread = ({ ui, board }: BoardContext) => {
+  const { Text } = ui
+
+  return (
+    <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+      {gitReading(board) === 'failed'
+        ? 'The missions could not be read. Refresh to try again.'
+        : 'Loading the missions…'}
+    </Text>
+  )
+}
+
 export const standingsOf = (board: BoardData): { all: Standing[]; loose: number } => {
   const { views, loose } = viewsOf(board)
   const pending = board.light?.questions?.pending ?? []
@@ -258,9 +275,8 @@ export const renderMissionCards = (context: BoardContext) => {
   if (board.light?.missions === undefined) {
     return null
   }
-  // Git alone tells the merged missions: before it is read they would all show.
-  if (board.heavy === null) {
-    return <Text {...roleProps(ui, 'secondary')}>Loading the missions…</Text>
+  if (gitReading(board) !== 'read') {
+    return unread(context)
   }
   const own = underWay(standingsOf(board).all)
   const gap = isDesktop(ui) ? 2 : 1
@@ -475,6 +491,9 @@ export const renderMissions = (context: BoardContext) => {
     return null
   }
   const { all, loose } = standingsOf(board)
+  if (all.length > 0 && gitReading(board) !== 'read') {
+    return unread(context)
+  }
   const open = all.filter(one => one.view.column !== 'merged')
   const current = [...open.filter(one => !one.view.row.isRange), ...open.filter(one => one.view.row.isRange)]
   // Latest merge first; rows without a date keep the table's order, newest

@@ -444,6 +444,9 @@ type Direct = {
   building?: string
   // The first git read has not ended.
   loading?: boolean
+  // It ended without an answer.
+  gitFailed?: boolean
+  tab?: string
 }
 
 const direct = (scene: Direct = {}): Node => {
@@ -465,6 +468,8 @@ const direct = (scene: Direct = {}): Node => {
     briefed = [],
     building,
     loading = false,
+    gitFailed = false,
+    tab = 'cockpit',
   } = scene
   const base = status(off ? { off: 'quota_mode=off' } : {})
   const quota = failed
@@ -522,8 +527,12 @@ const direct = (scene: Direct = {}): Node => {
     activity: {},
     checks: {},
     answer: { sent: [] },
-    heavy: loading ? null : { status: { value: { ...base, quota }, at: START } },
-    view: { tab: 'cockpit', detail, toggled: [], answers: {}, picks: {}, sent: [] },
+    heavy: loading
+      ? null
+      : gitFailed
+        ? { project: '/p', status: null, failure: 'orch-status: exit 1' }
+        : { status: { value: { ...base, quota }, at: START } },
+    view: { tab, detail, toggled: [], answers: {}, picks: {}, sent: [] },
   }
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button', Link: 'Link', ...(surface === 'desktop' ? { Svg: 'Svg' } : {}) } as never,
@@ -622,6 +631,27 @@ test('T2 before git is read, no mission is counted nor drawn', () => {
   expect(tileOf(tree, 'missions')).toEqual(['Missions', '—', '1 agent at work', 'Loading…'])
   expect(texts(tree)).toContain('Loading the missions…')
   expect(texts(direct(scene))).not.toContain('Loading the missions…')
+})
+
+test('T2 when the first git read fails, the missions say so and none is counted', () => {
+  const rows = [{ id: 'A1', isRange: false, branch: 'feat/a1', title: 'in progress', hashes: [], sections: [] }]
+  const tree = direct({ rows, building: 'A1', gitFailed: true })
+
+  expect(tileOf(tree, 'missions')).toEqual(['Missions', '—', '1 agent at work', 'Read failed'])
+  expect(texts(tree)).toContain('The missions could not be read. Refresh to try again.')
+})
+
+test('T2 the Missions tab lists nothing before git is read', () => {
+  const rows = [{ id: 'A1', isRange: false, branch: 'feat/a1', title: 'in progress', hashes: [], sections: [] }]
+  const scene: Direct = { rows, building: 'A1', tab: 'missions' }
+  const loading = texts(direct({ ...scene, loading: true }))
+  const failed = texts(direct({ ...scene, gitFailed: true }))
+
+  expect(loading).toContain('Loading the missions…')
+  expect(loading).not.toContain('In progress')
+  expect(failed).toContain('The missions could not be read. Refresh to try again.')
+  expect(failed).not.toContain('In progress')
+  expect(texts(direct(scene))).toContain('In progress')
 })
 
 test('T6 under 60 columns a terminal draws each tile as one line without a frame', () => {
