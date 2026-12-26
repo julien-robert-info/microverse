@@ -9,14 +9,9 @@ import {
   Action,
   air,
   isDesktop,
-  Card,
-  Gauge,
-  Legend,
   Pill,
   Tabs,
-  StackedBar,
   StatTile,
-  cellsFor,
   lookFor,
   roleProps,
   withLook,
@@ -31,7 +26,6 @@ import {
   asOf,
   counterOf,
   readingOf,
-  runningOf,
   shownQuota,
   type Reading,
 } from './quota'
@@ -44,11 +38,9 @@ export const WIDE_AT = 130
 // The drawer takes 40 % of the row; the gap between the two zones is 2 columns.
 const DRAWER_SHARE = 0.4
 const GAP_COLUMNS = 2
-// A vitals card is at least this wide (borders and padding included).
-const CARD_MIN = 28
 // Under this width the three tiles stack instead of sitting side by side.
 const TILE_MIN = 22
-const TILES_ROW_MIN = 3 * TILE_MIN + 2
+export const TILES_ROW_MIN = 3 * TILE_MIN + 2
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MINUTE = 60_000
@@ -68,7 +60,7 @@ const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms
 const dayOf = (ms: number) =>
   `${new Date(ms).getFullYear()}-${pad(new Date(ms).getMonth() + 1)}-${pad(new Date(ms).getDate())}`
 
-const resetOf = (kind: 'five' | 'week', ms: number | undefined) =>
+export const resetOf = (kind: 'five' | 'week', ms: number | undefined) =>
   ms === undefined ? '' : kind === 'five' ? clock(ms) : `${DAYS[new Date(ms).getDay()]} ${clock(ms)}`
 
 type Promo = NonNullable<QuotaMetered['event']>
@@ -113,7 +105,7 @@ const promoPill = (event: Promo, now: number) => {
   return { label: `${name} · ${time} left`, hue: TONE.warning }
 }
 
-const thousands = (tokens: number) =>
+export const thousands = (tokens: number) =>
   tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens)
 
 export const family = (model: string) =>
@@ -147,7 +139,7 @@ export const costShares = (agents: AgentsJson) => {
     : []
 }
 
-const adviceOf = (quota: QuotaMetered) =>
+export const adviceOf = (quota: QuotaMetered) =>
   quota.advice.level === 'launch' && quota.advice.more > 0
     ? `Room for ${quota.advice.more} more ${quota.advice.more === 1 ? 'agent' : 'agents'}`
     : quota.advice.text
@@ -168,10 +160,10 @@ export const contextSentence = (tokens: number, threshold: number) =>
     ? `over the threshold by ${thousands(tokens - threshold)}`
     : `${thousands(threshold - tokens)} left before auto-compaction`
 
-const contextState = (percent: number): State =>
+export const contextState = (percent: number): State =>
   percent >= 90 ? 'blocked' : percent >= 70 ? 'waiting' : 'well'
 
-type Verdict = { state?: State; word: string }
+export type Verdict = { state?: State; word: string }
 
 const NO_READING: Verdict = { word: 'No reading' }
 
@@ -188,7 +180,7 @@ const NEAR_LIMIT = 15
 // Points ahead of the pacing line from which the week is ahead.
 const AHEAD = 5
 
-const fiveVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
+export const fiveVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
   if (reading === undefined) {
     return NO_READING
   }
@@ -241,8 +233,6 @@ export const renderCockpit = (context: CockpitContext) => {
     columns: hasDrawer ? columns - drawerColumns - GAP_COLUMNS : columns,
   }
   const drawerContext = { ...context, ui, columns: isWide ? drawerColumns : columns }
-  const heading = (title: string) => <Text {...roleProps(ui, 'heading')}>{title}</Text>
-  const cells = cellsFor(mainContext.columns)
 
   const project = (status?.project ?? light?.project ?? '')
     .split(/[\\/]/)
@@ -254,7 +244,6 @@ export const renderCockpit = (context: CockpitContext) => {
   const shown = shownQuota(board)
   const quota = shown.value
   const live = light?.usage?.value.rateLimits ?? []
-  const series = status?.report?.agents ?? status?.agents ?? undefined
   const failures = [
     ...(light?.failures ?? []),
     ...(shown.failure === undefined ? [] : [shown.failure]),
@@ -296,9 +285,7 @@ export const renderCockpit = (context: CockpitContext) => {
     why !== undefined
       ? { verdict: { state: 'blocked', word: 'Read failed' }, notes: [why] }
       : { verdict: quota === undefined ? { word: 'Loading…' } : NO_READING, notes: [] }
-  const running = runningOf(board)
   const settings = hasQuota ? quota : undefined
-  const pacing = settings?.pace ?? undefined
 
   const gap = isDesktop(ui) ? 2 : 1
   const inRow = mainContext.columns >= TILES_ROW_MIN
@@ -379,88 +366,6 @@ export const renderCockpit = (context: CockpitContext) => {
     </Box>
   )
 
-  const facts = [
-    ...(settings === undefined ? [] : [`5 h limit ${settings.limits.fiveHour} %`, `week target ${settings.limits.target} %`]),
-    ...(pacing === undefined
-      ? []
-      : [`expected ${pacing.expected} % · actual ${pacing.actual} % (${pacing.delta > 0 ? '+' : ''}${pacing.delta})`]),
-  ]
-  const pace = (
-    <Box flexDirection="column" minWidth={0}>
-      <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-        {heading('Launch pace')}
-        {hasQuota && Pill(ui, { label: adviceOf(quota), hue: adviceHue(quota.advice.level) })}
-        {running !== undefined && (
-          <Text {...roleProps(ui, 'caption')}>{`${running.total} running on the account${asOf(running)}`}</Text>
-        )}
-      </Box>
-      {quota !== undefined && isFailed(quota) && (
-        <Text dimColor>{`Pace unavailable: ${quota.error}`}</Text>
-      )}
-      {facts.length > 0 && <Text {...roleProps(ui, 'secondary')}>{facts.join(' · ')}</Text>}
-    </Box>
-  )
-
-  const ctx = status !== undefined && !isFailed(status.context) ? status.context : undefined
-  const contextBox = Card(ui, {
-    box: { flexGrow: 1, minWidth: CARD_MIN },
-    children: (
-      <Box flexDirection="column" gap={1} minWidth={0}>
-        {heading('Context')}
-        {status === undefined && <Text dimColor>Loading…</Text>}
-        {status !== undefined && isFailed(status.context) && (
-          <Text dimColor>{`Unavailable: ${status.context.error}`}</Text>
-        )}
-        {ctx !== undefined && (
-          <Box flexDirection="column" minWidth={0}>
-            <Text>
-              <Text weight="bold">{`${ctx.percent} %`}</Text>
-              {` ${thousands(ctx.tokens)} of ${thousands(ctx.threshold)} tokens`}
-            </Text>
-            {Gauge(ui, { percent: ctx.percent, cells, state: contextState(ctx.percent) })}
-            <Text {...roleProps(ui, 'caption')}>{contextSentence(ctx.tokens, ctx.threshold)}</Text>
-          </Box>
-        )}
-      </Box>
-    ),
-  })
-
-  const parts =
-    series !== undefined && !isFailed(series)
-      ? costShares(series).map(one => ({
-          label: `${one.name} ${one.share} %`,
-          value: one.share,
-          hue: FAMILY_HUE[one.name] ?? PALETTE.text2,
-        }))
-      : []
-  const cost = Card(ui, {
-    box: { flexGrow: 1, minWidth: CARD_MIN },
-    children: (
-      <Box flexDirection="column" gap={1} minWidth={0}>
-        {heading('Series cost')}
-        {series === undefined && <Text dimColor>{status === undefined ? 'Loading…' : 'No agent run yet.'}</Text>}
-        {series !== undefined && isFailed(series) && <Text dimColor>{`Unavailable: ${series.error}`}</Text>}
-        {series !== undefined && !isFailed(series) && (
-          <Box flexDirection="column" minWidth={0}>
-            <Text>
-              <Text weight="bold">{`$${series.total.cost.toFixed(2)}`}</Text>
-              {` · ${series.runs.length} ${series.runs.length === 1 ? 'run' : 'runs'}`}
-            </Text>
-            {parts.length > 0 && StackedBar(ui, { parts, cells })}
-            {parts.length > 0 && Legend(ui, { parts })}
-          </Box>
-        )}
-      </Box>
-    ),
-  })
-
-  const vitals = (
-    <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      {contextBox}
-      {cost}
-    </Box>
-  )
-
   const footer = (
     <Box flexDirection="column">
       {failures.map(failure => (
@@ -480,9 +385,7 @@ export const renderCockpit = (context: CockpitContext) => {
               .join(' · ')}
           </Text>
         </Box>
-        {/* The Quota screen carries its own Refresh at the top: the key stays unique. */}
-        {view.tab !== 'usage' &&
-          Action(ui, { keyName: 'refresh', label: 'Refresh', onPress: () => actions.refresh() })}
+        {Action(ui, { keyName: 'refresh', label: 'Refresh', onPress: () => actions.refresh() })}
       </Box>
     </Box>
   )
@@ -515,11 +418,7 @@ export const renderCockpit = (context: CockpitContext) => {
     view.tab === 'missions' ? (
       renderMissions(mainContext)
     ) : view.tab === 'usage' ? (
-      <Box flexDirection="column" gap={1}>
-        {pace}
-        {renderUsage(mainContext)}
-        {vitals}
-      </Box>
+      renderUsage(mainContext)
     ) : view.tab === 'settings' ? (
       renderSettings(mainContext)
     ) : (

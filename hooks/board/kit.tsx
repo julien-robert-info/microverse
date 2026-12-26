@@ -465,15 +465,48 @@ export const StatTile = (
 
 export type Part = { label: string; value: number; hue: string }
 
-export const StackedBar = (ui: BoardUi, props: { parts: Part[]; cells: number }) => {
-  const { Box } = ui
+// Rounded parts drawn from the last to the first, each from the left edge to its
+// own end: every part then covers the start of the next one with a round end.
+const stackedSvg = (parts: Part[], pixels: number) => {
+  const total = parts.reduce((sum, part) => sum + part.value, 0)
+  let end = 0
+  const ends = parts.map(part => (end += part.value))
+  const rects = parts
+    .map((part, index) => {
+      const width = Math.max(GAUGE_HEIGHT, Math.round((ends[index] / total) * pixels))
+
+      return `<rect width="${width}" height="${GAUGE_HEIGHT}" rx="${GAUGE_HEIGHT / 2}" fill="${part.hue}"/>`
+    })
+    .reverse()
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels}" height="${GAUGE_HEIGHT}" viewBox="0 0 ${pixels} ${GAUGE_HEIGHT}">${rects.join('')}</svg>`
+}
+
+// With `pixels` a surface that draws images gets a rounded bar.
+export const StackedBar = (
+  ui: BoardUi,
+  props: { parts: Part[]; cells: number; pixels?: number },
+) => {
+  const { Box, Svg } = ui
+  const { cells, pixels } = props
+  const parts = props.parts.filter(part => part.value > 0)
+  if (pixels !== undefined && parts.length > 0 && hasSvg(ui)) {
+    return (
+      <Svg
+        source={stackedSvg(parts, pixels)}
+        width={pixels}
+        height={GAUGE_HEIGHT}
+        alt={parts.map(part => part.label).join(', ')}
+      />
+    )
+  }
   const shares = splitCells(
     props.parts.map(part => part.value),
-    props.cells,
+    cells,
   )
 
   return (
-    <Box flexDirection="row" width={props.cells} height={1} flexShrink={0}>
+    <Box flexDirection="row" width={cells} height={1} flexShrink={0}>
       {props.parts.map((part, index) =>
         shares[index] === 0 ? null : Run(ui, shares[index], part.hue, `part:${index}`),
       )}
