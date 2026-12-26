@@ -965,6 +965,34 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  for (const columns of [60, WIDE]) {
+    test(`a tab pressed in a detail closes it and shows (${surface}, ${columns})`, async ($, on) => {
+      await start($, on, DETAIL_SCENE)
+      const ui = await missions($, surface, columns)
+      const isOpen = async () => (await ui.find({ key: 'mission:tab:notes:E50' })) !== undefined
+
+      await ui.press({ key: 'open:E50' })
+      await settle()
+      expect(await isOpen()).toBe(true)
+      await ui.press({ key: 'tab:settings' })
+      await settle()
+      expect(await isOpen()).toBe(false)
+      expect(await ui.find({ key: 'open:E50' })).toBeUndefined()
+
+      await ui.press({ key: 'tab:missions' })
+      await settle()
+      expect(await isOpen()).toBe(false)
+      await ui.press({ key: 'open:E50' })
+      await settle()
+      // The tab already active leads back to its list.
+      await ui.press({ key: 'tab:missions' })
+      await settle()
+      expect(await isOpen()).toBe(false)
+      expect(await ui.find({ key: 'open:E50' })).toBeDefined()
+      await ui.unmount()
+    })
+  }
+
   test(`M4 the detail lists the agent at work and opens it (${surface})`, async ($, on) => {
     await start($, on, {
       ...DETAIL_SCENE,

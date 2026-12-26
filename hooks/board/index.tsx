@@ -1648,9 +1648,12 @@ export const register: Register = (on, options) => {
         }),
       setTab: tab =>
         guarded($, 'tab', async () => {
-          await update($, viewAtom, (current: View) => ({ ...current, tab }))
+          // On a narrow panel a detail takes the tab's place: left open, it would hide the tab.
+          await update($, viewAtom, (current: View) => ({ ...current, tab, detail: null }))
           if (tab !== view.tab) {
             scrollTo($, 'start')
+          } else if (view.detail !== null) {
+            scrollTo($, { key: openerKey(view.detail) })
           }
           if (tab === 'settings') {
             await readSettings($, await $.session.root())
