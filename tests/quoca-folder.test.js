@@ -413,8 +413,8 @@ test("a reset only quoca has recorded since is seen by an idle microverse sessio
   put(sessionFile(acc.quoca, "s1"), weekReading(93, resets, 5 * HOUR));
   putHistory(acc.quoca, [weekLine(resets, 5 * HOUR, 93)]);
   render(acc, "s1", 45, resets);
-  assert.deepEqual(ownLines(acc), [[50, undefined], [45, true]]);
   assert.equal(report(acc).counters.week.used, 45);
+  assert.deepEqual(ownLines(acc), [[50, undefined], [45, true]]);
 });
 
 test("a reset quoca already saw is not written again over a fresher value", () => {
@@ -423,12 +423,11 @@ test("a reset quoca already saw is not written again over a fresher value", () =
   put(sessionFile(acc.microverse, "s1"), weekReading(93, resets, 30 * HOUR));
   putHistory(acc.microverse, [weekLine(resets, 30 * HOUR, 93)]);
   put(sessionFile(acc.quoca, "s1"), weekReading(45, resets, 8 * HOUR));
-  putHistory(acc.quoca, [weekLine(resets, 8 * HOUR, 45, { reset: true })]);
   put(sessionFile(acc.quoca, "s2"), weekReading(60, resets));
   putHistory(acc.quoca, [weekLine(resets, 8 * HOUR, 45, { reset: true }), weekLine(resets, 2 * HOUR, 60)]);
   render(acc, "s1", 45, resets);
-  assert.deepEqual(ownLines(acc), [[93, undefined]]);
   assert.equal(report(acc).counters.week.used, 60);
+  assert.deepEqual(ownLines(acc), [[93, undefined]]);
 });
 
 test("orch-reading judges a reset against the newer reading too", () => {
