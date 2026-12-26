@@ -294,6 +294,8 @@ test('a slow orch-status answer does not overwrite a newer quota', async ($, on)
   await start($, clock)
   await later($, clock)
   expect(seen).toEqual({ quota: 2, heavy: 1 })
+  // It finishes after the newer read started: its start is what counts.
+  await clock.advance(10_000)
 
   heavy.release(answered(quotaOf({ five: 12, week: 7 })))
   await clock.settle()
