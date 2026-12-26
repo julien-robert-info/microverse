@@ -172,6 +172,9 @@ const world = (on: Kit[1], shape: Shape = {}, limits = true) => {
     if (e.argv[1]?.endsWith('statusline.js') === true) {
       return run('')
     }
+    if (e.argv[1]?.endsWith('orch-quota') === true) {
+      return run(JSON.stringify(status(shape).quota))
+    }
 
     return run(JSON.stringify(status(shape)))
   })

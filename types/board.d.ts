@@ -215,6 +215,25 @@ export type QuotaOff = {
 // passes on: a reader of `OrchStatus` must not rely on it.
 export type QuotaJson = QuotaMetered | QuotaOff
 
+// The quota the Cockpit holds apart from the heavy reading: the newest answer
+// of `orch-quota` itself or of `orch-status`, without `v`.
+export type HeldQuota = {
+  value: QuotaJson
+  // When the run that gave it started, which orders two answers, and ended.
+  startedAt: number
+  at: number
+  // From the Board's own `orch-quota` run, which wins a tie.
+  isDirect: boolean
+}
+
+export type QuotaRead = {
+  project: string
+  // Null while no run has given a quota.
+  reading: HeldQuota | null
+  // The `orch-quota` run that failed after the reading, or with none.
+  failure: { line: string; startedAt: number } | null
+}
+
 // The error form of `orch-quota --json`.
 export type QuotaError = { v: 1; error: string }
 
@@ -532,6 +551,8 @@ export type AgentBranch = {
 export type BoardData = {
   light: Light | null
   heavy: Heavy | null
+  // Optional: absent means the quota was not read apart.
+  quota?: QuotaRead | null
   view: View
   // By branch.
   checks: Record<string, CheckResult>
@@ -669,6 +690,7 @@ declare module 'claude-code' {
       hub: Shaped<HubState>
       light: Shaped<Light | null>
       heavy: Shaped<Heavy | null>
+      quota: Shaped<QuotaRead | null>
       view: Shaped<View>
       checks: Shaped<Record<string, CheckResult>>
       quotaSent: Shaped<QuotaSent | null>

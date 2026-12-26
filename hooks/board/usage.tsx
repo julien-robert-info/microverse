@@ -21,7 +21,15 @@ import {
   roleProps,
   type Part,
 } from './kit'
-import { ageNote, asOf, readingOf, runningOf } from './quota'
+import {
+  ageNote,
+  asOf,
+  counterOf,
+  readingOf,
+  runningOf,
+  shownQuota,
+  type ShownQuota,
+} from './quota'
 import { HUE_OF, kindOf, label as columnLabel, titleOf, viewsOf, type Column } from './missions'
 import { AGENT_HUE, PALETTE, TONE, textColor } from './tokens'
 
@@ -400,10 +408,8 @@ const seriesOf = (status: OrchStatus | undefined): AgentsJson | undefined => {
 }
 
 // Without quota windows there are no counters: the tiles show a dash.
-const quotaOf = (status: OrchStatus | undefined): QuotaMetered | undefined =>
-  status === undefined || isFailed(status.quota) || status.quota.mode === 'off'
-    ? undefined
-    : status.quota
+const quotaOf = ({ value }: ShownQuota): QuotaMetered | undefined =>
+  value === undefined || isFailed(value) || value.mode === 'off' ? undefined : value
 
 export const renderUsage = (context: BoardContext) => {
   const { ui, board, columns, actions } = context
@@ -411,8 +417,10 @@ export const renderUsage = (context: BoardContext) => {
   const status = board.heavy?.status?.value
   const now = board.light?.at ?? Date.now()
   const series = seriesOf(status)
-  const quota = quotaOf(status)
-  const isOff = status !== undefined && !isFailed(status.quota) && status.quota.mode === 'off'
+  const shown = shownQuota(board)
+  const quota = quotaOf(shown)
+  const isOff =
+    shown.value !== undefined && !isFailed(shown.value) && shown.value.mode === 'off'
   const runs = (series?.runs ?? []).filter(one => typeof one === 'object' && one !== null)
   const since = status?.report?.since.at ?? now - FALLBACK_PERIOD
   const cells = cellsFor(columns)
@@ -459,7 +467,7 @@ export const renderUsage = (context: BoardContext) => {
   }
 
   // Week curve.
-  const week = quota?.counters.week ?? null
+  const week = counterOf(shown, 'week', now) ?? null
   // The live reading, as the Cockpit shows it; the points stay the history.
   const limits = board.light?.usage?.value.rateLimits ?? []
   const weekReading = isOff ? undefined : readingOf(limits, 'week', week, now)
@@ -522,8 +530,8 @@ export const renderUsage = (context: BoardContext) => {
   })()
 
   // Tiles of the account.
-  const five = isOff ? undefined : readingOf(limits, 'five', quota?.counters.five, now)
-  const fiveNote = five === undefined ? null : ageNote(five)
+  const five = isOff ? undefined : readingOf(limits, 'five', counterOf(shown, 'five', now), now)
+  const fiveNote = five === undefined ? null : ageNote(five, shown.failure !== undefined)
   const running = runningOf(board)
   const account = (
     <Box key="account" flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>

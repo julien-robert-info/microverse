@@ -1,6 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { BoardData, LightRateLimit, QuotaCounter, QuotaSent } from '../../types/board'
+import type {
+  BoardData,
+  ErrorJson,
+  HeldQuota,
+  LightRateLimit,
+  QuotaCounter,
+  QuotaJson,
+  QuotaRead,
+  QuotaSent,
+} from '../../types/board'
+import { samePath } from './sensors'
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/
 const RESEND_MS = 5 * 60_000
@@ -140,10 +150,11 @@ export const readingOf = (
 const ageOf = (ms: number) =>
   ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h`
 
-// Said only when the fallback plays and is old enough to differ from a live one.
-export const ageNote = (reading: Reading): string | null =>
-  reading.source === 'counter' && reading.age > STALE_READING_MS
-    ? `reading ${ageOf(reading.age)} old`
+// Said only when the fallback plays, and is old enough to differ from a live
+// one or is kept after a failed read.
+export const ageNote = (reading: Reading, isKept = false): string | null =>
+  reading.source === 'counter' && (isKept || reading.age > STALE_READING_MS)
+    ? `reading ${ageOf(Math.max(0, reading.age))} old`
     : null
 
 export type Running = { total: number; isStale: boolean; at: number | undefined }
@@ -156,18 +167,100 @@ export const asOf = (running: Running): string =>
     ? ` · as of ${pad(new Date(running.at).getHours())}:${pad(new Date(running.at).getMinutes())}`
     : ''
 
+const sameProject = (current: QuotaRead | null, project: string): QuotaRead =>
+  current !== null && samePath(current.project, project)
+    ? current
+    : { project, reading: null, failure: null }
+
+// The answer of the run that started last stays, whatever order the two arrive
+// in; started together, the Board's own run does.
+export const offerQuota = (
+  current: QuotaRead | null,
+  project: string,
+  reading: HeldQuota,
+): QuotaRead => {
+  const base = sameProject(current, project)
+  const held = base.reading
+  if (
+    held !== null &&
+    (reading.startedAt < held.startedAt ||
+      (reading.startedAt === held.startedAt && !reading.isDirect))
+  ) {
+    return base
+  }
+  const failure =
+    base.failure !== null && base.failure.startedAt > reading.startedAt ? base.failure : null
+
+  return { project, reading, failure }
+}
+
+// A failed run keeps the reading; one that started before it says nothing.
+export const failQuota = (
+  current: QuotaRead | null,
+  project: string,
+  line: string,
+  startedAt: number,
+): QuotaRead => {
+  const base = sameProject(current, project)
+
+  return base.reading !== null && base.reading.startedAt >= startedAt
+    ? base
+    : { ...base, failure: { line, startedAt } }
+}
+
+export type ShownQuota = {
+  // Undefined while nothing has answered.
+  value: QuotaJson | ErrorJson | undefined
+  // When the value was read.
+  at: number | undefined
+  // The value comes from before a read that failed.
+  isStale: boolean
+  // Why the quota's own read failed.
+  failure: string | undefined
+}
+
+// The quota every tab shows: the one held apart, else the one in the heavy
+// reading (state stored before the quota was held apart).
+export const shownQuota = (board: BoardData): ShownQuota => {
+  const failure = board.quota?.failure?.line
+  const reading = board.quota?.reading
+  if (reading !== undefined && reading !== null) {
+    return { value: reading.value, at: reading.at, isStale: failure !== undefined, failure }
+  }
+  const status = board.heavy?.status
+
+  return {
+    value: status?.value.quota,
+    at: status?.at,
+    isStale: failure !== undefined || (status != null && board.heavy?.failure !== null),
+    failure,
+  }
+}
+
+// A window's counter. A kept one whose window has reset since is not shown.
+export const counterOf = (
+  shown: ShownQuota,
+  kind: 'five' | 'week',
+  now: number,
+): QuotaCounter | undefined => {
+  const quota = shown.value
+  if (quota === undefined || 'error' in quota || quota.mode === 'off') {
+    return undefined
+  }
+  const counter = quota.counters[kind]
+
+  return shown.isStale && counter !== null && counter.resetsAt <= now ? undefined : counter
+}
+
 // The agents running on the account, for the Running tile and the Cockpit
-// legend. Stale when the last heavy read failed and the figure is the previous
-// good one. Undefined when quota is off, failed or not read yet.
+// legend. Stale when a read failed since and the figure is the previous good
+// one. Undefined when quota is off, failed or not read yet.
 export const runningOf = (board: BoardData): Running | undefined => {
-  const quota = board.heavy?.status?.value.quota
+  const shown = shownQuota(board)
+  const quota = shown.value
   if (quota === undefined || 'error' in quota || quota.mode === 'off') {
     return undefined
   }
 
-  return {
-    total: quota.running.total,
-    isStale: board.heavy?.failure !== null && board.heavy?.status !== null,
-    at: board.heavy?.status?.at,
-  }
+  return { total: quota.running.total, isStale: shown.isStale, at: shown.at }
 }

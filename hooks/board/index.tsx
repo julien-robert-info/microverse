@@ -9,6 +9,7 @@ import type {
   BoardActions,
   CheckResult,
   Heavy,
+  QuotaRead,
   HubActions,
   HubState,
   EngineRow,
@@ -35,7 +36,7 @@ import {
 } from './observe'
 import { renderProjects } from './projects'
 import { EDITABLE, footAfterWrite, isWritable, validateValue } from './settings'
-import { isDue, readQuota, sendQuota } from './quota'
+import { failQuota, isDue, offerQuota, readQuota, sendQuota } from './quota'
 import {
   blockOf,
   fillAnswer,
@@ -73,6 +74,7 @@ import {
   readHub,
   readHubBlock,
   readLight,
+  readQuotaAlone,
   runHub,
   samePath,
 } from './sensors'
@@ -85,6 +87,10 @@ const lightAtom = atom({ plugin: 'microverse', key: 'light' } as const, null, {
 })
 const heavyAtom = atom({ plugin: 'microverse', key: 'heavy' } as const, null, {
   shape: 'heavy-1',
+})
+// The quota apart from the heavy reading, which may be slow or fail.
+const quotaAtom = atom({ plugin: 'microverse', key: 'quota' } as const, null, {
+  shape: 'quota-1',
 })
 const viewAtom = atom(
   { plugin: 'microverse', key: 'view' } as const,
@@ -151,6 +157,8 @@ type Run = {
   isHeavyRunning: boolean
   isLightRunning: boolean
   lastHeavyAt: number | undefined
+  isQuotaRunning: boolean
+  lastQuotaAt: number | undefined
   // A press that sends answers is under way (questions).
   isSending: boolean
   // The last write of the prompt box with answers: the next one waits for it.
@@ -758,6 +766,42 @@ const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
   }
 }
 
+// The quota on its own, at the heavy rhythm but under its own lock: it shows
+// as soon as `orch-quota` answers.
+const refreshQuota = async (
+  $: EngineInterface,
+  run: Run,
+  options: PluginOptions,
+  root: string,
+  force: boolean,
+) => {
+  // Taken before the first await, as in refreshHeavy.
+  if (run.isQuotaRunning) {
+    return
+  }
+  run.isQuotaRunning = true
+  try {
+    const startedAt = await $.clock.now()
+    if (
+      !force &&
+      run.lastQuotaAt !== undefined &&
+      startedAt - run.lastQuotaAt < HEAVY_EVERY_MS
+    ) {
+      return
+    }
+    run.lastQuotaAt = startedAt
+    const sensed = await readQuotaAlone($, root, options)
+    const at = await $.clock.now()
+    await update($, quotaAtom, (current: QuotaRead | null) =>
+      'value' in sensed
+        ? offerQuota(current, root, { value: sensed.value, startedAt, at, isDirect: true })
+        : failQuota(current, root, sensed.failure, startedAt),
+    )
+  } finally {
+    run.isQuotaRunning = false
+  }
+}
+
 // At most once per HEAVY_EVERY_MS unless `force`, and never two at a time.
 const refreshHeavy = async (
   $: EngineInterface,
@@ -781,6 +825,15 @@ const refreshHeavy = async (
     const previous = await read($, heavyAtom)
     const sensed: Heavy = await readHeavy($, root, options, previous)
     const status = sensed.status?.value
+    // Before the missions are read, which may take long; a failed run has no
+    // new quota to offer.
+    const quota = sensed.failure === null ? status?.quota : undefined
+    const at = sensed.status?.at
+    if (quota !== undefined && !('error' in quota) && at !== undefined) {
+      await update($, quotaAtom, (current: QuotaRead | null) =>
+        offerQuota(current, root, { value: quota, startedAt: now, at, isDirect: false }),
+      )
+    }
     const light = await read($, lightAtom)
     // The rows come from the light reading; a heavy one that races ahead of the
     // first light reading reads them itself.
@@ -1161,6 +1214,8 @@ export const register: Register = (on, options) => {
     isHeavyRunning: false,
     isLightRunning: false,
     lastHeavyAt: undefined,
+    isQuotaRunning: false,
+    lastQuotaAt: undefined,
     isSending: false,
     boxWrite: Promise.resolve(),
     idleSince: 0,
@@ -1270,7 +1325,10 @@ export const register: Register = (on, options) => {
       if (current.mode === 'hub') {
         await refreshHub($, run, current.root, false)
       } else if (current.mode === 'project') {
-        await refreshHeavy($, run, options, current.root, false)
+        await Promise.all([
+          refreshQuota($, run, options, current.root, false),
+          refreshHeavy($, run, options, current.root, false),
+        ])
       }
     })
 
@@ -1329,7 +1387,10 @@ export const register: Register = (on, options) => {
       void guarded($, 'turn', async () => {
         const current = await gate($, run)
         if (current.mode === 'project') {
-          await refreshHeavy($, run, options, current.root, false)
+          await Promise.all([
+            refreshQuota($, run, options, current.root, false),
+            refreshHeavy($, run, options, current.root, false),
+          ])
         } else if (current.mode === 'hub' && (await isPaneOpen($))) {
           await refreshHub($, run, current.root, false)
         }
@@ -1392,6 +1453,7 @@ export const register: Register = (on, options) => {
       await read($, activityAtom),
       await read($, settingsAtom),
     ]
+    const quota = await read($, quotaAtom)
     const actions: BoardActions = {
       refresh: () =>
         guarded($, 'refresh', async () => {
@@ -1400,6 +1462,7 @@ export const register: Register = (on, options) => {
             void guarded($, 'outbox', () => expireQueued($, run))
             await Promise.all([
               refreshLight($, run, root),
+              refreshQuota($, run, options, root, true),
               refreshHeavy($, run, options, root, true),
               ...(view.tab === 'settings' ? [readSettings($, root)] : []),
             ])
@@ -1459,6 +1522,7 @@ export const register: Register = (on, options) => {
       board: {
         light,
         heavy,
+        quota,
         view,
         checks,
         answer,

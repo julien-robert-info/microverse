@@ -10,6 +10,7 @@ import type {
   LightUsage,
   LightWorktree,
   OrchStatus,
+  QuotaJson,
   Sensed,
 } from '../../types/board'
 
@@ -22,6 +23,7 @@ const STATE_FILE = 'CLAUDE.local.md'
 const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/
 export const FINISHED = ['completed', 'failed', 'killed']
 const HEAVY_TIMEOUT_MS = 60_000
+const QUOTA_TIMEOUT_MS = 30_000
 // Same variable as orch-status's own git calls: a read must not take the
 // index lock a running agent may need.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0' }
@@ -440,4 +442,67 @@ export async function readHeavy(
     status: { value: json, at: await $.clock.now() },
     failure: null,
   }
+}
+
+// What the Cockpit reads of an `orch-quota` answer. `orch-status` also prints
+// `v: 1`, so the version alone does not tell a quota.
+const isQuotaJson = (json: unknown): boolean => {
+  const isObject = (value: unknown) => typeof value === 'object' && value !== null
+  if (!isObject(json)) {
+    return false
+  }
+  const { v, mode, running, advice, counters, limits, reason } = json as Record<string, unknown>
+  if (v !== 1 || !isObject(running) || !isObject(advice)) {
+    return false
+  }
+
+  return mode === 'off'
+    ? typeof reason === 'string'
+    : mode === 'metered' && isObject(counters) && isObject(limits)
+}
+
+// The quota alone, so a slow or failed `orch-status` does not hold it back.
+// The object returned has the shape of `OrchStatus.quota`: no `v`.
+export async function readQuotaAlone(
+  $: Engine,
+  root: string,
+  options: PluginOptions,
+): Promise<{ value: QuotaJson } | { failure: string }> {
+  const fail = (line: string) => ({ failure: `orch-quota: ${line}` })
+  let out: { exitCode: number; stdout: string }
+  try {
+    out = await $.process.run(
+      [
+        'node',
+        `${$.plugin.root}/bin/orch-quota`,
+        '--json',
+        '--no-write',
+        ...optionArgs(options),
+        ...(await liveArgs($)),
+      ],
+      { cwd: root, env: GIT_ENV, timeoutMs: QUOTA_TIMEOUT_MS },
+    )
+  } catch (error) {
+    return fail(reasonOf(error))
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(out.stdout.trim())
+  } catch {
+    return fail('unreadable output')
+  }
+  // The error form exits 1: its message says more than the code.
+  const message = (json as { error?: unknown } | null)?.error
+  if (typeof message === 'string') {
+    return fail(reasonOf(message))
+  }
+  if (out.exitCode !== 0) {
+    return fail(`exit ${out.exitCode}`)
+  }
+  if (!isQuotaJson(json)) {
+    return fail('unreadable output')
+  }
+  const { v: _, ...value } = json as QuotaJson
+
+  return { value: value as QuotaJson }
 }
