@@ -105,11 +105,25 @@ export const columnOf = (facts: {
   return 'other'
 }
 
+// A mission that goes on after a first merge cites its new branch in its line:
+// that one speaks for it while it is not merged, unless it is another mission's.
+const onItsWork = (rows: MissionRow[], unmerged: Set<string>): MissionRow[] => {
+  const owned = new Set(rows.map(row => row.branch))
+
+  return rows.map(row => {
+    if (row.isRange || (row.branch !== null && unmerged.has(row.branch))) {
+      return row
+    }
+    const branch = (row.cited ?? []).find(one => unmerged.has(one) && !owned.has(one))
+
+    return branch === undefined ? row : { ...row, branch }
+  })
+}
+
 // The runs of the series and the agents now running, each linked to a mission
 // (rule E-2) or not.
 export const viewsOf = (board: BoardData): { views: MissionView[]; loose: AgentRun[] } => {
   const missions = board.light?.missions
-  const rows = missions?.rows ?? []
   const status = board.heavy?.status?.value
   const facts = board.heavy?.missions
   const briefs = { ...facts?.briefs, ...missions?.briefs }
@@ -124,6 +138,7 @@ export const viewsOf = (board: BoardData): { views: MissionView[]; loose: AgentR
     ...(status?.worktrees ?? []).filter(tree => !tree.merged).map(tree => tree.branch),
   ])
   const free = new Set((status?.free ?? []).map(entry => entry.branch))
+  const rows = onItsWork(missions?.rows ?? [], new Set([...unmerged, ...free]))
   const series = status?.report?.agents ?? status?.agents ?? undefined
   const runs = series !== undefined && 'runs' in series ? series.runs : []
 

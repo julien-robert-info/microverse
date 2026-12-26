@@ -258,6 +258,10 @@ export const renderMissionCards = (context: BoardContext) => {
   if (board.light?.missions === undefined) {
     return null
   }
+  // Git alone tells the merged missions: before it is read they would all show.
+  if (board.heavy === null) {
+    return <Text {...roleProps(ui, 'secondary')}>Loading the missions…</Text>
+  }
   const own = underWay(standingsOf(board).all)
   const gap = isDesktop(ui) ? 2 : 1
   const perRow = columns >= 2 * CARD_MIN + gap ? 2 : 1

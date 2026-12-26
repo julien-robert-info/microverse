@@ -106,6 +106,7 @@ export const parseRows = (text: string): MissionRow[] => {
       title: cut(plain(state), TITLE_CUT),
       hashes: ticks(line).filter(token => /^[0-9a-f]{7,40}$/.test(token)),
       sections: isRange ? [] : sectionsCited(line),
+      cited: ticks(line).filter(token => BRANCH_PREFIXES.test(token)),
     })
   }
 

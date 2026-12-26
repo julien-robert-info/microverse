@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Board redesign. The Cockpit keeps what you act on: three tiles, the questions, a card per mission in progress and the other running agents. The Usage tab becomes Quota and takes the launch pace, the context and the costs; the Missions tab takes the finished missions and what was merged since the last report. A mission opens on a plain summary with its agents, decisions and timeline, its design notes apart. The Settings tab names each option in plain words.
+- Board redesign. The Cockpit keeps what you act on: three tiles, the questions, a card per mission in progress and the other running agents. The Usage tab becomes Quota and takes the launch pace, the context and the costs; the Missions tab takes the finished missions and what was merged since the last report. A mission opens on a plain summary with its agents, decisions and timeline, its design notes apart. The Settings tab names each option in plain words. A terminal under 60 columns draws each tile as one line. A mission merged once and continued on another branch cited in its line stays in progress.
 
 - Board: `Launch next`, `Pause` / `Resume` and `Report` buttons on the Cockpit and `Instruct` on a mission card send a message to the conversation. A pause is a `Launches: paused since <date>` line in the state file, during which the orchestrator starts no agent.
 

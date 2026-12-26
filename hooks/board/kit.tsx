@@ -467,6 +467,33 @@ export const StatTile = (
   )
 }
 
+// The same figure on one line, for a narrow terminal.
+export const StatLine = (
+  ui: BoardUi,
+  props: { keyName: string; label: string; state?: State; value: string; notes?: string[] },
+) => {
+  const { Box, Text } = ui
+  const { keyName, label, state, value, notes = [] } = props
+
+  return (
+    <Box key={keyName} flexDirection="row" columnGap={1} minWidth={0}>
+      <Box width={8} flexShrink={0}>
+        <Text {...roleProps(ui, 'caption')}>{label}</Text>
+      </Box>
+      <Box width={5} flexShrink={0}>
+        <Text weight="bold" {...(state === undefined ? {} : { color: inkOf(ui, STATE[state]) })}>
+          {value}
+        </Text>
+      </Box>
+      <Box flexShrink={1} minWidth={0}>
+        <Text {...roleProps(ui, 'caption')} wrap="truncate">
+          {notes.join(', ')}
+        </Text>
+      </Box>
+    </Box>
+  )
+}
+
 export type Part = { label: string; value: number; hue: string }
 
 // Rounded parts drawn from the last to the first, each from the left edge to its

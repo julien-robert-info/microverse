@@ -442,6 +442,8 @@ type Direct = {
   briefed?: string[]
   // The mission a running `morty` works on.
   building?: string
+  // The first git read has not ended.
+  loading?: boolean
 }
 
 const direct = (scene: Direct = {}): Node => {
@@ -462,6 +464,7 @@ const direct = (scene: Direct = {}): Node => {
     detail = null,
     briefed = [],
     building,
+    loading = false,
   } = scene
   const base = status(off ? { off: 'quota_mode=off' } : {})
   const quota = failed
@@ -519,7 +522,7 @@ const direct = (scene: Direct = {}): Node => {
     activity: {},
     checks: {},
     answer: { sent: [] },
-    heavy: { status: { value: { ...base, quota }, at: START } },
+    heavy: loading ? null : { status: { value: { ...base, quota }, at: START } },
     view: { tab: 'cockpit', detail, toggled: [], answers: {}, picks: {}, sent: [] },
   }
   const ui = withLook(
@@ -609,6 +612,32 @@ test('T2 a mission in progress colours the tile, and what is only planned is cou
 
   expect(tile).toEqual(['Missions', '1', '1 agent at work', '1 ready to launch'])
   expectTile(scene, 'missions', '1 agent at work', 'progress')
+})
+
+test('T2 before git is read, no mission is counted nor drawn', () => {
+  const rows = [{ id: 'A1', isRange: false, branch: 'feat/a1', title: 'in progress', hashes: [], sections: [] }]
+  const scene: Direct = { rows, building: 'A1' }
+  const tree = direct({ ...scene, loading: true })
+
+  expect(tileOf(tree, 'missions')).toEqual(['Missions', '—', '1 agent at work', 'Loading…'])
+  expect(texts(tree)).toContain('Loading the missions…')
+  expect(texts(direct(scene))).not.toContain('Loading the missions…')
+})
+
+test('T6 under 60 columns a terminal draws each tile as one line without a frame', () => {
+  const scene: Direct = { five: 40, week: 40, questions: 1 }
+  const isLine = (surface: Direct['surface'], columns: number) =>
+    ['five', 'week', 'missions'].map(key => {
+      const tile = byKey(direct({ ...scene, surface, columns }), `tile:${key}`)!
+
+      return tile.props?.flexDirection === 'row' && all(tile).every(one => one.props?.borderStyle === undefined)
+    })
+
+  expect(isLine('terminal', 50)).toEqual([true, true, true])
+  expect(isLine('terminal', 59)).toEqual([true, true, true])
+  expect(isLine('terminal', 60)).toEqual([false, false, false])
+  expect(isLine('desktop', 50)).toEqual([false, false, false])
+  expect(tileOf(direct({ ...scene, surface: 'terminal', columns: 50 }), 'five').slice(0, 2)).toEqual(['5 h', '40 %'])
 })
 
 test('T7 quota off: one grey line instead of the two windows, the missions stay', () => {

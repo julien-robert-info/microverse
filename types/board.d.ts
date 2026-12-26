@@ -73,6 +73,8 @@ export type MissionRow = {
   hashes: string[]
   // `NOTES.local.md` sections the line cites, as numbers.
   sections: string[]
+  // Work branches the whole line cites, in order.
+  cited?: string[]
 }
 
 export type MissionsLight = {

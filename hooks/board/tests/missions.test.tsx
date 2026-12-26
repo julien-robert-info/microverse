@@ -330,6 +330,27 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`T4 a mission merged once goes on with the unmerged branch its line cites (${surface})`, async ($, on) => {
+    await start($, on, {
+      state: TABLE(
+        '| E7 | `feat/seven` | mergé (`aaaaaaa`) ; suite sur `feat/seven-next` |',
+        '| E8 | `feat/eight` | mergé (`aaaaaaa`) ; voir `feat/nine` |',
+        '| E9 | `feat/nine` | en cours |',
+      ),
+      trees: [
+        { branch: 'feat/seven-next', id: 'm1' },
+        { branch: 'feat/nine', id: 'm2' },
+      ],
+      ancestors: ['aaaaaaa'],
+    })
+    const ui = await missions($, surface)
+
+    expect(await lineOf(ui, 'E7')).toMatch(/ · To merge/)
+    expect(await lineOf(ui, 'E8')).toMatch(/ · Merged/)
+    expect(await lineOf(ui, 'E9')).toMatch(/ · To merge/)
+    await ui.unmount()
+  })
+
   test(`T5 a "Brouillon de brief" title and no branch gives Brief (${surface})`, async ($, on) => {
     await start($, on, {
       state: TABLE('| E9 | `notes/E9.md` | conçue |', '| E10 | `notes/E10.md` | conçue |'),

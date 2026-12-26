@@ -11,8 +11,10 @@ import {
   isDesktop,
   Pill,
   Tabs,
+  StatLine,
   StatTile,
   lookFor,
+  lookOf,
   roleProps,
   withLook,
   type Look,
@@ -41,6 +43,8 @@ const GAP_COLUMNS = 2
 // Under this width the three tiles stack instead of sitting side by side.
 const TILE_MIN = 22
 export const TILES_ROW_MIN = 3 * TILE_MIN + 2
+// Columns under which a terminal draws the tiles as lines.
+const COMPACT_UNDER = 60
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MINUTE = 60_000
@@ -295,13 +299,18 @@ export const renderCockpit = (context: CockpitContext) => {
 
   // One caption: when all is well the reset is enough, otherwise the state word
   // opens it, so that a state is never told by its colour alone.
+  // On a narrow terminal three framed tiles would push the questions off the
+  // screen: each is then one line.
+  const isCompact = !isDesktop(ui) && lookOf(ui).surface === 'terminal' && mainContext.columns < COMPACT_UNDER
+  const tile = (props: Omit<Parameters<typeof StatTile>[1], 'width'>) =>
+    isCompact ? StatLine(ui, props) : StatTile(ui, { ...props, width: tileWidth })
+
   const windowTile = (kind: 'five' | 'week', reading: Reading | undefined, verdict: Verdict) => {
     const label = kind === 'five' ? '5 h' : 'Week'
 
     if (reading === undefined) {
-      return StatTile(ui, {
+      return tile({
         keyName: `tile:${kind}`,
-        width: tileWidth,
         label,
         state: missing.verdict.state,
         value: '—',
@@ -315,9 +324,8 @@ export const renderCockpit = (context: CockpitContext) => {
       .filter(part => part !== null)
       .join(', ')
 
-    return StatTile(ui, {
+    return tile({
       keyName: `tile:${kind}`,
-      width: tileWidth,
       label,
       state: verdict.state,
       value: `${Math.round(reading.percent)} %`,
@@ -326,24 +334,25 @@ export const renderCockpit = (context: CockpitContext) => {
     })
   }
 
-  // No state file is no count, not a count of zero.
+  // No state file is no count, not a count of zero. Git alone tells the merged
+  // missions: no figure before it is read.
   const hasTable = light?.missions !== undefined && light.missions.stateStamp !== null
+  const isCounted = hasTable && heavy !== null
   const { all } = standingsOf(board)
   const current = underWay(all).length
   const ready = readyToLaunch(all)
-  const missionsTile = StatTile(ui, {
+  const missionsTile = tile({
     keyName: 'tile:missions',
-    width: tileWidth,
     label: 'Missions',
-    state: hasTable && current > 0 ? 'progress' : undefined,
-    value: hasTable ? String(current) : '—',
+    state: isCounted && current > 0 ? 'progress' : undefined,
+    value: isCounted ? String(current) : '—',
     notes: [
       light?.agents == null
         ? 'No reading'
         : agents.length === 0
           ? 'No agent at work'
           : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} at work`,
-      ...(hasTable ? [`${ready} ready to launch`] : []),
+      ...(isCounted ? [`${ready} ready to launch`] : hasTable ? ['Loading…'] : []),
     ],
   })
 
