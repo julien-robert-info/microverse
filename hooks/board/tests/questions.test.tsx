@@ -6,6 +6,7 @@ import {
   counterText,
   fillAnswer,
   freeText,
+  openQuestionId,
   parseBlocks,
   parseStateQuestions,
   renderQuestionDetail,
@@ -1206,6 +1207,7 @@ const direct = (
     block?: Record<string, unknown>
     outbox?: unknown
     question?: string | null
+    ids?: string[]
   } = {},
 ) => {
   const ui = withLook(
@@ -1237,7 +1239,7 @@ const direct = (
           pending: [
             { id: 'Q37', file: 'notes/E9.md', title: 'Which format?' },
             { id: 'Q38', file: 'notes/E9.md', title: 'Other?' },
-          ],
+          ].filter(one => extra.ids?.includes(one.id) ?? true),
           answered: [{ id: 'Q1', answer: 'a', date: null }],
           files: { 'E9.md': { stamp: 'x', blocks: [block, { ...block, id: 'Q38' }] } },
           isScanned: false,
@@ -1931,4 +1933,255 @@ test('D6 a reading that fails after the turn keeps the answer read', async ($, o
   await press(ui, 'refresh')
   expect(await stateShown(ui, 'Q96')).toBe('Read')
   await ui.unmount()
+})
+
+// ---- One open question (E33m-M19) ------------------------------------------
+
+const ALL = ['terminal', 'desktop', 'vscode', 'mobile'] as const
+
+// What is drawn right now: unlike `has`, opens no question first.
+const drawn = async (ui: Mounted, key: string) => (await ui.find({ key })) !== undefined
+const tap = async (ui: Mounted, key: string) => {
+  await ui.press({ key })
+  await settle()
+}
+
+// The questions whose options are drawn in the list.
+const openIn = async (ui: Mounted) => {
+  const open: string[] = []
+  for (const id of ['Q96', 'Q97', 'Q98', 'Q99']) {
+    if (await drawn(ui, `answer:${id}:a`)) {
+      open.push(id)
+    }
+  }
+
+  return open
+}
+
+test('T1 the open question is the stored one while pending, else the first without an answer', () => {
+  const pending = ['Q1', 'Q2', 'Q3'].map(id => ({ id, file: null, title: id }))
+  const pick = (question: string) => ({ question, token: `${question} a`, option: 'a' })
+  const line = (question: string, stage: string, readAt?: number) =>
+    ({ id: `l-${question}`, kind: 'answers', text: `${question} b`, answers: [{ question, token: `${question} b`, option: 'b' }], at: 1, stage, readAt }) as never
+  const open = (stored: string | null | undefined, picks: string[] = [], items: never[] = []) =>
+    openQuestionId(stored, pending, picks.map(pick), items, 10)
+
+  expect(open(undefined)).toBe('Q1')
+  expect(open('Q2')).toBe('Q2')
+  expect(open('Q2', ['Q2'])).toBe('Q2')
+  expect(open('Q9', ['Q1'])).toBe('Q2')
+  expect(open(undefined, ['Q1'])).toBe('Q2')
+  for (const stage of ['boxed', 'queued', 'sent', 'unconfirmed']) {
+    expect(open(undefined, [], [line('Q1', stage)])).toBe('Q2')
+  }
+  expect(open(undefined, ['Q1', 'Q3'], [line('Q2', 'sent')])).toBeNull()
+  expect(open('Q9', ['Q1', 'Q2', 'Q3'])).toBeNull()
+  expect(open(null)).toBeNull()
+  // Read before this reading began: Q1 is open to an answer again.
+  expect(open(undefined, [], [line('Q1', 'read', 5)])).toBe('Q1')
+  expect(open('Q2', [], [line('Q1', 'read', 5)])).toBe('Q2')
+})
+
+for (const surface of ALL) {
+  test(`T1 a stored view without the field opens the first question without an answer (${surface})`, async ($, on) => {
+    await start($, on, FOUR)
+    const ui = await $.ui.mount({ ...pane('desktop', WIDE), surface })
+
+    expect(await openIn(ui)).toEqual(['Q96'])
+    await ui.unmount()
+  })
+
+  test(`T2 an accepted answer opens the next question, then those left before it (${surface})`, async ($, on) => {
+    await start($, on, FOUR)
+    const ui = await $.ui.mount({ ...pane('desktop', WIDE), surface })
+
+    await tap(ui, 'answer:Q96:a')
+    expect(await openIn(ui)).toEqual(['Q97'])
+    // Refused: nothing to keep, nothing moves.
+    await ui.input({ key: 'free:Q97', text: '   ' }).catch(() => undefined)
+    await settle()
+    expect(await openIn(ui)).toEqual(['Q97'])
+    await tap(ui, 'focus:Q99')
+    await tap(ui, 'answer:Q99:a')
+    expect(await openIn(ui)).toEqual(['Q97'])
+    await tap(ui, 'answer:Q97:a')
+    expect(await openIn(ui)).toEqual(['Q98'])
+    // A change of answer replaces it.
+    await tap(ui, 'focus:Q96')
+    await tap(ui, 'answer:Q96:b')
+    expect((await ui.find({ key: 'send:answers' }))?.text).toBe('Send 3 answers')
+    expect(await shows(ui, /^Answer b: /)).toBe(true)
+    await tap(ui, 'answer:Q98:a')
+    expect(await openIn(ui)).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`T2 removing an answer opens its question (${surface})`, async ($, on) => {
+    await start($, on, FOUR)
+    const ui = await $.ui.mount({ ...pane('desktop', 160), surface })
+
+    await tap(ui, 'open:question:Q96')
+    await tap(ui, 'answer:Q96:a')
+    expect(await openIn(ui)).toEqual(['Q97'])
+    await tap(ui, 'answer:Q96:a:detail')
+    expect(await openIn(ui)).toEqual(['Q96'])
+    await ui.unmount()
+  })
+
+  test(`T3 one question shows its options, the others a row each with their state (${surface})`, async ($, on) => {
+    await start($, on, FOUR)
+    const ui = await $.ui.mount({ ...pane('desktop', WIDE), surface })
+
+    await tap(ui, 'answer:Q96:b')
+    expect(await openIn(ui)).toEqual(['Q97'])
+    for (const id of ['Q96', 'Q98', 'Q99']) {
+      expect(await drawn(ui, `focus:${id}`)).toBe(true)
+      expect(await drawn(ui, `open:question:${id}`)).toBe(false)
+    }
+    expect(await drawn(ui, 'focus:Q97')).toBe(false)
+    expect((await ui.findAll({ type: 'Text', text: /^Waiting for you$/ })).length).toBe(3)
+    expect((await ui.findAll({ type: 'Text', text: /^Answer b: Free$/ })).length).toBe(1)
+    await ui.unmount()
+  })
+
+  test(`T7 an answer in the detail keeps it open and moves the list on only from the open question (${surface})`, async ($, on) => {
+    await start($, on, FOUR)
+    const ui = await $.ui.mount({ ...pane('desktop', 160), surface })
+
+    await tap(ui, 'open:question:Q96')
+    await tap(ui, 'answer:Q96:a:detail')
+    expect(await drawn(ui, 'answer:Q96:b:detail')).toBe(true)
+    expect(await openIn(ui)).toEqual(['Q97'])
+    await tap(ui, 'answer:Q96:b:detail')
+    expect(await drawn(ui, 'answer:Q96:a:detail')).toBe(true)
+    expect(await openIn(ui)).toEqual(['Q97'])
+    await ui.unmount()
+  })
+}
+
+const buttonsOf = (tree: Node) => collect(tree, node => node.type === 'Button')
+const within = (tree: Node, key: string) => {
+  const found = collect(tree, node => node.props?.key === key)[0]
+
+  return found === undefined ? [] : collect(found.node, node => node.type === 'Text').map(one => textOf(one.node))
+}
+const PICK_A = { picks: [{ question: 'Q37', token: 'Q37 a', option: 'a' }], sent: [] }
+
+for (const surface of ALL) {
+  test(`T4 a closed question keeps its stuck send and actions outside any button (${surface})`, () => {
+    const outbox = {
+      items: [{ id: 'l1', kind: 'answers', text: 'Q38 b', answers: [{ question: 'Q38', token: 'Q38 b', option: 'b' }], at: 1, stage: 'unconfirmed' }],
+    }
+    const tree = direct(surface, renderQuestions, 40, { sent: [] }, { outbox, question: 'Q37' })
+    const keys = buttonsOf(tree).map(one => String(one.node.props?.key))
+
+    expect(keys).toEqual(expect.arrayContaining(['focus:Q38', 'putinbox:l1', 'dismiss:l1']))
+    expect(within(tree, 'line:l1')).toContain('Q38: Not confirmed')
+    for (const render of [renderQuestions, renderQuestionDetail]) {
+      for (const { node } of buttonsOf(direct(surface, render, 160, PICK_A, { outbox }))) {
+        const inside = collect(node, one => one !== node && (one.type === 'Button' || one.type === 'Input'))
+
+        expect(inside).toEqual([])
+      }
+    }
+  })
+
+  test(`T5 the whole tile is the button only where a card can be one (${surface})`, () => {
+    const hasCard = surface === 'terminal' || surface === 'desktop'
+    for (const render of [renderQuestions, renderQuestionDetail]) {
+      const suffix = render === renderQuestionDetail ? ':detail' : ''
+      const tree = direct(surface, render, 40, PICK_A, { question: 'Q37' })
+      const button = buttonsOf(tree).find(one => one.node.props?.key === `answer:Q37:a${suffix}`)!.node
+      const inside = collect(button, node => node.type === 'Text').map(one => textOf(one.node))
+
+      expect(collect(button, node => node.type === 'Box').length > 0).toBe(hasCard)
+      expect(button.props?.plain === true).toBe(hasCard)
+      expect(inside.includes(EFFECT)).toBe(hasCard)
+      expect(within(tree, `option:a${suffix}`)).toEqual(
+        expect.arrayContaining(['Fixed', EFFECT, 'Chosen']),
+      )
+      expect(within(tree, `option:b${suffix}`)).not.toContain('Chosen')
+      expect(collect(tree, node => node.type === 'Text' && textOf(node) === 'recommended')).toHaveLength(1)
+    }
+    const row = buttonsOf(direct(surface, renderQuestions, 40)).find(one => one.node.props?.key === 'focus:Q38')!.node
+    const inRow = collect(row, node => node.type === 'Text').map(one => textOf(one.node))
+
+    expect(inRow).toEqual(hasCard ? ['Q38', 'Other?', 'Waiting for you'] : ['Q38'])
+  })
+
+  test(`T6 the list shows the first paragraph, the detail all of them with the figure in place (${surface})`, () => {
+    const block = {
+      context: 'Alpha.\n\nBravo.\n\nCharlie.',
+      figures: [{ kind: 'text', lang: '', source: 'A --> B', alt: 'Figure of Q37', at: 1 }],
+    }
+    const words = (render: typeof renderQuestions) =>
+      collect(direct(surface, render, 40, { sent: [] }, { block, ids: ['Q37'] }), node => node.type === 'Text')
+        .map(one => textOf(one.node))
+        .filter(text => /^(Alpha\.|Bravo\.|Charlie\.|A --> B)$/.test(text))
+
+    expect(words(renderQuestions)).toEqual(['Alpha.'])
+    expect(words(renderQuestionDetail)).toEqual(['Alpha.', 'A --> B', 'Bravo.', 'Charlie.'])
+  })
+
+  test(`T7 the list and the detail drawn at 160 columns share no key (${surface})`, () => {
+    const keys = [renderQuestions, renderQuestionDetail].flatMap(render =>
+      collect(direct(surface, render, 160, PICK_A, { question: 'Q37' }), node => node.props?.key !== undefined || node.key !== undefined)
+        .map(one => String(one.node.props?.key ?? one.node.key)),
+    )
+
+    expect(keys).toEqual(expect.arrayContaining(['answer:Q37:a', 'answer:Q37:a:detail']))
+    expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
+  })
+
+  test(`T8 the detail says why the recommendation is made, when the block does (${surface})`, () => {
+    const reasonsOf = (block: Record<string, unknown>) => {
+      const texts = collect(
+        direct(surface, renderQuestionDetail, 40, { sent: [] }, { block }),
+        node => node.type === 'Text',
+      ).map(one => textOf(one.node))
+
+      return { hasTitle: texts.includes('Why this recommendation'), texts }
+    }
+    const several = reasonsOf({ reason: 'It is short.\n\nIt is safe.' })
+
+    expect(several.hasTitle).toBe(true)
+    expect(several.texts).toEqual(expect.arrayContaining(['It is short.', 'It is safe.']))
+    // A cache entry made before the field was kept.
+    expect(reasonsOf({}).hasTitle).toBe(false)
+  })
+
+  test(`T9 one question has no progress line, none has the empty text, 40 columns wrap (${surface})`, () => {
+    const long = 'x'.repeat(90)
+    const one = direct(surface, renderQuestions, 40, { sent: [] }, { ids: ['Q37'], block: { title: long, context: long } })
+    const two = direct(surface, renderQuestions, 40, PICK_A)
+    const none = direct(surface, renderQuestions, 40, { sent: [] }, { ids: [] })
+    const texts = (tree: Node) => collect(tree, node => node.type === 'Text').map(found => textOf(found.node))
+
+    expect(texts(one).some(text => /answered$/.test(text))).toBe(false)
+    expect(texts(two)).toContain('1 of 2 answered')
+    expect(texts(none)).toContain('Nothing waits on you.')
+    for (const tree of [one, two]) {
+      const clipped = collect(
+        tree,
+        node => node.type === 'Text' && textOf(node).length > 40 && !['wrap', 'truncate'].includes(String(node.props?.wrap)),
+      )
+
+      expect(clipped).toEqual([])
+    }
+  })
+}
+
+test('T8 the text after the recommended letter is kept up to the wait line', () => {
+  const reasonOf = (...lines: string[]) =>
+    parseBlocks(['### Q70. T', '', 'Context.', '', '- **a.** x : y', '', ...lines].join('\n'))[0]
+
+  expect(reasonOf('**Recommendation: a.** It is short.').reason).toBe('It is short.')
+
+  const several = reasonOf('**Recommendation: a.** One', 'and more.', '', 'Two.', '', '**Waits:** w', '', 'After.')
+
+  expect(several.reason).toBe('One and more.\n\nTwo.')
+  expect(several.context).toBe('Context.\n\nAfter.')
+  expect(reasonOf('**Recommendation: a.**', '', 'Below.').reason).toBe('Below.')
+  expect('reason' in reasonOf('**Recommendation: a.**')).toBe(false)
+  expect('reason' in reasonOf()).toBe(false)
 })
