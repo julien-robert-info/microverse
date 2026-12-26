@@ -195,9 +195,25 @@ type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
 
-const has = async (ui: Mounted, key: string) => (await ui.find({ key })) !== undefined
+// The list shows the options of one question: the one `key` is about is opened
+// first, when another is.
+const focusFor = async (ui: Mounted, key: string) => {
+  const id = /^(?:answer:(Q\d+):[a-z]|open:question:(Q\d+))$/.exec(key)
+  const focus = `focus:${id?.[1] ?? id?.[2]}`
+  if (id !== null && (await ui.find({ key: focus })) !== undefined) {
+    await ui.press({ key: focus })
+    await settle()
+  }
+}
+
+const has = async (ui: Mounted, key: string) => {
+  await focusFor(ui, key)
+
+  return (await ui.find({ key })) !== undefined
+}
 
 const press = async (ui: Mounted, key: string) => {
+  await focusFor(ui, key)
   await ui.press({ key })
   await settle()
 }
@@ -256,9 +272,9 @@ for (const surface of SURFACES) {
     await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toBe('a')
-    expect((await ui.find({ key: 'answer:Q37:b' }))?.text).toBe('b')
-    // The option title is a Text beside the button, never in its label.
+    // The whole tile is the button.
+    expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toContain('Fixed')
+    expect((await ui.find({ key: 'answer:Q37:b' }))?.text).toContain('Free')
     expect(await shows(ui, /^Fixed$/)).toBe(true)
     expect(await has(ui, 'answer:Q37:c')).toBe(true)
     await press(ui, 'open:question:Q37')
@@ -279,7 +295,7 @@ for (const surface of SURFACES) {
     await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37') })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toBe('a')
+    expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toContain('Fixed')
     await press(ui, 'open:question:Q37')
     expect(await shows(ui, /recommended/)).toBe(false)
     expect(await shows(ui, /^Waits on/)).toBe(false)
@@ -361,8 +377,9 @@ for (const surface of SURFACES) {
     const ui = await $.ui.mount(pane(surface, WIDE))
 
     expect(await shows(ui, /^Needs your decision \(2\)$/)).toBe(true)
-    expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toBe('a')
-    expect((await ui.find({ key: 'answer:Q38:b' }))?.text).toBe('b')
+    expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toContain('Fixed')
+    await press(ui, 'focus:Q38')
+    expect((await ui.find({ key: 'answer:Q38:b' }))?.text).toContain('No')
     expect(await has(ui, 'answer:Q38:c')).toBe(false)
     expect(await has(ui, 'answer:Q37:c')).toBe(true)
     await ui.unmount()
@@ -712,6 +729,7 @@ test('F7 a block without figure keeps its context, options, recommendation and w
       { letter: 'b', title: 'B', effect: 'second' },
     ],
     recommended: 'a',
+    reason: 'r',
     waits: 'w',
   })
 })
@@ -865,7 +883,8 @@ const FOUR = {
 
 const free = async (ui: Mounted, id: string, text: string) => {
   await press(ui, `open:question:${id}`)
-  await ui.input({ key: `free:${id}`, text })
+  const inDetail = `free:${id}:detail`
+  await ui.input({ key: (await has(ui, inDetail)) ? inDetail : `free:${id}`, text })
   await settle()
 }
 
@@ -901,11 +920,14 @@ test('M10a T1 words and an option replace each other, and Remove drops the words
   await press(ui, 'answer:Q97:b')
   await free(ui, 'Q97', 'ni l’un ni l’autre')
   expect(await label(ui)).toBe('Send 1 answer')
-  expect((await ui.find({ key: 'answer:Q97:b' }))?.text).toBe('b')
+  // The words took the place of the option: its tile is no longer chosen.
+  expect(await has(ui, 'answer:Q97:b')).toBe(true)
+  expect(await shows(ui, /^Chosen$/)).toBe(false)
   await press(ui, 'answer:Q97:a')
   expect(await shows(ui, /^● ni/)).toBe(false)
   await free(ui, 'Q98', 'à voir')
   expect(await label(ui)).toBe('Send 2 answers')
+  await press(ui, 'focus:Q98')
   await press(ui, 'remove:Q98')
   expect(await shows(ui, /^● à voir$/)).toBe(false)
   await press(ui, 'send:answers')
@@ -1059,6 +1081,7 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
 
     await press(ui, 'answer:Q96:a')
     await free(ui, 'Q97', 'plus tard')
+    await press(ui, 'focus:Q97')
     for (const key of ['send:answers', 'send:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
       expect(await has(ui, key)).toBe(true)
     }
@@ -1079,14 +1102,15 @@ test('M10a T12 the list and the detail drawn together share no key, with or with
   for (const components of [{}, { Input: undefined }] as Record<string, never>[]) {
     const keys = [renderQuestions, renderQuestionDetail].flatMap(render =>
       collect(
-        direct('desktop', render, 160, PICKED, { components }),
+        direct('desktop', render, 160, PICKED, { components, question: 'Q38' }),
         node => node.type === 'Button' || node.type === 'Input',
       ).map(one => String(one.node.props?.key)),
     )
 
     expect(keys).toEqual(expect.arrayContaining(['send:answers', 'send:answers:detail', 'remove:Q38']))
     expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
-    expect(keys.includes('free:Q37')).toBe(!('Input' in components))
+    expect(keys.includes('free:Q38')).toBe(!('Input' in components))
+    expect(keys.includes('free:Q37:detail')).toBe(!('Input' in components))
   }
 })
 
@@ -1173,11 +1197,16 @@ const collect = (tree: Node, test: (node: Node) => boolean) => {
 const EFFECT = 'e'.repeat(200)
 
 const direct = (
-  surface: 'terminal' | 'desktop',
+  surface: 'terminal' | 'desktop' | 'vscode' | 'mobile',
   render: typeof renderQuestions,
   columns = 40,
   answered: Record<string, unknown> = { sent: [] },
-  extra: { components?: Record<string, string>; block?: Record<string, unknown>; outbox?: unknown } = {},
+  extra: {
+    components?: Record<string, string>
+    block?: Record<string, unknown>
+    outbox?: unknown
+    question?: string | null
+  } = {},
 ) => {
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input', ...extra.components } as never,
@@ -1214,23 +1243,76 @@ const direct = (
           isScanned: false,
         },
       },
-      view: { tab: 'cockpit', detail: { kind: 'question', id: 'Q37' }, toggled: [] },
+      view: { tab: 'cockpit', detail: { kind: 'question', id: 'Q37' }, toggled: [], question: extra.question },
       answer: answered,
       outbox: extra.outbox,
     },
   } as never) as Node
 }
 
+for (const surface of ['vscode', 'mobile'] as const) {
+  test(`E33k-T1 an option row is a letter-only action beside a wrapping title (${surface})`, () => {
+    const picked = { picks: [{ question: 'Q37', token: 'Q37 a', option: 'a' }], sent: [] }
+    const tree = direct(surface, renderQuestions, 40, picked, { question: 'Q37' })
+    const buttons = collect(tree, node => node.type === 'Button' && String(node.props?.key).startsWith('answer:'))
+    const label = (key: string) => buttons.find(one => one.node.props?.key === key)?.node.props?.label
+    const suffix = lookOf(withLook({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, lookFor(surface, null))).hasVariant
+      ? ''
+      : ' (recommended)'
+
+    // Marked and recommended: both decorate the short label only.
+    expect(label('answer:Q37:a')).toBe(`● a${suffix}`)
+    expect(label('answer:Q37:b')).toBe('b')
+    expect(buttons.map(one => String(one.node.props?.label)).join('|')).not.toMatch(/Fixed|Free/)
+    for (const [letter, title] of [['a', 'Fixed'], ['b', 'Free']]) {
+      const button = buttons.find(one => one.node.props?.key === `answer:Q37:${letter}`)!
+      const row = collect(tree, node => node.props?.key === `option:${letter}`)[0].node
+      const text = kids(row)[1]
+
+      expect(row.props?.flexDirection).toBe('row')
+      expect(button.parent?.props?.flexShrink).toBe(0)
+      expect(kids(text)[0].props?.wrap).toBe('wrap')
+      expect(textOf(kids(text)[0])).toBe(title)
+      expect(text.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
+    }
+  })
+
+  test(`E33k-T2 the question row button holds only the id, the title wraps beside it (${surface})`, () => {
+    const tree = direct(surface, renderQuestions, 40)
+    const open = collect(tree, node => node.type === 'Button' && node.props?.key === 'focus:Q38')[0].node
+    const title = collect(tree, node => node.type === 'Text' && textOf(node) === 'Other?')[0]
+
+    expect(collect(open, node => node.type === 'Text').map(one => textOf(one.node))).toEqual(['Q38'])
+    expect(title.node.props?.wrap).toBe('wrap')
+    expect(title.parent?.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
+  })
+}
+
+test('S1 the recommended option is a primary action where only the letter is pressed (mobile)', () => {
+  for (const render of [renderQuestions, renderQuestionDetail]) {
+    const tree = direct('mobile', render)
+    const suffix = render === renderQuestionDetail ? ':detail' : ''
+    const variant = (key: string) =>
+      collect(tree, node => node.type === 'Button' && node.props?.key === key)[0].node.props?.variant
+
+    expect(variant(`answer:Q37:a${suffix}`)).toBe('primary')
+    expect(variant(`answer:Q37:b${suffix}`)).toBe('secondary')
+  }
+})
+
 for (const surface of SURFACES) {
-  test(`S1 the recommended option is a primary action, the others secondary (${surface})`, () => {
+  test(`S1 the recommended tile says so, the others not (${surface})`, () => {
     for (const render of [renderQuestions, renderQuestionDetail]) {
       const tree = direct(surface, render)
       const suffix = render === renderQuestionDetail ? ':detail' : ''
-      const variant = (key: string) =>
-        collect(tree, node => node.type === 'Button' && node.props?.key === key)[0].node.props?.variant
+      const words = (key: string) =>
+        collect(
+          collect(tree, node => node.type === 'Button' && node.props?.key === key)[0].node,
+          node => node.type === 'Text',
+        ).map(one => textOf(one.node))
 
-      expect(variant(`answer:Q37:a${suffix}`)).toBe('primary')
-      expect(variant(`answer:Q37:b${suffix}`)).toBe('secondary')
+      expect(words(`answer:Q37:a${suffix}`)).toContain('recommended')
+      expect(words(`answer:Q37:b${suffix}`)).not.toContain('recommended')
     }
   })
 
@@ -1268,47 +1350,8 @@ for (const surface of SURFACES) {
     expect(title[0].node.props?.wrap).toBe('wrap')
   })
 
-  test(`E33k-T1 an option row is a letter-only action beside a wrapping title (${surface})`, () => {
-    const tree = direct(surface, renderQuestions, 40, {
-      picks: [{ question: 'Q37', token: 'Q37 a', option: 'a' }],
-      sent: [],
-    })
-    const buttons = collect(tree, node => node.type === 'Button' && String(node.props?.key).startsWith('answer:'))
-    const label = (key: string) => buttons.find(one => one.node.props?.key === key)?.node.props?.label
-    const suffix = lookOf(withLook({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, lookFor(surface, surface === 'desktop' ? 'dark' : null))).hasVariant
-      ? ''
-      : ' (recommended)'
-
-    // Marked and recommended: both decorate the short label only.
-    expect(label('answer:Q37:a')).toBe(`● a${suffix}`)
-    expect(label('answer:Q37:b')).toBe('b')
-    expect(buttons.map(one => String(one.node.props?.label)).join('|')).not.toMatch(/Fixed|Free/)
-    for (const [letter, title] of [['a', 'Fixed'], ['b', 'Free']]) {
-      const button = buttons.find(one => one.node.props?.key === `answer:Q37:${letter}`)!
-      const row = collect(tree, node => node.props?.key === `option:${letter}`)[0].node
-      const text = kids(row)[1]
-
-      expect(row.props?.flexDirection).toBe('row')
-      expect(button.parent?.props?.flexShrink).toBe(0)
-      expect(kids(text)[0].props?.wrap).toBe('wrap')
-      expect(textOf(kids(text)[0])).toBe(title)
-      expect(text.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
-    }
-  })
-
-  test(`E33k-T2 the question button holds only the id, the title wraps beside it (${surface})`, () => {
-    const tree = direct(surface, renderQuestions, 40)
-    const open = collect(tree, node => node.type === 'Button' && node.props?.key === 'open:question:Q37')[0].node
-    const title = collect(tree, node => node.type === 'Text' && textOf(node) === 'Which format?')[0]
-
-    expect(collect(open, node => node.type === 'Text').map(one => textOf(one.node))).toEqual(['Q37'])
-    expect(title.node.props?.wrap).toBe('wrap')
-    expect(title.parent?.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
-  })
-
-  test(`E33k-T3 the detail pill does not stretch and the Answer button has a blank row above (${surface})`, () => {
+  test(`E33k-T3 the detail pill does not stretch (${surface})`, () => {
     const tree = direct(surface, renderQuestionDetail, 40)
-    const answer = collect(tree, node => node.type === 'Button' && node.props?.key === 'answer:Q37:b:detail')[0]
     const pillBox = (root: Node) =>
       collect(
         root,
@@ -1317,7 +1360,6 @@ for (const surface of SURFACES) {
 
     expect(pillBox(tree)).not.toHaveLength(0)
     expect(pillBox(direct(surface, renderQuestions, 40))).not.toHaveLength(0)
-    expect(answer.parent?.props?.paddingTop).toBe(1)
   })
 
   test(`S4 the keys of the section and of the detail (${surface})`, async ($, on) => {

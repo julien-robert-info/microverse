@@ -47,6 +47,8 @@ import {
   readBlockFiles,
   readQuestionsLight,
   openRecommended,
+  openQuestionId,
+  nextQuestionId,
   withAnswers,
   type Refusal,
 } from './questions'
@@ -245,6 +247,23 @@ const withoutPick = (answer: AnswerState, id: string): AnswerState => ({
   refusal: null,
 })
 
+// The list moves on once the question open in it is answered; `before` is the
+// answer as it stood. An answer given elsewhere leaves the list where it is.
+async function moveOn($: EngineInterface, questions: QuestionsLight, id: string, before: AnswerState) {
+  const { items } = await read($, outboxAtom)
+  const { pending, startedAt } = questions
+  const view = await read($, viewAtom)
+  if (openQuestionId(view.question, pending, before.picks ?? [], items, startedAt) !== id) {
+    return
+  }
+  const { picks = [] } = await read($, answerAtom)
+  await openInList($, nextQuestionId(id, pending, picks, items, startedAt))
+}
+
+async function openInList($: EngineInterface, question: string | null) {
+  await update($, viewAtom, (current: View) => ({ ...current, question }))
+}
+
 // Picks an option, or removes the pick when it is that option. Nothing reaches
 // the prompt box.
 async function markAnswer($: EngineInterface, id: string, letter: string) {
@@ -263,12 +282,16 @@ async function markAnswer($: EngineInterface, id: string, letter: string) {
   ) {
     return
   }
+  const before = await read($, answerAtom)
+  let isRemoval = false
   // Decided on the value being written: quick presses must not lose a pick.
-  await update($, answerAtom, (answer: AnswerState) =>
-    (answer.picks ?? []).some(one => one.question === id && one.option === letter)
-      ? withoutPick(answer, id)
-      : withPick(answer, { question: id, token, option: letter }),
-  )
+  await update($, answerAtom, (answer: AnswerState) => {
+    isRemoval = (answer.picks ?? []).some(one => one.question === id && one.option === letter)
+
+    return isRemoval ? withoutPick(answer, id) : withPick(answer, { question: id, token, option: letter })
+  })
+  // Taking an answer back opens its question.
+  await (isRemoval ? openInList($, id) : moveOn($, questions, id, before))
 }
 
 async function addFree($: EngineInterface, id: string, text: string) {
@@ -282,7 +305,9 @@ async function addFree($: EngineInterface, id: string, text: string) {
   ) {
     return
   }
+  const before = await read($, answerAtom)
   await update($, answerAtom, (answer: AnswerState) => withPick(answer, { question: id, token }))
+  await moveOn($, questions, id, before)
 }
 
 async function pickRecommended($: EngineInterface) {
@@ -294,10 +319,13 @@ async function pickRecommended($: EngineInterface) {
   await update($, answerAtom, (answer: AnswerState) =>
     openRecommended(questions, answer, items).reduce(withPick, answer),
   )
+  const { picks = [] } = await read($, answerAtom)
+  await openInList($, openQuestionId(undefined, questions.pending, picks, items, questions.startedAt))
 }
 
 async function removePick($: EngineInterface, id: string) {
   await update($, answerAtom, (answer: AnswerState) => withoutPick(answer, id))
+  await openInList($, id)
 }
 
 // The questions as the files stand now, kept in the light reading. Null when
@@ -1502,6 +1530,7 @@ export const register: Register = (on, options) => {
             )
           }
         }),
+      focusQuestion: id => guarded($, 'question', () => openInList($, id)),
       chooseAnswer: (id, letter) => guarded($, 'answer', () => markAnswer($, id, letter)),
       chooseRecommended: () => guarded($, 'answer', () => pickRecommended($)),
       addFreeAnswer: (id, text) => guarded($, 'answer', () => addFree($, id, text)),

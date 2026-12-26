@@ -14,10 +14,10 @@ import type {
   QuestionOption,
   QuestionsLight,
 } from '../../types/board'
-import { Action, Avatar, Card, FoldHeader, Pill, hasSvg, lookOf, roleProps } from './kit'
+import { Action, Avatar, Card, FoldHeader, Gauge, Pill, cellsFor, hasSvg, inkOf, lookOf, roleProps, stateBox } from './kit'
 import { boxed, isLocked, sendOf, stateOf, type QuestionState } from './outbox'
 import { at } from './sensors'
-import { SPACE, TONE } from './tokens'
+import { SPACE, STATE, TONE } from './tokens'
 
 type Engine = EngineInterface
 
@@ -230,6 +230,9 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
   const paragraphs: string[] = []
   let recommended: string | null = null
   let waits: string | null = null
+  // What follows the recommendation argues for it, up to the wait line.
+  const reasons: string[] = []
+  let isReason = false
   const figures: QuestionFigure[] = []
   for (const item of items) {
     if (item.kind === 'figure') {
@@ -243,16 +246,22 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
       options.push({ letter: option[1], ...splitOption(option[2]) })
     } else if (recommendation !== null) {
       recommended = recommendation[1]
+      reasons.push(recommendation[2].trim())
+      isReason = true
     } else if (wait !== null) {
       waits = wait[1].trim()
+      isReason = false
     } else {
-      paragraphs.push(item.text)
+      ;(isReason ? reasons : paragraphs).push(item.text)
     }
   }
+
+  const reason = reasons.filter(one => one !== '').join('\n\n')
 
   return {
     id,
     title,
+    ...(reason === '' ? {} : { reason }),
     context: paragraphs.join('\n\n'),
     figures,
     options,
@@ -517,6 +526,44 @@ export const openRecommended = (
   })
 }
 
+// Neither an answer chosen nor a send in progress.
+const isUnanswered = (
+  id: string,
+  picks: AnswerPick[],
+  items: OutboxItem[],
+  readingAt: number | undefined,
+) => ![...picks, ...boxed(items)].some(one => one.question === id) && !isLocked(items, id, readingAt)
+
+// The question the list shows in full. `stored` is the one the user opened, kept
+// while it is pending so that a redraw does not move it; null closes every row.
+export const openQuestionId = (
+  stored: string | null | undefined,
+  pending: PendingQuestion[],
+  picks: AnswerPick[],
+  items: OutboxItem[],
+  readingAt: number | undefined,
+): string | null => {
+  if (stored === null || pending.some(one => one.id === stored)) {
+    return stored ?? null
+  }
+
+  return pending.find(one => isUnanswered(one.id, picks, items, readingAt))?.id ?? null
+}
+
+// The next question without an answer after `id`, then from the start.
+export const nextQuestionId = (
+  id: string,
+  pending: PendingQuestion[],
+  picks: AnswerPick[],
+  items: OutboxItem[],
+  readingAt: number | undefined,
+): string | null => {
+  const at = pending.findIndex(one => one.id === id)
+  const after = [...pending.slice(at + 1), ...pending.slice(0, at + 1)]
+
+  return after.find(one => isUnanswered(one.id, picks, items, readingAt))?.id ?? null
+}
+
 // ---- Renders ---------------------------------------------------------------
 
 const REFUSALS: Record<Exclude<Refusal, 'dropped'>, string> = {
@@ -546,15 +593,19 @@ const pillOf = (ui: BoardUi, state: QuestionState | null) =>
     hue: state !== null && STATES[state].isOk ? TONE.success : TONE.warning,
   })
 
+const olderText = (ids: string[]) =>
+  `Your input box still holds an older answer to ${ids.join(', ')}: delete it before pressing Enter there.`
+
 // The one button that sends every pick, and what the last press left out or was
-// refused. Null when there is nothing to say.
-const sendFoot = (context: BoardContext, suffix: '' | ':detail') => {
+// refused. `shown` are questions that carry their own warnings. Null when there
+// is nothing to say.
+const sendFoot = (context: BoardContext, suffix: '' | ':detail', shown: string[] = []) => {
   const { ui, board, actions } = context
   const { Box, Text } = ui
   const count = board.answer.picks?.length ?? 0
-  const dropped = board.answer.dropped ?? []
+  const dropped = (board.answer.dropped ?? []).filter(id => !shown.includes(id))
   const refusal = board.answer.refusal ?? null
-  const older = board.outbox?.older ?? []
+  const older = (board.outbox?.older ?? []).filter(id => !shown.includes(id))
   if (count === 0 && dropped.length === 0 && refusal === null && older.length === 0) {
     return null
   }
@@ -570,10 +621,10 @@ const sendFoot = (context: BoardContext, suffix: '' | ':detail') => {
         })}
       {count > 0 && <Text {...roleProps(ui, 'caption')}>Goes to this conversation</Text>}
       {older.length > 0 && (
-        <Text color="warning" wrap="wrap">{`Your input box still holds an older answer to ${older.join(', ')}: delete it before pressing Enter there.`}</Text>
+        <Text color="warning" wrap="wrap">{olderText(older)}</Text>
       )}
       {dropped.map(id => (
-        <Text key={`dropped:${id}`} color="warning" wrap="wrap">{`${id} changed: choose again`}</Text>
+        <Text key={`dropped:${id}${suffix}`} color="warning" wrap="wrap">{`${id} changed: choose again`}</Text>
       ))}
       {refusal?.reason !== undefined && (
         <Text color="warning" wrap="wrap">{`The send was dropped: ${refusal.reason}`}</Text>
@@ -587,8 +638,8 @@ const sendFoot = (context: BoardContext, suffix: '' | ':detail') => {
 
 // What can still be done about a message the conversation may not have: put it
 // in the box instead, or forget it. Shown while it holds a pending question;
-// `only` narrows to one.
-const lineActions = (context: BoardContext, suffix: '' | ':detail', only?: string) => {
+// `isHere` picks the lines drawn at this place, from the questions they hold.
+const lineActions = (context: BoardContext, suffix: '' | ':detail', isHere: (held: string[]) => boolean) => {
   const { ui, board, actions } = context
   const { Box, Text } = ui
   const items = itemsOf(context)
@@ -598,15 +649,15 @@ const lineActions = (context: BoardContext, suffix: '' | ':detail', only?: strin
     const isUnconfirmed = line.stage === 'unconfirmed'
     // Sent with no turn recognised: nothing would ever move it on.
     const isStuck = isUnconfirmed || (line.stage === 'sent' && line.turnId === undefined)
-    const held = line.answers
-      .map(one => one.question)
-      .filter(id => pending.includes(id) && sendOf(items, id)?.id === line.id)
-    if (!isStuck || held.length === 0 || (only !== undefined && !held.includes(only))) {
+    const held = pending.filter(
+      id => line.answers.some(one => one.question === id) && sendOf(items, id)?.id === line.id,
+    )
+    if (!isStuck || held.length === 0 || !isHere(held)) {
       return null
     }
 
     return (
-      <Box key={`line:${line.id}`} flexDirection="column" minWidth={0}>
+      <Box key={`line:${line.id}${suffix}`} flexDirection="column" minWidth={0}>
         <Text wrap="wrap">{`${held.join(', ')}: ${STATES[isUnconfirmed ? 'unconfirmed' : 'sent'].line}`}</Text>
         <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
           {isUnconfirmed &&
@@ -626,9 +677,8 @@ const lineActions = (context: BoardContext, suffix: '' | ':detail', only?: strin
   })
 }
 
-// The answer controls of one question: a press picks an option, a second press
-// removes it. `suffix` keeps the keys of the detail apart from the list's, both
-// being drawn when the pane is wide.
+// What one question's answer looks like now. `suffix` keeps the keys of the
+// detail apart from the list's, both being drawn when the pane is wide.
 const answerParts = (
   context: BoardContext,
   question: PendingQuestion,
@@ -637,57 +687,239 @@ const answerParts = (
 ) => {
   const { ui, board, actions } = context
   const { Box, Text } = ui
-  const questions = board.light?.questions
+  const items = itemsOf(context)
   const pick = board.answer.picks?.find(one => one.question === question.id)
-  const state = stateOf(itemsOf(context), question.id, questions?.startedAt)
-  // Its options are hidden while its answer is on the way.
+  const state = stateOf(items, question.id, board.light?.questions?.startedAt)
+  // Its options cannot be pressed while its answer is on the way.
   const isSent = state !== null && state !== 'reopened'
-  // Where the surface ignores `variant`, the label alone carries the advice.
-  const hasVariant = lookOf(ui).hasVariant
-
-  // The recommended option is the primary action, the others secondary.
-  const optionAction = (option: QuestionOption, title: string) => {
-    const isRecommended = block?.recommended === option.letter
-
-    return Action(ui, {
-      keyName: `answer:${question.id}:${option.letter}${suffix}`,
-      label: `${pick?.option === option.letter ? '● ' : ''}${title}${isRecommended && !hasVariant ? ' (recommended)' : ''}`,
-      primary: isRecommended,
-      onPress: () => actions.chooseAnswer(question.id, option.letter),
-    })
-  }
+  const chosen =
+    pick ??
+    boxed(items).find(one => one.question === question.id) ??
+    (isSent ? sendOf(items, question.id)?.answers.find(one => one.question === question.id) : undefined)
+  const title = block?.options.find(one => one.letter === chosen?.option)?.title
 
   return {
     state,
     isSent,
-    optionAction,
-    // What follows the options: the user's own words, once added.
-    tail: (
-      <Box flexDirection="column" minWidth={0}>
-        {state !== null && (
-          <Box key={`state:${question.id}${suffix}`}>
-            <Text color={STATES[state].isOk ? 'success' : 'warning'} wrap="wrap">
-              {STATES[state].line}
-            </Text>
+    chosen,
+    // The answer in words, when no send says where it stands.
+    words: isSent
+      ? null
+      : chosen === undefined
+        ? state === null
+          ? 'Waiting for you'
+          : null
+        : chosen.option === undefined
+          ? `Answer: ${chosen.token.slice(question.id.length + 1)}`
+          : `Answer ${chosen.option}${title === undefined ? '' : `: ${title}`}`,
+    stateLine:
+      state === null ? null : (
+        <Box key={`state:${question.id}${suffix}`} minWidth={0}>
+          <Text color={STATES[state].isOk ? 'success' : 'warning'} wrap="wrap">
+            {STATES[state].line}
+          </Text>
+        </Box>
+      ),
+    // The user's own words, once added.
+    own:
+      !isSent && pick !== undefined && pick.option === undefined ? (
+        <Box flexDirection="row" gap={1} minWidth={0}>
+          <Box flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text wrap="wrap">{`● ${pick.token.slice(question.id.length + 1)}`}</Text>
           </Box>
-        )}
-        {!isSent && pick !== undefined && pick.option === undefined && (
-          <Box flexDirection="row" gap={1} minWidth={0}>
-            <Box flexGrow={1} flexShrink={1} minWidth={0}>
-              <Text wrap="wrap">{`● ${pick.token.slice(question.id.length + 1)}`}</Text>
-            </Box>
-            <Box flexShrink={0}>
-              {Action(ui, {
-                keyName: `remove:${question.id}${suffix}`,
-                label: 'Remove',
-                onPress: () => actions.removeAnswer(question.id),
+          <Box flexShrink={0}>
+            {Action(ui, {
+              keyName: `remove:${question.id}${suffix}`,
+              label: 'Remove',
+              onPress: () => actions.removeAnswer(question.id),
+            })}
+          </Box>
+        </Box>
+      ) : null,
+  }
+}
+
+// One option. A press picks it, a second press removes it. Where the surface
+// draws a card inside a button the whole tile is pressed; elsewhere only the
+// letter is, the text wrapping beside it.
+const optionTile = (
+  context: BoardContext,
+  question: PendingQuestion,
+  block: QuestionBlock,
+  option: QuestionOption,
+  parts: ReturnType<typeof answerParts>,
+  suffix: '' | ':detail',
+) => {
+  const { ui, actions } = context
+  const { Box, Text, Button } = ui
+  const look = lookOf(ui)
+  const isRecommended = block.recommended === option.letter
+  const isChosen = parts.chosen?.option === option.letter
+  const keyName = `answer:${question.id}:${option.letter}${suffix}`
+  const onPress = () => actions.chooseAnswer(question.id, option.letter)
+  const letter = Avatar(ui, { letter: option.letter, hue: isRecommended ? TONE.success : TONE.muted })
+  const text = (
+    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+      <Text weight="semibold" wrap="wrap">{option.title}</Text>
+      {option.effect !== '' && <Text dimColor wrap="wrap">{option.effect}</Text>}
+      {isRecommended && (
+        <Box alignSelf="flex-start">{Pill(ui, { label: 'recommended', hue: TONE.success })}</Box>
+      )}
+      {isChosen && (
+        <Text color={inkOf(ui, STATE.progress)} weight="semibold">Chosen</Text>
+      )}
+    </Box>
+  )
+  const row = (lead: ReturnType<typeof Avatar>) => (
+    <Box flexDirection="row" gap={1} minWidth={0}>
+      <Box flexShrink={0}>{lead}</Box>
+      {text}
+    </Box>
+  )
+  if (!look.hasCard) {
+    return (
+      <Box key={`option:${option.letter}${suffix}`} flexDirection="row" gap={1} minWidth={0}>
+        <Box flexShrink={0}>
+          {parts.isSent
+            ? letter
+            : Action(ui, {
+                keyName,
+                // Where the surface ignores `variant`, the label carries the advice.
+                label: `${isChosen ? '● ' : ''}${option.letter}${isRecommended && !look.hasVariant ? ' (recommended)' : ''}`,
+                primary: isRecommended,
+                onPress,
               })}
+        </Box>
+        {text}
+      </Box>
+    )
+  }
+  const card = Card(ui, {
+    inner: true,
+    box: isChosen ? stateBox(ui, 'progress') : {},
+    children: row(letter),
+  })
+
+  return (
+    <Box key={`option:${option.letter}${suffix}`} flexDirection="column" minWidth={0}>
+      {parts.isSent ? card : <Button key={keyName} plain onPress={onPress}>{card}</Button>}
+    </Box>
+  )
+}
+
+// The user's own words. Null where the surface has no `Input`.
+const freeInput = (context: BoardContext, question: PendingQuestion, suffix: '' | ':detail') => {
+  const { ui, actions } = context
+  const { Input } = ui
+
+  return Input === undefined ? null : (
+    <Input
+      key={`free:${question.id}${suffix}`}
+      label="Your answer"
+      placeholder="in your own words"
+      submitLabel="add"
+      onSubmit={(text: string) => actions.addFreeAnswer(question.id, text)}
+    />
+  )
+}
+
+// What a send needs the user to know or do about these questions.
+const warnings = (context: BoardContext, id: string) => {
+  const { ui, board } = context
+  const { Text } = ui
+
+  return [
+    (board.answer.dropped ?? []).includes(id) && (
+      <Text key={`dropped:${id}`} color="warning" wrap="wrap">{`${id} changed: choose again`}</Text>
+    ),
+    (board.outbox?.older ?? []).includes(id) && (
+      <Text key={`older:${id}`} color="warning" wrap="wrap">{olderText([id])}</Text>
+    ),
+    ...lineActions(context, '', held => held[0] === id),
+  ]
+}
+
+// The one question shown in full.
+const openCard = (context: BoardContext, question: PendingQuestion, block: QuestionBlock | null) => {
+  const { ui, actions } = context
+  const { Box, Text } = ui
+  const parts = answerParts(context, question, block, '')
+  const first = (block?.context ?? '').split('\n\n')[0]
+
+  return Card(ui, {
+    box: stateBox(ui, parts.chosen !== undefined || parts.isSent ? 'progress' : 'waiting'),
+    children: (
+      <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
+        <Box flexDirection="column" minWidth={0}>
+          <Box flexDirection="row" gap={1} minWidth={0}>
+            <Box flexShrink={0}>
+              <Text {...roleProps(ui, 'id')} color="warning" weight="semibold">{question.id}</Text>
+            </Box>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text weight="semibold" wrap="wrap">{question.title}</Text>
+            </Box>
+            <Box flexShrink={0} alignSelf="flex-start">
+              {pillOf(ui, parts.state)}
             </Box>
           </Box>
+          {parts.stateLine}
+          {parts.words !== null && <Text wrap="wrap">{parts.words}</Text>}
+        </Box>
+        {block === null ? (
+          <Text dimColor wrap="wrap">No block found for this question: answer in your own words.</Text>
+        ) : (
+          first !== '' && <Text wrap="wrap">{printable(first)}</Text>
         )}
+        {block !== null && block.options.length > 0 && (
+          <Box flexDirection="column" minWidth={0}>
+            {block.options.map(option => optionTile(context, question, block, option, parts, ''))}
+          </Box>
+        )}
+        {!parts.isSent && freeInput(context, question, '')}
+        {parts.own}
+        <Box flexDirection="row" minWidth={0}>
+          {Action(ui, {
+            keyName: `open:question:${question.id}`,
+            label: 'More context',
+            onPress: () => actions.openQuestion(question.id),
+          })}
+        </Box>
       </Box>
     ),
-  }
+  })
+}
+
+// A question not open: one row that opens it.
+const questionRow = (context: BoardContext, question: PendingQuestion, block: QuestionBlock | null) => {
+  const { ui, actions } = context
+  const { Box, Text, Button } = ui
+  const parts = answerParts(context, question, block, '')
+  const keyName = `focus:${question.id}`
+  const onPress = () => actions.focusQuestion(question.id)
+  const id = <Text {...roleProps(ui, 'id')} color="warning" weight="semibold">{question.id}</Text>
+  const text = (
+    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+      <Text weight="semibold" wrap="wrap">{question.title}</Text>
+      {parts.stateLine}
+      {parts.words !== null && <Text dimColor wrap="wrap">{parts.words}</Text>}
+    </Box>
+  )
+
+  return lookOf(ui).hasCard ? (
+    <Button key={keyName} plain onPress={onPress}>
+      <Box flexDirection="row" gap={1} minWidth={0}>
+        <Box flexShrink={0}>{id}</Box>
+        {text}
+      </Box>
+    </Button>
+  ) : (
+    <Box flexDirection="row" gap={1} minWidth={0}>
+      <Box flexShrink={0}>
+        <Button key={keyName} plain onPress={onPress}>{id}</Button>
+      </Box>
+      {text}
+    </Box>
+  )
 }
 
 // `Done`: the Board sent an answer for a question that has left the pending list.
@@ -695,8 +927,8 @@ const answeredLine = (one: AnsweredQuestion, items: OutboxItem[]) =>
   `${one.id} ${one.answer}${one.date === null ? '' : ` · ${one.date}`}${sendOf(items, one.id) === undefined ? '' : ' · Done'}`
 
 export const renderQuestions = (context: BoardContext) => {
-  const { ui, board, actions } = context
-  const { Box, Text, Button } = ui
+  const { ui, board, actions, columns } = context
+  const { Box, Text } = ui
   const questions = board.light?.questions
   if (
     questions === undefined ||
@@ -708,65 +940,57 @@ export const renderQuestions = (context: BoardContext) => {
   const items = itemsOf(context)
   const waiting = boxed(items).length
   const recommended = openRecommended(questions, board.answer, items).length
+  const { pending, startedAt } = questions
+  const picks = board.answer.picks ?? []
+  const open = openQuestionId(board.view.question, pending, picks, items, startedAt)
+  const total = pending.length
+  const done = pending.filter(one => !isUnanswered(one.id, picks, items, startedAt)).length
 
   return (
     <Box flexDirection="column" gap={SPACE.section}>
       <Box flexDirection="column" minWidth={0}>
-        <Text weight="semibold">{`Needs your decision (${questions.pending.length})`}</Text>
-        {questions.pending.length === 0 && <Text dimColor>Nothing waits on you.</Text>}
-        {waiting > 0 && <Text color="success" wrap="wrap">{counterText(waiting)}</Text>}
-      </Box>
-      {sendFoot(context, '')}
-      {lineActions(context, '')}
-      {recommended >= 2 &&
-        Action(ui, {
-          keyName: 'choose:recommended',
-          label: 'Choose all recommended',
-          onPress: () => actions.chooseRecommended(),
-        })}
-      {questions.pending.map(question => {
-        const block = blockOf(questions, question)
-        const { state, isSent, optionAction, tail } = answerParts(context, question, block, '')
-
-        return (
-          <Box key={`question:${question.id}`} flexDirection="column" minWidth={0}>
-            {Card(ui, {
-              children: (
-                <Box flexDirection="column" minWidth={0}>
-                  {/* The host's Button does not wrap its content: only the id is
-                      clickable, the title wraps beside it. */}
-                  <Box flexDirection="row" gap={1} minWidth={0}>
-                    <Box flexShrink={0}>
-                      <Button
-                        key={`open:question:${question.id}`}
-                        plain
-                        onPress={() => actions.openQuestion(question.id)}
-                      >
-                        <Text {...roleProps(ui, 'id')} color="warning" weight="semibold">{question.id}</Text>
-                      </Button>
-                    </Box>
-                    <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                      <Text weight="semibold" wrap="wrap">{question.title}</Text>
-                    </Box>
-                    <Box flexShrink={0} alignSelf="flex-start">
-                      {pillOf(ui, state)}
-                    </Box>
-                  </Box>
-                  {!isSent && block?.options.map(option => (
-                    <Box key={`option:${option.letter}`} flexDirection="row" gap={1} minWidth={0}>
-                      <Box flexShrink={0}>{optionAction(option, option.letter)}</Box>
-                      <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                        <Text wrap="wrap">{option.title}</Text>
-                      </Box>
-                    </Box>
-                  ))}
-                  {tail}
-                </Box>
-              ),
+        <Text weight="semibold">{`Needs your decision (${total})`}</Text>
+        {total === 0 && <Text dimColor>Nothing waits on you.</Text>}
+        {total >= 2 && (
+          <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
+            <Text {...roleProps(ui, 'caption')}>{`${done} of ${total} answered`}</Text>
+            {Gauge(ui, {
+              percent: (done / total) * 100,
+              cells: cellsFor(columns),
+              state: done === total ? 'progress' : 'waiting',
             })}
           </Box>
-        )
-      })}
+        )}
+      </Box>
+      {total > 0 && (
+        <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
+          {pending.map(question => {
+            const block = blockOf(questions, question)
+
+            return (
+              <Box key={`question:${question.id}`} flexDirection="column" minWidth={0}>
+                {question.id === open
+                  ? openCard(context, question, block)
+                  : questionRow(context, question, block)}
+                {warnings(context, question.id)}
+              </Box>
+            )
+          })}
+        </Box>
+      )}
+      <Box flexDirection="column" minWidth={0}>
+        {waiting > 0 && <Text color="success" wrap="wrap">{counterText(waiting)}</Text>}
+        {sendFoot(context, '', pending.map(one => one.id))}
+        {recommended >= 2 && (
+          <Box flexDirection="row" minWidth={0}>
+            {Action(ui, {
+              keyName: 'choose:recommended',
+              label: 'Choose all recommended',
+              onPress: () => actions.chooseRecommended(),
+            })}
+          </Box>
+        )}
+      </Box>
       {questions.answered.length > 0 && (
         <Box flexDirection="column" minWidth={0}>
           {FoldHeader(ui, {
@@ -819,9 +1043,8 @@ const figureNode = (ui: BoardUi, figure: QuestionFigure, key: string) => {
 }
 
 export const renderQuestionDetail = (context: BoardContext) => {
-  const { ui, board, actions } = context
-  // The mobile surface has no `Input`: no free answer there.
-  const { Box, Text, Input } = ui
+  const { ui, board } = context
+  const { Box, Text } = ui
   const questions = board.light?.questions
   const id = board.view.detail?.id ?? ''
   const question = questions?.pending.find(one => one.id === id)
@@ -839,9 +1062,10 @@ export const renderQuestionDetail = (context: BoardContext) => {
     )
   }
   const block = blockOf(questions, question)
-  const { state, isSent, optionAction, tail } = answerParts(context, question, block, ':detail')
+  const parts = answerParts(context, question, block, ':detail')
   const mission = missionOf(question.file)
   const paragraphs = (block?.context ?? '').split('\n\n').filter(one => one !== '')
+  const reasons = (block?.recommended == null ? '' : (block.reason ?? '')).split('\n\n').filter(one => one !== '')
   // A cache entry made before figures existed has none.
   const figures = block?.figures ?? []
   // Each figure comes after the paragraph of index `at - 1`.
@@ -860,13 +1084,10 @@ export const renderQuestionDetail = (context: BoardContext) => {
             <Text {...roleProps(ui, 'title')} wrap="wrap">{`${question.id} ${block?.title ?? question.title}`}</Text>
           </Box>
           <Box flexShrink={0} alignSelf="flex-start">
-            {pillOf(ui, state)}
+            {pillOf(ui, parts.state)}
           </Box>
         </Box>
-        {mission !== null && <Text {...roleProps(ui, 'caption')}>{`Mission ${mission}`}</Text>}
-        {block !== null && block.waits !== null && (
-          <Text {...roleProps(ui, 'caption')} wrap="wrap">{`Waits on: ${block.waits}`}</Text>
-        )}
+        {parts.stateLine}
       </Box>
       {block === null ? (
         <Box flexDirection="column" minWidth={0}>
@@ -875,69 +1096,45 @@ export const renderQuestionDetail = (context: BoardContext) => {
         </Box>
       ) : (
         <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
-          {(block.context !== '' || question.file !== null || figures.length > 0) &&
+          {(block.context !== '' || figures.length > 0) &&
             Card(ui, {
               children: (
                 <Box flexDirection="column" minWidth={0}>
                   <Text weight="semibold">Why it is asked</Text>
                   {contextNodes}
-                  {question.file !== null && (
-                    <Text {...roleProps(ui, 'id')} dimColor wrap="wrap">{`• ${question.file}`}</Text>
-                  )}
                 </Box>
               ),
             })}
-          {block.options.map(option => {
-            const isRecommended = block.recommended === option.letter
-
-            return (
-              <Box key={`option:${option.letter}`} flexDirection="column" minWidth={0}>
-                {Card(ui, {
-                  inner: true,
-                  children: (
-                    <Box flexDirection="column" minWidth={0}>
-                      <Box flexDirection="row" gap={1} minWidth={0}>
-                        {Avatar(ui, { letter: option.letter, hue: isRecommended ? TONE.success : TONE.muted })}
-                        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-                          <Box flexDirection="row" gap={1} minWidth={0}>
-                            <Box flexShrink={1} minWidth={0}>
-                              <Text weight="semibold" wrap="wrap">{option.title}</Text>
-                            </Box>
-                            {isRecommended && (
-                              <Box flexShrink={0}>{Pill(ui, { label: 'recommended', hue: TONE.success })}</Box>
-                            )}
-                          </Box>
-                          {option.effect !== '' && <Text dimColor wrap="wrap">{option.effect}</Text>}
-                        </Box>
-                      </Box>
-                      {!isSent && (
-                        <Box minWidth={0} paddingTop={SPACE.section}>
-                          {optionAction(option, `Answer ${option.letter}`)}
-                        </Box>
-                      )}
-                    </Box>
-                  ),
-                })}
-              </Box>
-            )
-          })}
+          {block.options.length > 0 && (
+            <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
+              {block.options.map(option => optionTile(context, question, block, option, parts, ':detail'))}
+            </Box>
+          )}
+          {reasons.length > 0 && (
+            <Box flexDirection="column" minWidth={0}>
+              <Text weight="semibold">Why this recommendation</Text>
+              {reasons.map((reason, index) => (
+                <Text key={`reason:${index}`} wrap="wrap">{printable(reason)}</Text>
+              ))}
+            </Box>
+          )}
         </Box>
       )}
-      {tail}
+      {!parts.isSent && freeInput(context, question, ':detail')}
+      {parts.own}
       {sendFoot(context, ':detail')}
-      {lineActions(context, ':detail', question.id)}
-      {Input !== undefined && !isSent &&
-        Card(ui, {
-          children: (
-            <Input
-              key={`free:${question.id}`}
-              label="Your answer"
-              placeholder="in your own words"
-              submitLabel="add"
-              onSubmit={(text: string) => actions.addFreeAnswer(question.id, text)}
-            />
-          ),
-        })}
+      {lineActions(context, ':detail', held => held.includes(question.id))}
+      {(mission !== null || (block !== null && block.waits !== null) || question.file !== null) && (
+        <Box flexDirection="column" minWidth={0}>
+          {mission !== null && <Text {...roleProps(ui, 'caption')}>{`Mission ${mission}`}</Text>}
+          {block !== null && block.waits !== null && (
+            <Text {...roleProps(ui, 'caption')} wrap="wrap">{`Waits on: ${block.waits}`}</Text>
+          )}
+          {question.file !== null && (
+            <Text {...roleProps(ui, 'id')} dimColor wrap="wrap">{`• ${question.file}`}</Text>
+          )}
+        </Box>
+      )}
       {questions.answered.length > 0 && (
         <Box flexDirection="column" minWidth={0}>
           <Text weight="semibold">Answered before</Text>

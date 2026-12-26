@@ -323,6 +323,9 @@ export type View = {
   detail: { kind: DetailKind; id: string } | null
   // Keys of the folds flipped from their default.
   toggled: string[]
+  // The question opened in the list. Absent: the first one without an answer.
+  // Null: none.
+  question?: string | null
 }
 
 // `orch-config --json`: the plugin options as the scripts read them.
@@ -478,6 +481,9 @@ export type QuestionBlock = {
   options: QuestionOption[]
   // A letter of `options`, or null.
   recommended: string | null
+  // The text that argues for it. Absent when the block gives none, and from a
+  // cache entry made before it was kept.
+  reason?: string
   waits: string | null
 }
 
@@ -588,6 +594,8 @@ export type BoardActions = {
   toggle: (key: string) => unknown
   // Opens the detail of a question and, once, reads the notes files for its block.
   openQuestion: (id: string) => unknown
+  // Opens a question in the list; the others show as one row each.
+  focusQuestion: (id: string) => unknown
   // Picks an option, or removes it when it is already the pick. Nothing is
   // written to the prompt box.
   chooseAnswer: (id: string, letter: string) => unknown

@@ -25,6 +25,8 @@ export type Look = {
   // The VS Code extension ignores Button `variant`/`plain` and Text `size`.
   hasVariant: boolean
   hasSize: boolean
+  // Draws a `Box` held by a `Button`; elsewhere the label alone is drawn.
+  hasCard: boolean
 }
 
 export const lookFor = (surface: string | undefined, theme: Look['theme']): Look => ({
@@ -32,6 +34,7 @@ export const lookFor = (surface: string | undefined, theme: Look['theme']): Look
   theme,
   hasVariant: surface !== 'vscode',
   hasSize: surface !== 'vscode',
+  hasCard: surface === undefined || surface === 'terminal' || surface === 'desktop',
 })
 
 const DEFAULT_LOOK = lookFor('terminal', null)
@@ -260,6 +263,12 @@ export const Bar = (
   )
 }
 
+// The border and tint of a state, for a `Card`. The card must write it too.
+export const stateBox = (ui: BoardUi, state: State): Record<string, unknown> => ({
+  borderColor: STATE[state],
+  ...tinted(lookOf(ui), STATE[state]),
+})
+
 // A card that says a state: border and tint in its colour, the word written in
 // it. No pill: its tint would be the card's own. Without a state it is neutral.
 export const StateCard = (
@@ -277,7 +286,7 @@ export const StateCard = (
 
   return Card(ui, {
     box: {
-      ...(hue === undefined ? {} : { borderColor: hue, ...tinted(lookOf(ui), hue) }),
+      ...(state === undefined ? {} : stateBox(ui, state)),
       ...box,
     },
     children: (
