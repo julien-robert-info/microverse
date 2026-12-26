@@ -237,7 +237,7 @@ test('an action is a drawn box on Desktop and a native button elsewhere', async 
   expect(drawn.props?.plain).toBe(true)
   expect(drawn.props?.label).toBe('Go')
   expect(box.type).toBe('Box')
-  expect(box.props?.borderStyle).toBe('round')
+  expect(box.props?.borderStyle).toBe('single')
 
   const native = Action(fake('terminal'), props) as unknown as Node
   expect(native.props?.plain).toBe(undefined)

@@ -947,6 +947,9 @@ test('M2 a title is read with or without a separator after the Id', () => {
   expect(titleOf('E50', '# E501 Other')).toBe(null)
   expect(titleOf('E50', '# E50')).toBe(null)
   expect(titleOf('E50', undefined)).toBe(null)
+  expect(titleOf('E50', 'Intro\r\n\r\n# E50 — Restyle\r\n# E50 — Later\r\n')).toBe('Restyle')
+  expect(titleOf('E50', '#\nE50 Restyle\n## E50 Part')).toBe(null)
+  expect(titleOf('E50', '# Other\n# E50 Restyle')).toBe(null)
 })
 
 for (const surface of SURFACES) {

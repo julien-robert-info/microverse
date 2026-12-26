@@ -560,7 +560,11 @@ export const Legend = (ui: BoardUi, props: { parts: Part[] }) => {
   )
 }
 
-// A row of tabs. A desktop draws the active one as a tinted pill; elsewhere its
+// What is pressed keeps square corners: on one line of text, the round border
+// closes into a pill, the shape of a badge.
+const PRESSED_BORDER = 'single' as const
+
+// A row of tabs. A desktop draws the active one as a tinted box; elsewhere its
 // name is bold and marked, as a tint alone would say nothing without colours.
 export const Tabs = (
   ui: BoardUi,
@@ -596,7 +600,13 @@ export const Tabs = (
             label={item.label}
             onPress={() => props.onSelect(item.id)}
           >
-            <Box paddingX={1.5} paddingY={0.25} {...(isActive ? { ...fill, ...rounded(ui, fill) } : {})}>
+            <Box
+              paddingX={1.5}
+              paddingY={0.25}
+              {...(isActive && fill.backgroundColor !== undefined
+                ? { ...fill, borderStyle: PRESSED_BORDER, borderColor: fill.backgroundColor }
+                : {})}
+            >
               {text}
             </Box>
           </Button>
@@ -635,7 +645,7 @@ export const Action = (
           paddingX={1.5}
           paddingY={0.25}
           flexShrink={0}
-          borderStyle="round"
+          borderStyle={PRESSED_BORDER}
           {...(isPrimary
             ? { borderColor: edgeOf(ui, PALETTE.blue), ...tinted(look, PALETTE.blue) }
             : plainEdge(ui))}
