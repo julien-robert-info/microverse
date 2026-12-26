@@ -13,7 +13,7 @@ export const PALETTE = {
   text3: '#8f8b80',
   accent: '#e0825c',
   onAccent: '#1b0f0a',
-  green: '#7cc99a',
+  green: '#4fc24f',
   yellow: '#e8b657',
   blue: '#86aefc',
   violet: '#b9a2ff',
@@ -28,15 +28,7 @@ export const LIGHT_SURFACES = {
   card: '#ffffff',
   inner: '#f1efe8',
   track: '#e2dfd5',
-}
-
-export const COLUMN_HUE: Record<string, string> = {
-  design: PALETTE.violet,
-  brief: PALETTE.yellow,
-  building: PALETTE.teal,
-  review: PALETTE.yellow,
-  ready: PALETTE.blue,
-  merged: PALETTE.green,
+  border: '#d9d6cc',
 }
 
 export const AGENT_HUE: Record<string, string> = {
@@ -77,7 +69,7 @@ export type State = keyof typeof STATE
 
 // Gauge fills: an image gets no theme colours, so one set reads on both themes.
 export const GAUGE_HUE: Record<State, string> = {
-  well: '#2f9e6b',
+  well: '#3a9a3e',
   waiting: '#b7791f',
   progress: '#4f86ec',
   blocked: '#d9534f',

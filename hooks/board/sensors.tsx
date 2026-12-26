@@ -262,6 +262,9 @@ const isAudioOn = (lines: string[]) =>
       !/edge-tts missing/i.test(line),
   )
 
+const isPaused = (lines: string[]) =>
+  lines.some(line => /^\s*(?:-\s+)?launches: paused\b/i.test(line))
+
 export const worktreesOf = (porcelain: string): LightWorktree[] =>
   porcelain
     .split(/\r?\n\r?\n/)
@@ -368,6 +371,7 @@ export async function readLight(
       exists: true,
       pending: readQuestions(lines),
       isAudioOn: isAudioOn(lines),
+      isPaused: isPaused(lines),
     } as LightState
   })
 

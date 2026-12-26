@@ -12,7 +12,7 @@ import {
   Card,
   Legend,
   Pill,
-  Segmented,
+  Tabs,
   StackedBar,
   Steps,
   cellsFor,
@@ -100,7 +100,7 @@ const relOf = (context: BoardContext, id: string): string | null => {
   return root !== '' && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path
 }
 
-const missionOf = (context: BoardContext, agent: LightAgent): string | null => {
+export const missionOf = (context: BoardContext, agent: LightAgent): string | null => {
   const { light, heavy } = context.board
   const status = heavy?.status?.value
   const trees = [
@@ -310,7 +310,7 @@ export const renderAgentDetail = (context: BoardContext) => {
         <Box flexDirection="row" gap={1} minWidth={0}>
           {heading('Brief', brief === undefined || brief === null ? undefined : `from the orchestrator, ${clock(brief.at)}`)}
         </Box>
-        {Segmented(ui, {
+        {Tabs(ui, {
           keyOf: choice => (choice === 'full' ? `agent:full:${id}` : `agent:summary:${id}`),
           items: [
             { id: 'summary', label: 'Summary' },

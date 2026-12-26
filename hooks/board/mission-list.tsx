@@ -1,0 +1,497 @@
+import type { BoardContext, BoardData, PendingQuestion } from '../../types/board'
+import {
+  Action,
+  Card,
+  FoldHeader,
+  Gauge,
+  Pill,
+  SplitLine,
+  air,
+  innerOf,
+  isDesktop,
+  roleProps,
+  stateBox,
+} from './kit'
+import { followUp } from './gestures'
+import { rowOfText } from './link'
+import { STEPS, STEP_AT, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
+import { gestureSend } from './outbox'
+import { STATE, TONE, type State } from './tokens'
+
+// Finished missions shown at first, and added by each `Show 20 more`.
+const FINISHED_PAGE = 20
+// Cards of the Cockpit; the others are one press away.
+const CARDS_SHOWN = 4
+const REPORT_SHOWN = 5
+// A mission card narrower than this leaves its gauge no room.
+const CARD_MIN = 34
+
+export type MissionState = {
+  word: string
+  // Absent: neutral, nothing is under way.
+  state?: State
+  // The questions that hold it.
+  waitsFor: string[]
+}
+
+// What a mission is doing, as one word. A question about it comes first: the
+// user is the one it waits for.
+export const stateOfMission = (view: MissionView, questions: string[]): MissionState => {
+  if (view.column === 'merged') {
+    return { word: 'Merged', state: 'well', waitsFor: [] }
+  }
+  if (questions.length > 0) {
+    return { word: 'Waits for you', state: 'waiting', waitsFor: questions }
+  }
+  switch (view.column) {
+    case 'merge':
+      return { word: 'To merge', state: 'progress', waitsFor: [] }
+    case 'review':
+      return { word: 'In review', state: 'progress', waitsFor: [] }
+    case 'building':
+      return { word: 'Building', state: 'progress', waitsFor: [] }
+    case 'design':
+      return { word: 'Design', waitsFor: [] }
+    case 'brief':
+      return { word: 'Brief ready', waitsFor: [] }
+    default:
+      return { word: 'No step read', waitsFor: [] }
+  }
+}
+
+// The mission a question belongs to is the one its notes file is named after.
+const questionsOf = (pending: PendingQuestion[], view: MissionView, views: MissionView[]) =>
+  pending
+    .filter(one => {
+      const file = one.file?.split(/[\\/]/).pop() ?? ''
+
+      return file !== '' && rowOfText(file, views.map(each => each.row)) === view.row.id
+    })
+    .map(one => one.id)
+
+export type Standing = { view: MissionView; standing: MissionState }
+
+export const standingsOf = (board: BoardData): { all: Standing[]; loose: number } => {
+  const { views, loose } = viewsOf(board)
+  const pending = board.light?.state?.value?.pending ?? []
+
+  return {
+    all: views.map(view => ({ view, standing: stateOfMission(view, questionsOf(pending, view, views)) })),
+    loose: loose.length,
+  }
+}
+
+// Under way for the Cockpit: a step was read and something moves or waits. A
+// brief not launched is only ready, a row without a step says nothing.
+const isUnderWay = ({ view, standing }: Standing) =>
+  !view.row.isRange &&
+  view.column !== 'merged' &&
+  (standing.state !== undefined || view.column === 'design')
+
+// What moves or waits comes before a design at rest, else the table's order.
+export const underWay = (all: Standing[]) => {
+  const own = all.filter(isUnderWay)
+
+  return [
+    ...own.filter(one => one.standing.state !== undefined),
+    ...own.filter(one => one.standing.state === undefined),
+  ]
+}
+
+export const readyToLaunch = (all: Standing[]) =>
+  all.filter(({ view, standing }) => !view.row.isRange && view.column === 'brief' && standing.state === undefined)
+    .length
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// `Dec 22`, in UTC like the other dates of the Board.
+const shortDate = (ms: number | null) =>
+  ms === null ? null : `${MONTHS[new Date(ms).getUTCMonth()]} ${new Date(ms).getUTCDate()}`
+
+const minutes = (ms: number) => `${Math.max(0, Math.round(ms / 60_000))} min`
+
+export const nameOf = (context: BoardContext, view: MissionView) =>
+  titleOf(view.row.id, context.board.light?.missions?.notes[`${view.row.id}.md`]?.raw) ??
+  (view.column === 'merged' ? '' : view.row.title)
+
+const headingOf = (context: BoardContext, view: MissionView) =>
+  `${view.row.id} ${nameOf(context, view)}`.trim()
+
+// How long the mission's agent has been at work, or null without one.
+const agentFor = (context: BoardContext, view: MissionView) => {
+  const agent = view.running[0]
+
+  return agent === undefined ? null : minutes((context.board.light?.at ?? 0) - agent.firstSeenAt)
+}
+
+const checkOf = (context: BoardContext, view: MissionView) => {
+  const check = view.row.branch === null ? undefined : context.board.checks[view.row.branch]
+
+  return check === undefined
+    ? null
+    : check.state === 'running'
+      ? 'checking…'
+      : check.verdict === 'green'
+        ? 'checks green'
+        : 'checks need fixes'
+}
+
+const instructKey = (id: string) => `instruct:${id}`
+
+// The user's words for one mission, sent to the conversation.
+export const renderInstruct = (context: BoardContext, id: string) => {
+  const { ui, actions, board } = context
+  const { Box, Input, Text } = ui
+  const progress = followUp(gestureSend(board.outbox?.items ?? [], 'instruct', id))
+  if (progress !== null) {
+    return (
+      <Text {...roleProps(ui, 'caption')} color={TONE.muted}>
+        {`your message: ${progress}`}
+      </Text>
+    )
+  }
+
+  return Input === undefined || !board.view.toggled.includes(instructKey(id)) ? null : (
+    <Box paddingTop={air(ui, 1)}>
+      <Input
+        key={`instruct:${id}`}
+        label={`Tell ${id}`}
+        placeholder="what to change, check or add"
+        submitLabel="send"
+        onSubmit={(text: string) => actions.instruct(id, text)}
+      />
+    </Box>
+  )
+}
+
+export const renderMissionButtons = (context: BoardContext, id: string, isDetail = false) => {
+  const { ui, actions } = context
+  const { Box, Input } = ui
+
+  return (
+    <Box flexDirection="row" gap={1} flexWrap="wrap">
+      {!isDetail &&
+        Action(ui, {
+          keyName: `open:${id}`,
+          label: 'Open',
+          onPress: () => actions.openDetail('mission', id),
+        })}
+      {Input !== undefined &&
+        Action(ui, {
+          keyName: `instruct:open:${id}`,
+          label: 'Instruct',
+          onPress: () => actions.toggle(instructKey(id)),
+        })}
+    </Box>
+  )
+}
+
+// Where a mission stands on its way from design to merge.
+export const progressOf = (view: MissionView) =>
+  Math.round(((Math.max(0, STEP_AT[view.column]) + 1) * 100) / STEPS.length)
+
+const missionCard = (context: BoardContext, one: Standing, width: number) => {
+  const { ui } = context
+  const { Box, Text } = ui
+  const { view, standing } = one
+  const since = agentFor(context, view)
+  const caption = [
+    since === null ? standing.word : `${standing.word}, ${since}`,
+    standing.waitsFor.length > 0 ? standing.waitsFor.join(', ') : null,
+    checkOf(context, view),
+  ].filter(part => part !== null)
+  const inner = innerOf(ui, width)
+  // The gauge takes a little under half of the row, the words the rest.
+  const cells = Math.max(6, Math.floor(inner.cells * 0.42))
+
+  return (
+    <Box key={`mission:${view.row.id}`} width={width} flexShrink={0} flexDirection="column">
+      {Card(ui, {
+        box: standing.state === undefined ? {} : stateBox(ui, standing.state),
+        children: (
+          <Box flexDirection="column" minWidth={0} rowGap={air(ui, 1)}>
+            <Text {...roleProps(ui, 'heading')} wrap="truncate">
+              {headingOf(context, view)}
+            </Text>
+            <Box flexDirection="row" gap={1} alignItems="center" minWidth={0}>
+              <Box flexShrink={0}>
+                {Gauge(ui, { percent: progressOf(view), cells, state: standing.state ?? 'progress' })}
+              </Box>
+              <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Text {...roleProps(ui, 'caption')} wrap="truncate">
+                  {caption.join(' · ')}
+                </Text>
+              </Box>
+            </Box>
+            {renderMissionButtons(context, view.row.id)}
+            {renderInstruct(context, view.row.id)}
+          </Box>
+        ),
+      })}
+    </Box>
+  )
+}
+
+// The missions under way, on the Cockpit: two cards a row where they fit.
+export const renderMissionCards = (context: BoardContext) => {
+  const { ui, board, columns, actions } = context
+  const { Box, Text } = ui
+  if (board.light?.missions === undefined) {
+    return null
+  }
+  const own = underWay(standingsOf(board).all)
+  const gap = isDesktop(ui) ? 2 : 1
+  const perRow = columns >= 2 * CARD_MIN + gap ? 2 : 1
+  const width = Math.floor((columns - (perRow - 1) * gap) / perRow)
+  const hidden = own.length - CARDS_SHOWN
+  const all = (label: string) => (
+    <Box flexDirection="row">
+      {Action(ui, { keyName: 'missions:all', label, onPress: () => actions.setTab('missions') })}
+    </Box>
+  )
+
+  return (
+    <Box flexDirection="column" rowGap={1} minWidth={0}>
+      {own.length === 0 && <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>}
+      {own.length > 0 && (
+        <Box flexDirection="row" flexWrap="wrap" columnGap={gap} rowGap={air(ui, 1)} minWidth={0}>
+          {own.slice(0, CARDS_SHOWN).map(one => missionCard(context, one, width))}
+        </Box>
+      )}
+      {own.length === 0 && all('All missions')}
+      {hidden > 0 && all(`${hidden} more in Missions`)}
+    </Box>
+  )
+}
+
+// One mission of the Missions tab, pressed whole: its name, its state, then what
+// is known of it.
+const missionLine = (context: BoardContext, { view, standing }: Standing) => {
+  const { ui, actions, board } = context
+  const { Box, Button, Text } = ui
+  const cost = view.runs.reduce((sum, run) => sum + (run.cost ?? 0), 0)
+  const agent = view.running[0]
+  const facts = [
+    shortDate(view.column === 'merged' ? view.mergedAt : null),
+    cost > 0 ? `$${cost.toFixed(2)}` : null,
+    agent === undefined
+      ? null
+      : `${agent.type.split(':').pop()} ${minutes((board.light?.at ?? 0) - agent.firstSeenAt)}`,
+    checkOf(context, view),
+    ...standing.waitsFor,
+  ].filter(part => part !== null)
+  const heading = headingOf(context, view)
+  const isFinished = view.column === 'merged'
+  const branch = isFinished ? null : view.row.branch
+
+  return (
+    <Button
+      key={`open:${view.row.id}`}
+      plain
+      label={[heading, standing.word, ...facts].join(' · ')}
+      onPress={() => actions.openDetail('mission', view.row.id)}
+    >
+      <Box flexDirection="row" gap={1} alignItems="center" minWidth={0} paddingY={air(ui, 0.5)}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Text wrap="truncate">{heading}</Text>
+          {branch !== null && (
+            <Text {...roleProps(ui, 'caption')} wrap="truncate">
+              {branch}
+            </Text>
+          )}
+        </Box>
+        {facts.length > 0 && (
+          <Box flexShrink={0}>
+            <Text {...roleProps(ui, 'caption')}>{facts.join(', ')}</Text>
+          </Box>
+        )}
+        <Box flexShrink={0}>
+          {Pill(ui, {
+            label: standing.word,
+            hue: standing.state === undefined ? TONE.muted : STATE[standing.state],
+          })}
+        </Box>
+      </Box>
+    </Button>
+  )
+}
+
+const linesCard = (context: BoardContext, title: string, own: Standing[], total: number, tail?: unknown) => {
+  const { ui } = context
+  const { Box, Text } = ui
+
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0}>
+        <Box flexDirection="row" gap={1} minWidth={0} paddingBottom={air(ui, 0.5)}>
+          <Text {...roleProps(ui, 'heading')}>{title}</Text>
+          <Text {...roleProps(ui, 'secondary')}>{`${total}`}</Text>
+        </Box>
+        {own.flatMap((one, index) => [
+          index === 0 ? null : SplitLine(ui, `line:${one.view.row.id}`),
+          missionLine(context, one),
+        ])}
+        {tail}
+      </Box>
+    ),
+  })
+}
+
+const pageKey = (page: number) => `finished:page:${page}`
+
+const reportCard = (context: BoardContext) => {
+  const { ui, board } = context
+  const { Box, Text } = ui
+  const report = board.heavy?.status?.value?.report
+  if (report === undefined || report === null) {
+    return null
+  }
+  const merges = [...(report.merged ?? [])].reverse()
+
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.25)}>
+        <Box flexDirection="row" gap={1} minWidth={0} paddingBottom={air(ui, 0.5)}>
+          <Text {...roleProps(ui, 'heading')}>Since the last report</Text>
+          <Text {...roleProps(ui, 'secondary')}>
+            {`${merges.length} ${merges.length === 1 ? 'merge' : 'merges'}`}
+          </Text>
+        </Box>
+        {merges.length === 0 && <Text {...roleProps(ui, 'secondary')}>Nothing merged yet.</Text>}
+        {merges.slice(0, REPORT_SHOWN).map(merge => (
+          <Box key={`merge:${merge.sha}`} flexDirection="row" gap={1} minWidth={0}>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text wrap="truncate">{merge.subject.replace(/^merge:\s*/, '')}</Text>
+            </Box>
+            <Box flexShrink={0}>
+              <Text {...roleProps(ui, 'id')}>{merge.sha}</Text>
+            </Box>
+            <Box flexShrink={0}>
+              <Text {...roleProps(ui, 'caption')}>{shortDate(merge.at ?? null) ?? '—'}</Text>
+            </Box>
+          </Box>
+        ))}
+        {merges.length > REPORT_SHOWN && (
+          <Text {...roleProps(ui, 'caption')}>{`+${merges.length - REPORT_SHOWN} more`}</Text>
+        )}
+      </Box>
+    ),
+  })
+}
+
+// The sections of the shared notes that a mission's row points at.
+const notesCard = (context: BoardContext, all: Standing[]) => {
+  const { ui, board, actions } = context
+  const { Box, Text } = ui
+  const sections = board.light?.missions?.sections ?? {}
+  const notes = all
+    .filter(({ view }) => view.column !== 'merged' && view.column !== 'other')
+    .map(({ view }) => ({
+      id: view.row.id,
+      excerpts: view.row.sections
+        .slice(0, 2)
+        .map(number => ({ number, section: sections[number] }))
+        .filter(one => one.section !== undefined),
+    }))
+    .filter(one => one.excerpts.length > 0)
+    .slice(0, 3)
+  if (notes.length === 0) {
+    return null
+  }
+
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
+        <Text {...roleProps(ui, 'heading')}>Mission notes</Text>
+        {notes.map(({ id, excerpts }) => {
+          const key = `notes:${id}`
+          const isOpen = board.view.toggled.includes(key)
+
+          return (
+            <Box key={key} flexDirection="column" minWidth={0}>
+              <Box flexDirection="row" gap={1} minWidth={0}>
+                {FoldHeader(ui, {
+                  keyName: `fold:${key}`,
+                  open: isOpen,
+                  label: id,
+                  onPress: () => actions.toggle(key),
+                })}
+                {!isOpen && (
+                  <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                    <Text {...roleProps(ui, 'secondary')} wrap="truncate">
+                      {firstParagraph(excerpts[0].section?.raw ?? '')}
+                    </Text>
+                  </Box>
+                )}
+              </Box>
+              {isOpen &&
+                excerpts.map(({ number, section }) => (
+                  <Box key={`excerpt:${id}:${number}`} flexDirection="column" minWidth={0}>
+                    <Text wrap="truncate">{`${id} · § ${number} ${section?.title ?? ''}`}</Text>
+                    <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+                      {firstParagraph(section?.raw ?? '')}
+                    </Text>
+                  </Box>
+                ))}
+            </Box>
+          )
+        })}
+      </Box>
+    ),
+  })
+}
+
+export const renderMissions = (context: BoardContext) => {
+  const { ui, board, actions } = context
+  const { Box, Text } = ui
+  if (board.light?.missions === undefined) {
+    return null
+  }
+  const { all, loose } = standingsOf(board)
+  const open = all.filter(one => one.view.column !== 'merged')
+  const current = [...open.filter(one => !one.view.row.isRange), ...open.filter(one => one.view.row.isRange)]
+  // Latest merge first; rows without a date keep the table's order, newest
+  // line first.
+  const finished = all
+    .filter(one => one.view.column === 'merged')
+    .reverse()
+    .sort((one, other) => (other.view.mergedAt ?? 0) - (one.view.mergedAt ?? 0))
+  let pages = 1
+  while (board.view.toggled.includes(pageKey(pages))) {
+    pages += 1
+  }
+  const shown = finished.slice(0, pages * FINISHED_PAGE)
+
+  return (
+    <Box flexDirection="column" gap={1} minWidth={0}>
+      {all.length === 0 && <Text {...roleProps(ui, 'secondary')}>No mission table in the state file.</Text>}
+      {all.length > 0 && current.length === 0 && (
+        <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>
+      )}
+      {current.length > 0 && linesCard(context, 'In progress', current, current.length)}
+      {finished.length > 0 &&
+        linesCard(
+          context,
+          'Finished',
+          shown,
+          finished.length,
+          finished.length > shown.length && (
+            <Box flexDirection="row" paddingTop={air(ui, 1)}>
+              {Action(ui, {
+                keyName: 'finished:more',
+                label: `Show ${Math.min(FINISHED_PAGE, finished.length - shown.length)} more`,
+                onPress: () => actions.toggle(pageKey(pages)),
+              })}
+            </Box>
+          ),
+        )}
+      {reportCard(context)}
+      {notesCard(context, all)}
+      {loose > 0 && (
+        <Text {...roleProps(ui, 'caption')}>
+          {`${loose} ${loose === 1 ? 'run' : 'runs'} not attributed to a mission`}
+        </Text>
+      )}
+    </Box>
+  )
+}

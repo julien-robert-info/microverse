@@ -90,6 +90,31 @@ const surfaces = (look: Look) =>
 const paint = (look: Look, hex: string) => (look.theme === null ? {} : { backgroundColor: hex })
 const tinted = (look: Look, hue: string) => paint(look, tint(hue, 0.15, surfaces(look).card))
 
+export const isDesktop = (ui: BoardUi) => lookOf(ui).surface === 'desktop'
+
+// Space that only a desktop can give: in a terminal it would cost a whole line.
+export const air = (ui: BoardUi, cells: number) => (isDesktop(ui) ? cells : 0)
+
+// Padding of a card, in cells. A desktop cell is 8 pixels wide and 11 high.
+export const cardPad = (ui: BoardUi) => ({
+  paddingX: isDesktop(ui) ? 2 : SPACE.cardX,
+  paddingY: isDesktop(ui) ? 1 : SPACE.cardY,
+})
+
+// Border of a tinted card, soft where the card behind it is painted by the Board.
+const edgeOf = (ui: BoardUi, hue: string) => {
+  const look = lookOf(ui)
+
+  return isDesktop(ui) && look.theme !== null ? tint(hue, 0.4, surfaces(look).card) : hue
+}
+
+// A neutral card on a desktop: the host's own border is brighter than a tinted one.
+const plainEdge = (ui: BoardUi) => {
+  const look = lookOf(ui)
+
+  return isDesktop(ui) && look.theme !== null ? { borderColor: surfaces(look).border } : {}
+}
+
 // `textColor`, with the blue that depends on the theme.
 export const inkOf = (ui: BoardUi, hue: string) =>
   hue === PALETTE.blue && lookOf(ui).theme === 'light' ? BLUE_ON_LIGHT : textColor(hue)
@@ -193,9 +218,9 @@ export const Card = (
     <Box
       flexDirection="column"
       borderStyle="round"
-      paddingX={SPACE.cardX}
-      paddingY={SPACE.cardY}
+      {...cardPad(ui)}
       minWidth={0}
+      {...plainEdge(ui)}
       {...paint(look, inner ? surfaces(look).inner : surfaces(look).card)}
       {...box}
     >
@@ -211,12 +236,19 @@ export const Card = (
   )
 }
 
+// A desktop rounds a box only with its border: one of the fill's own colour.
+const rounded = (ui: BoardUi, fill: { backgroundColor?: string }) =>
+  isDesktop(ui) && fill.backgroundColor !== undefined
+    ? { borderStyle: 'round' as const, borderColor: fill.backgroundColor }
+    : {}
+
 export const Pill = (ui: BoardUi, props: { label: string; hue: string }) => {
   const { Box, Text } = ui
   const look = lookOf(ui)
+  const fill = tinted(look, props.hue)
 
   return (
-    <Box paddingX={1} flexShrink={1} minWidth={0} {...tinted(look, props.hue)}>
+    <Box paddingX={1} flexShrink={1} minWidth={0} {...fill} {...rounded(ui, fill)}>
       {props.hue === TONE.muted ? (
         <Text dimColor wrap="truncate">
           {props.label}
@@ -265,7 +297,7 @@ export const Bar = (
 
 // The border and tint of a state, for a `Card`. The card must write it too.
 export const stateBox = (ui: BoardUi, state: State): Record<string, unknown> => ({
-  borderColor: STATE[state],
+  borderColor: edgeOf(ui, STATE[state]),
   ...tinted(lookOf(ui), STATE[state]),
 })
 
@@ -309,13 +341,11 @@ export const StateCard = (
 
 // Gauge image, in pixels.
 const CELL_PIXELS = 8
-const GAUGE_HEIGHT = 16
-const TRACK_HEIGHT = 10
+const GAUGE_HEIGHT = 12
+const TRACK_HEIGHT = 12
 const MARKER_WIDTH = 2
 
 // Only numbers and constant colours go into the source, never a received text.
-// The markers take the whole height so they stick out of the track: grey cannot
-// be told from the fill itself.
 const gaugeSvg = (percent: number, width: number, hue: string, markers: Marker[]) => {
   const top = (GAUGE_HEIGHT - TRACK_HEIGHT) / 2
   const track = (size: number, fill: string) =>
@@ -346,7 +376,7 @@ const gaugeSvg = (percent: number, width: number, hue: string, markers: Marker[]
 // A rounded image where the host draws one, the cells of `Bar` elsewhere.
 export const Gauge = (
   ui: BoardUi,
-  props: { percent: number; cells: number; state: State; markers?: Marker[] },
+  props: { percent: number; cells: number; state: State; markers?: Marker[]; pixels?: number },
 ) => {
   const { Svg } = ui
   const { cells, state, markers = [] } = props
@@ -358,13 +388,34 @@ export const Gauge = (
 
   return (
     <Svg
-      source={gaugeSvg(shown, cells * CELL_PIXELS, GAUGE_HUE[state], markers)}
+      source={gaugeSvg(shown, props.pixels ?? cells * CELL_PIXELS, GAUGE_HUE[state], markers)}
       alt={`${Math.round(shown)} %`}
     />
   )
 }
 
-// A figure of an overview: state, big number, gauge, then captions that wrap.
+// Room left inside a card `width` cells wide: borders are cells in a terminal,
+// one pixel on a desktop.
+export const innerOf = (ui: BoardUi, width: number) => {
+  const cells = Math.max(1, width - 2 - 2 * cardPad(ui).paddingX)
+
+  return {
+    cells,
+    pixels: Math.max(1, (width - 2 * cardPad(ui).paddingX) * CELL_PIXELS - 2),
+  }
+}
+
+// A thin line between two rows of a card. A terminal has only whole lines, so it
+// draws none.
+export const SplitLine = (ui: BoardUi, keyName: string) => {
+  const { Box } = ui
+
+  return isDesktop(ui) ? (
+    <Box key={keyName} height={0.1} backgroundColor={surfaces(lookOf(ui)).border} />
+  ) : null
+}
+
+// A figure of an overview: label, big number, gauge, then short captions.
 export const StatTile = (
   ui: BoardUi,
   props: {
@@ -372,28 +423,27 @@ export const StatTile = (
     width: number
     label: string
     state?: State
-    word: string
     value: string
-    gauge?: { percent: number; markers: Marker[] }
+    gauge?: { percent: number; markers?: Marker[] }
     notes?: string[]
   },
 ) => {
   const { Box, Text } = ui
-  const { keyName, width, label, state, word, value, gauge, notes = [] } = props
-  // Borders and padding of the card.
-  const cells = width - 2 - 2 * SPACE.cardX
+  const { keyName, width, label, state, value, gauge, notes = [] } = props
 
   return (
     <Box key={keyName} flexDirection="column" width={width} flexShrink={0}>
-      {StateCard(ui, {
-        state,
-        word,
-        title: label,
-        box: { flexGrow: 1 },
+      {Card(ui, {
+        box: { ...(state === undefined ? {} : stateBox(ui, state)), flexGrow: 1 },
         children: (
           <Box flexDirection="column" minWidth={0}>
+            <Text {...roleProps(ui, 'caption')}>{label}</Text>
             <Text {...roleProps(ui, 'figure')}>{value}</Text>
-            {gauge !== undefined && state !== undefined && Gauge(ui, { ...gauge, cells, state })}
+            {gauge !== undefined && state !== undefined && (
+              <Box paddingY={air(ui, 0.5)}>
+                {Gauge(ui, { ...gauge, ...innerOf(ui, width), state })}
+              </Box>
+            )}
             {notes.map((note, index) => (
               <Text key={`${keyName}:note:${index}`} {...roleProps(ui, 'caption')} wrap="wrap">
                 {note}
@@ -439,7 +489,9 @@ export const Legend = (ui: BoardUi, props: { parts: Part[] }) => {
   )
 }
 
-export const Segmented = (
+// A row of tabs. A desktop draws the active one as a tinted pill; elsewhere its
+// name is bold and marked, as a tint alone would say nothing without colours.
+export const Tabs = (
   ui: BoardUi,
   props: {
     keyOf: (id: string) => string
@@ -449,21 +501,42 @@ export const Segmented = (
   },
 ) => {
   const { Box, Button, Text } = ui
+  const look = lookOf(ui)
+  const fill = tinted(look, PALETTE.blue)
 
   return (
-    <Box flexDirection="row" gap={1} borderStyle="round" paddingX={1} alignSelf="flex-start">
+    <Box flexDirection="row" flexWrap="wrap" gap={isDesktop(ui) ? 0.5 : 1} minWidth={0}>
       {props.items.map(item => {
         const isActive = item.id === props.active
+        const text = (
+          <Text
+            {...(isActive
+              ? { color: inkOf(ui, PALETTE.blue), weight: 'semibold' as const }
+              : { dimColor: true })}
+          >
+            {isActive && !isDesktop(ui) ? `▸ ${item.label}` : item.label}
+          </Text>
+        )
 
-        return (
+        return isDesktop(ui) ? (
           <Button
             key={props.keyOf(item.id)}
-            {...variantOf(ui, isActive ? 'primary' : 'secondary')}
+            plain
+            label={item.label}
             onPress={() => props.onSelect(item.id)}
           >
-            <Text weight={isActive ? 'bold' : undefined} dimColor={!isActive}>
-              {isActive ? `▸ ${item.label}` : item.label}
-            </Text>
+            <Box paddingX={1.5} paddingY={0.25} {...(isActive ? { ...fill, ...rounded(ui, fill) } : {})}>
+              {text}
+            </Box>
+          </Button>
+        ) : (
+          <Button
+            key={props.keyOf(item.id)}
+            plain
+            label={item.label}
+            onPress={() => props.onSelect(item.id)}
+          >
+            {text}
           </Button>
         )
       })}
