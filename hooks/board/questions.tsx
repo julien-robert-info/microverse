@@ -897,12 +897,113 @@ const warnings = (context: BoardContext, id: string) => {
   ]
 }
 
+const splitText = (text: string | null | undefined) => (text ?? '').split('\n\n').filter(one => one !== '')
+
+const reasonsOf = (block: QuestionBlock | null) =>
+  block === null || block.recommended == null ? [] : splitText(block.reason)
+
+// The paragraphs of a block from index `from`, and all its figures. Each figure
+// comes after the paragraph of index `at - 1`.
+const contextNodes = (ui: BoardUi, block: QuestionBlock, from: number, suffix: string) => {
+  const { Text } = ui
+  const paragraphs = splitText(block.context)
+
+  return [...paragraphs, null].flatMap((paragraph, index) => [
+    // A cache entry made before figures existed has none.
+    ...(block.figures ?? []).flatMap((figure, position) =>
+      Math.min(figure.at, paragraphs.length) === index
+        ? [figureNode(ui, figure, `figure:${position}${suffix}`)]
+        : [],
+    ),
+    ...(paragraph === null || index < from
+      ? []
+      : [<Text key={`context:${index}${suffix}`} wrap="wrap">{printable(paragraph)}</Text>]),
+  ])
+}
+
+const reasonNode = (ui: BoardUi, block: QuestionBlock | null) => {
+  const { Box, Text } = ui
+  const reasons = reasonsOf(block)
+
+  return (
+    reasons.length > 0 && (
+      <Box flexDirection="column" minWidth={0}>
+        <Text weight="semibold">Why this recommendation</Text>
+        {reasons.map((reason, index) => (
+          <Text key={`reason:${index}`} wrap="wrap">{printable(reason)}</Text>
+        ))}
+      </Box>
+    )
+  )
+}
+
+// Where the question comes from and what it waits on.
+const sourceNode = (ui: BoardUi, question: PendingQuestion, block: QuestionBlock | null) => {
+  const { Box, Text } = ui
+  const mission = missionOf(question.file)
+  const waits = block?.waits ?? null
+
+  return (
+    (mission !== null || waits !== null || question.file !== null) && (
+      <Box flexDirection="column" minWidth={0}>
+        {mission !== null && <Text {...roleProps(ui, 'caption')}>{`Mission ${mission}`}</Text>}
+        {waits !== null && <Text {...roleProps(ui, 'caption')} wrap="wrap">{`Waits on: ${waits}`}</Text>}
+        {question.file !== null && (
+          <Text {...roleProps(ui, 'id')} dimColor wrap="wrap">{`• ${question.file}`}</Text>
+        )}
+      </Box>
+    )
+  )
+}
+
+// What the open card does not show yet, unfolded in place. Absent when there is
+// nothing to add; a question without a block keeps it until the other notes
+// files have been searched.
+const moreContext = (context: BoardContext, question: PendingQuestion, block: QuestionBlock | null) => {
+  const { ui, board, actions } = context
+  const { Box, Text } = ui
+  const hasMore =
+    block === null
+      ? board.light?.questions?.isScanned !== true
+      : splitText(block.context).length > 1 ||
+        (block.figures ?? []).length > 0 ||
+        reasonsOf(block).length > 0 ||
+        block.waits !== null
+  if (!hasMore) {
+    return null
+  }
+  const isOpen = board.view.toggled.includes(contextKey(question.id))
+
+  return (
+    <Box flexDirection="column" gap={air(ui, 0.5)} minWidth={0}>
+      {FoldHeader(ui, {
+        keyName: `open:question:${question.id}`,
+        open: isOpen,
+        label: isOpen ? 'Less context' : 'More context',
+        onPress: () => actions.showContext(question.id),
+      })}
+      {isOpen &&
+        (block === null ? (
+          <Text dimColor>Searching the notes…</Text>
+        ) : (
+          <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
+            <Box flexDirection="column" gap={air(ui, 0.5)} minWidth={0}>
+              {contextNodes(ui, block, 1, '')}
+            </Box>
+            {reasonNode(ui, block)}
+            {sourceNode(ui, question, block)}
+          </Box>
+        ))}
+    </Box>
+  )
+}
+
 // The one question shown in full.
 const openCard = (context: BoardContext, question: PendingQuestion, block: QuestionBlock | null) => {
-  const { ui, actions } = context
+  const { ui } = context
   const { Box, Text } = ui
   const parts = answerParts(context, question, block, '')
-  const first = (block?.context ?? '').split('\n\n')[0]
+  const first = splitText(block?.context)[0]
 
   return Card(ui, {
     box: stateBox(ui, parts.chosen !== undefined || parts.isSent ? 'progress' : 'waiting'),
@@ -919,25 +1020,13 @@ const openCard = (context: BoardContext, question: PendingQuestion, block: Quest
               No block found for this question: answer in your own words.
             </Text>
           ) : (
-            first !== '' && <Text {...roleProps(ui, 'secondary')} wrap="wrap">{printable(first)}</Text>
+            first !== undefined && <Text {...roleProps(ui, 'secondary')} wrap="wrap">{printable(first)}</Text>
           )}
         </Box>
+        {moreContext(context, question, block)}
         {block !== null && block.options.length > 0 && optionList(context, question, block, parts, '')}
         {parts.own}
-        <Box
-          flexDirection={isDesktop(ui) ? 'row' : 'column'}
-          flexWrap="wrap"
-          justifyContent="space-between"
-          gap={air(ui, 1)}
-          minWidth={0}
-        >
-          {!parts.isSent && freeInput(context, question, '')}
-          {Action(ui, {
-            keyName: `open:question:${question.id}`,
-            label: 'More context',
-            onPress: () => actions.openQuestion(question.id),
-          })}
-        </Box>
+        {!parts.isSent && freeInput(context, question, '')}
       </Box>
     ),
   })
@@ -1086,6 +1175,9 @@ export const renderQuestions = (context: BoardContext) => {
   )
 }
 
+// The `toggled` key of a question whose context is unfolded in the list.
+export const contextKey = (id: string) => `context:${id}`
+
 const SVG_LIMIT = 131_072
 
 // Whether a figure source may reach `Svg`: checked before the call, never
@@ -1138,18 +1230,7 @@ export const renderQuestionDetail = (context: BoardContext) => {
   }
   const block = blockOf(questions, question)
   const parts = answerParts(context, question, block, ':detail')
-  const mission = missionOf(question.file)
-  const paragraphs = (block?.context ?? '').split('\n\n').filter(one => one !== '')
-  const reasons = (block?.recommended == null ? '' : (block.reason ?? '')).split('\n\n').filter(one => one !== '')
-  // A cache entry made before figures existed has none.
   const figures = block?.figures ?? []
-  // Each figure comes after the paragraph of index `at - 1`.
-  const contextNodes = [...paragraphs, null].flatMap((paragraph, index) => [
-    ...figures.flatMap((figure, position) =>
-      Math.min(figure.at, paragraphs.length) === index ? [figureNode(ui, figure, `figure:${position}`)] : [],
-    ),
-    ...(paragraph === null ? [] : [<Text key={`context:${index}`} wrap="wrap">{printable(paragraph)}</Text>]),
-  ])
 
   return (
     <Box flexDirection="column" gap={SPACE.section}>
@@ -1176,36 +1257,19 @@ export const renderQuestionDetail = (context: BoardContext) => {
               children: (
                 <Box flexDirection="column" minWidth={0}>
                   <Text weight="semibold">Why it is asked</Text>
-                  {contextNodes}
+                  {contextNodes(ui, block, 0, ':detail')}
                 </Box>
               ),
             })}
           {block.options.length > 0 && optionList(context, question, block, parts, ':detail')}
-          {reasons.length > 0 && (
-            <Box flexDirection="column" minWidth={0}>
-              <Text weight="semibold">Why this recommendation</Text>
-              {reasons.map((reason, index) => (
-                <Text key={`reason:${index}`} wrap="wrap">{printable(reason)}</Text>
-              ))}
-            </Box>
-          )}
+          {reasonNode(ui, block)}
         </Box>
       )}
       {!parts.isSent && freeInput(context, question, ':detail')}
       {parts.own}
       {sendFoot(context, ':detail')}
       {lineActions(context, ':detail', held => held.includes(question.id))}
-      {(mission !== null || (block !== null && block.waits !== null) || question.file !== null) && (
-        <Box flexDirection="column" minWidth={0}>
-          {mission !== null && <Text {...roleProps(ui, 'caption')}>{`Mission ${mission}`}</Text>}
-          {block !== null && block.waits !== null && (
-            <Text {...roleProps(ui, 'caption')} wrap="wrap">{`Waits on: ${block.waits}`}</Text>
-          )}
-          {question.file !== null && (
-            <Text {...roleProps(ui, 'id')} dimColor wrap="wrap">{`• ${question.file}`}</Text>
-          )}
-        </Box>
-      )}
+      {sourceNode(ui, question, block)}
       {questions.answered.length > 0 && (
         <Box flexDirection="column" minWidth={0}>
           <Text weight="semibold">Answered before</Text>

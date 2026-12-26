@@ -604,6 +604,9 @@ export type BoardActions = {
   toggle: (key: string) => unknown
   // Opens the detail of a question and, once, reads the notes files for its block.
   openQuestion: (id: string) => unknown
+  // Unfolds the context of a question in the list, or folds it back; reads the
+  // notes files once when its block is not known yet.
+  showContext: (id: string) => unknown
   // Opens a question in the list; the others show as one row each.
   focusQuestion: (id: string) => unknown
   // Picks an option, or removes it when it is already the pick. Nothing is

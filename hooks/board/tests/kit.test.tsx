@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { Bar, Gauge, StackedBar, StateCard, barRuns, inkOf, markerOf, splitCells, withLook, lookFor } from '../kit'
+import { Action, Bar, Gauge, StackedBar, StateCard, barRuns, inkOf, markerOf, splitCells, withLook, lookFor } from '../kit'
 import { GAUGE_HUE, LIGHT_SURFACES, PALETTE, STATE, TONE, tint } from '../tokens'
 
 // Components as plain strings: an element is then `{ type, props }` to walk.
@@ -228,4 +228,18 @@ test('T5 gauges and state words stay readable on both themes', async () => {
   }
 
   expect(short).toEqual([])
+})
+
+test('an action is a drawn box on Desktop and a native button elsewhere', async () => {
+  const props = { keyName: 'go', label: 'Go', primary: true, onPress: () => undefined }
+  const drawn = Action(fake('desktop'), props) as unknown as Node
+  const box = [drawn.children].flat(2)[0] as Node
+  expect(drawn.props?.plain).toBe(true)
+  expect(drawn.props?.label).toBe('Go')
+  expect(box.type).toBe('Box')
+  expect(box.props?.borderStyle).toBe('round')
+
+  const native = Action(fake('terminal'), props) as unknown as Node
+  expect(native.props?.plain).toBe(undefined)
+  expect([native.children].flat(2).filter(Boolean).length).toBe(0)
 })

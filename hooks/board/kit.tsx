@@ -615,11 +615,42 @@ export const Tabs = (
   )
 }
 
+// The one shape of a button with a text label.
 export const Action = (
   ui: BoardUi,
   props: { keyName: string; label: string; primary?: boolean; onPress: () => unknown },
 ) => {
-  const { Button } = ui
+  const { Box, Button, Text } = ui
+  if (isDesktop(ui)) {
+    const look = lookOf(ui)
+    const isPrimary = props.primary === true
+    const colours = surfaces(look)
+
+    // A button with a text alone takes the app's own filled look; a plain one
+    // around a Box shows that Box only.
+    return (
+      <Button key={props.keyName} plain label={props.label} onPress={props.onPress}>
+        <Box
+          key={`${props.keyName}:box`}
+          paddingX={1.5}
+          paddingY={0.25}
+          flexShrink={0}
+          borderStyle="round"
+          {...(isPrimary
+            ? { borderColor: edgeOf(ui, PALETTE.blue), ...tinted(look, PALETTE.blue) }
+            : plainEdge(ui))}
+          hover={{
+            borderColor: isPrimary || look.theme === null ? PALETTE.blue : colours.borderStrong,
+            ...paint(look, isPrimary ? tint(PALETTE.blue, 0.3, colours.base) : colours.inner),
+          }}
+        >
+          <Text {...(isPrimary ? { color: inkOf(ui, PALETTE.blue), weight: 'semibold' as const } : {})}>
+            {props.label}
+          </Text>
+        </Box>
+      </Button>
+    )
+  }
 
   return (
     <Button

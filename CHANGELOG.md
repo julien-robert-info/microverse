@@ -6,7 +6,9 @@
 
 - Board: `Launch next`, `Pause` / `Resume` and `Report` buttons on the Cockpit and `Instruct` on a mission card send a message to the conversation. A pause is a `Launches: paused since <date>` line in the state file, during which the orchestrator starts no agent.
 
-- Board: pending questions are answered one after the other. One question is open with its context and options, the others take a row each, and an answer opens the next one. On Desktop and terminal the whole option tile and the whole row can be pressed. `More context` opens the full explanation, now with the reason for the recommendation.
+- Board: pending questions are answered one after the other. One question is open with its context and options, the others take a row each, and an answer opens the next one. On Desktop and terminal the whole option tile and the whole row can be pressed. `More context` unfolds the rest of the explanation in the card, with the reason for the recommendation, and is not offered when nothing more is written.
+
+- Board: opening a mission, an agent or the next question brings it into view, and closing a detail goes back to where it was opened. On Desktop the buttons are drawn like the rest of the Board.
 
 - Board: the quota is read on its own, so it shows without waiting for `orch-status` and stays on screen when that script is slow or fails. The quota tiles say `Loading…` until a read answers, `Read failed` with its reason when it does not, and a failed read keeps the last value with its age.
 

@@ -132,7 +132,12 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.panes', () => ({ value: [] }))
   on('ui.status', () => ({ value: undefined }))
-  on('ui.log', () => ({ value: undefined }))
+  const logs: string[] = []
+  on('ui.log', (_, e) => {
+    logs.push(e.text)
+
+    return { value: undefined }
+  })
   on('session.usage', () => ({
     value: { startedAt: 0, context: { window: 200_000, percent: 1 }, rateLimits: [] },
   }))
@@ -177,7 +182,7 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   })
   const clock = mock.clock(on, { now: START })
 
-  return { files, box, clock }
+  return { files, box, clock, logs }
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 30))
@@ -218,6 +223,16 @@ const press = async (ui: Mounted, key: string) => {
   await ui.press({ key })
   await settle()
 }
+
+// The detail of a question is opened from the one of its mission.
+const openDetailOf = async (ui: Mounted, mission: string, id: string) => {
+  for (const key of [`open:${mission}`, `mission:answer:${id}`]) {
+    await ui.press({ key })
+    await settle()
+  }
+}
+
+const MISSIONS = ['| Id | Branch | State |', '| --- | --- | --- |', ...['E9', 'E10', 'E11', 'E12'].map(id => `| ${id} | — | open |`), '', ''].join('\n')
 
 // Where a question's answer stands, as its card says it; absent when not sent.
 const stateShown = async (ui: Mounted, id: string) => (await ui.find({ key: `state:${id}` }))?.text
@@ -284,9 +299,14 @@ for (const surface of SURFACES) {
     expect(await shows(ui, /^one rule for every question$/)).toBe(true)
     expect(await shows(ui, /^Waits on: the report of M14\.$/)).toBe(true)
     expect(await shows(ui, /^Mission E9$/)).toBe(true)
-    expect(await shows(ui, /^Why it is asked$/)).toBe(true)
-    expect(await shows(ui, /^First paragraph of context\.$/)).toBe(true)
     expect(await shows(ui, /^• notes\/E9\.md$/)).toBe(true)
+    // The rest unfolds in the card, without what it already says.
+    expect(await shows(ui, /^Why it is asked$/)).toBe(false)
+    expect(await ui.findAll({ type: 'Text', text: /^First paragraph of context\.$/ })).toHaveLength(1)
+    expect(await ui.findAll({ type: 'Text', text: /^Second paragraph\.$/ })).toHaveLength(1)
+    await press(ui, 'open:question:Q37')
+    expect(await shows(ui, /^Second paragraph\.$/)).toBe(false)
+    expect(await shows(ui, /^First paragraph of context\.$/)).toBe(true)
     await ui.unmount()
   })
 
@@ -510,7 +530,7 @@ test('freeText builds one line of at most 500 characters from an Id and clean te
 // ---- Several answers in one message ----------------------------------------
 
 const TWO = {
-  'CLAUDE.local.md': STATE('- Q96 (notes/E9.md) : un', '- Q97 (notes/E10.md) : deux'),
+  'CLAUDE.local.md': MISSIONS + STATE('- Q96 (notes/E9.md) : un', '- Q97 (notes/E10.md) : deux'),
   'notes/E9.md': BLOCK('Q96', RECOMMENDED),
   'notes/E10.md': ['### Q97. Other one?', '', '- **a.** Yes : go', '- **b.** No : stop', '', '**Recommendation: b.**'].join(
     '\n',
@@ -624,7 +644,7 @@ test('B8 a free answer with a comma and a Q id inside is one token on its own li
   const ui = await $.ui.mount(pane('desktop', WIDE))
 
   await answer(ui, 'Q96', 'a')
-  await press(ui, 'open:question:Q97')
+  await focusFor(ui, 'answer:Q97:a')
   await ui.input({ key: 'free:Q97', text: 'no, see Q96 b' })
   await settle()
   await press(ui, 'send:answers')
@@ -868,7 +888,7 @@ const other = (id: string, recommended: string | null) =>
   ].join('\n')
 
 const FOUR = {
-  'CLAUDE.local.md': STATE(
+  'CLAUDE.local.md': MISSIONS + STATE(
     '- Q96 (notes/E9.md) : un',
     '- Q97 (notes/E10.md) : deux',
     '- Q98 (notes/E11.md) : trois',
@@ -881,7 +901,7 @@ const FOUR = {
 }
 
 const free = async (ui: Mounted, id: string, text: string) => {
-  await press(ui, `open:question:${id}`)
+  await focusFor(ui, `answer:${id}:a`)
   const inDetail = `free:${id}:detail`
   await ui.input({ key: (await has(ui, inDetail)) ? inDetail : `free:${id}`, text })
   await settle()
@@ -897,6 +917,7 @@ for (const surface of SURFACES) {
     await press(ui, 'answer:Q96:a')
     await press(ui, 'answer:Q97:b')
     await free(ui, 'Q98', 'plus tard')
+    await press(ui, 'focus:Q98')
     expect(await shows(ui, /^● plus tard$/)).toBe(true)
     await press(ui, 'answer:Q99:a')
     expect(await label(ui)).toBe('Send 4 answers')
@@ -1064,7 +1085,7 @@ test('on a narrow pane a pick made in the list is filled from another question�
   const ui = await $.ui.mount(pane('desktop', 50))
 
   await press(ui, 'answer:Q96:a')
-  await press(ui, 'open:question:Q97')
+  await openDetailOf(ui, 'E10', 'Q97')
   expect(await has(ui, 'answer:Q96:a')).toBe(false)
   await press(ui, 'answer:Q97:a:detail')
   expect((await ui.find({ key: 'send:answers:detail' }))?.text).toBe('Send 2 answers')
@@ -1080,6 +1101,7 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
 
     await press(ui, 'answer:Q96:a')
     await free(ui, 'Q97', 'plus tard')
+    await openDetailOf(ui, 'E10', 'Q97')
     await press(ui, 'focus:Q97')
     for (const key of ['send:answers', 'send:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
       expect(await has(ui, key)).toBe(true)
@@ -1229,7 +1251,7 @@ const direct = (
   return render({
     ui,
     columns,
-    actions: { toggle: () => undefined, openQuestion: () => undefined, chooseAnswer: () => undefined } as never,
+    actions: { toggle: () => undefined, openQuestion: () => undefined, showContext: () => undefined, chooseAnswer: () => undefined } as never,
     board: {
       light: {
         questions: {
@@ -1380,11 +1402,13 @@ for (const surface of SURFACES) {
     await start($, on, TWO)
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    for (const key of ['open:question:Q96', 'open:question:Q97', 'answer:Q96:a', 'answer:Q96:c', 'answer:Q97:b', 'choose:recommended']) {
+    for (const key of ['open:question:Q96', 'answer:Q96:a', 'answer:Q96:c', 'answer:Q97:b', 'choose:recommended']) {
       expect(await has(ui, key)).toBe(true)
     }
-    await press(ui, 'open:question:Q96')
-    expect(await has(ui, 'free:Q96')).toBe(true)
+    // Nothing more is known of Q97 than what its card shows.
+    expect(await has(ui, 'open:question:Q97')).toBe(false)
+    expect(await has(ui, 'free:Q97')).toBe(true)
+    await openDetailOf(ui, 'E9', 'Q96')
     expect(await has(ui, 'answer:Q96:b:detail')).toBe(true)
     expect((await ui.find({ key: 'choose:recommended' }))?.text).toBe('Choose all recommended')
     await ui.unmount()
@@ -2063,7 +2087,7 @@ for (const surface of ALL) {
     await start($, on, FOUR)
     const ui = await $.ui.mount({ ...pane('desktop', 160), surface })
 
-    await tap(ui, 'open:question:Q96')
+    await openDetailOf(ui, 'E9', 'Q96')
     await tap(ui, 'answer:Q96:a')
     expect(await openIn(ui)).toEqual(['Q97'])
     await tap(ui, 'answer:Q96:a:detail')
@@ -2091,12 +2115,13 @@ for (const surface of ALL) {
     await start($, on, FOUR)
     const ui = await $.ui.mount({ ...pane('desktop', 160), surface })
 
-    await tap(ui, 'open:question:Q96')
+    await openDetailOf(ui, 'E9', 'Q96')
     await tap(ui, 'focus:Q98')
     await tap(ui, 'answer:Q96:a:detail')
     expect(await drawn(ui, 'answer:Q96:b:detail')).toBe(true)
     expect(await openIn(ui)).toEqual(['Q98'])
-    await tap(ui, 'open:question:Q98')
+    await tap(ui, 'detail:close')
+    await openDetailOf(ui, 'E11', 'Q98')
     await tap(ui, 'answer:Q98:a:detail')
     expect(await drawn(ui, 'answer:Q98:b:detail')).toBe(true)
     expect(await openIn(ui)).not.toContain('Q98')
@@ -2262,5 +2287,28 @@ test('G8 a draft in the input box is never overwritten by a gesture', async ($, 
   await press(ui, 'gesture:report')
 
   expect(box.draft).toBe('half a sentence')
+  await ui.unmount()
+})
+
+// ---- What a press brings into view ------------------------------------------
+
+test('what opens is scrolled to, and closing a detail goes back to what opened it', async ($, on) => {
+  const { clock, logs } = await start($, on, FOUR)
+  const ui = await $.ui.mount(pane('desktop', 160))
+  const after = async (key: string) => {
+    logs.length = 0
+    await tap(ui, key)
+    await clock.advance(100)
+    await settle()
+
+    // No surface scrolls under a test: the target is read in the refusal.
+    return logs.flatMap(line => /scroll to (\S+) failed/.exec(line)?.[1] ?? [])
+  }
+
+  expect(await after('answer:Q96:a')).toEqual(['question:Q97'])
+  expect(await after('open:E9')).toEqual(['detail'])
+  expect(await after('focus:Q98')).toEqual([])
+  expect(await after('detail:close')).toEqual(['open:E9'])
+  expect(await after('tab:settings')).toEqual(['start'])
   await ui.unmount()
 })
