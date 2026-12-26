@@ -10,7 +10,7 @@ import type {
 import {
   FAMILY_HUE,
   TILES_ROW_MIN,
-  adviceOf,
+  adviceOf, adviceState,
   contextSentence,
   contextState,
   family,
@@ -481,11 +481,22 @@ export const renderUsage = (context: BoardContext) => {
           periods: quota.periods ?? [],
           now,
         })
-  const usedNow = weekReading?.percent ?? history.at(-1)?.used ?? 0
-  const expected = Math.round(quota?.pace?.expected ?? pace?.expected ?? 0)
+  const usedKnown = weekReading?.percent ?? history.at(-1)?.used
+  const usedNow = usedKnown ?? 0
+  const expectedKnown = quota?.pace?.expected ?? pace?.expected
+  const expected = Math.round(expectedKnown ?? 0)
+  // Without Svg the drawn curve is a sentence that already holds both figures.
+  const isSentence = quota !== undefined && pace !== null && !hasSvg(ui)
+  const weekFigures =
+    isSentence || usedKnown === undefined
+      ? undefined
+      : [
+          `${Math.round(usedNow)} % used`,
+          ...(expectedKnown === undefined ? [] : [`${expected} % expected`]),
+        ].join(', ')
   const curve = (() => {
     if (quota === undefined || pace === null) {
-      return <Text dimColor>no reading yet</Text>
+      return <Text dimColor>{usedKnown === undefined ? 'no reading yet' : 'no curve yet: too few readings'}</Text>
     }
     const target = quota.limits.target
     const inForce = promoOf(quota, now)
@@ -562,6 +573,7 @@ export const renderUsage = (context: BoardContext) => {
         keyName: 'tile:room',
         width: tileWidth,
         label: 'Agents to launch',
+        state: quota === undefined ? undefined : adviceState(quota.advice.level),
         value: quota === undefined ? '–' : String(Math.max(0, safe(quota.advice.more))),
         notes: [
           ...(quota === undefined ? [] : [adviceOf(quota).replace(/ \(.*\)$/, '')]),
@@ -809,12 +821,7 @@ export const renderUsage = (context: BoardContext) => {
   return (
     <Box flexDirection="column" gap={1 + air(ui, 0.3)} minWidth={0}>
       {section('usage:week', [
-        heading(
-          'This week',
-          hasSvg(ui) && pace !== null
-            ? `${Math.round(usedNow)} % used, ${expected} % expected`
-            : undefined,
-        ),
+        heading('This week', weekFigures),
         <Box key="curve" flexDirection="column" minWidth={0}>
           {curve}
         </Box>,

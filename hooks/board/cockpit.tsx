@@ -145,14 +145,14 @@ export const adviceOf = (quota: QuotaMetered) =>
     : quota.advice.text
 
 // The colour of an advice follows its level: it says whether to launch.
-export const adviceHue = (level: string) =>
+export const adviceState = (level: string): State | undefined =>
   level === 'launch'
-    ? TONE.success
+    ? 'well'
     : ['smooth', 'no-room', 'five-hour'].includes(level)
-      ? TONE.warning
+      ? 'waiting'
       : ['stop', 'week-limit', 'no-resume'].includes(level)
-        ? TONE.error
-        : TONE.muted
+        ? 'blocked'
+        : undefined
 
 // What is left before auto-compaction, in words.
 export const contextSentence = (tokens: number, threshold: number) =>

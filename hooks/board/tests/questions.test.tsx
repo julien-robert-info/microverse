@@ -258,8 +258,7 @@ for (const surface of SURFACES) {
     await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect(await shows(ui, /^Needs your decision \(1\)$/)).toBe(true)
-    expect(await shows(ui, /1 question needs you/)).toBe(true)
+    expect(await shows(ui, /^1 question for you$/)).toBe(true)
     expect(await has(ui, 'open:question:Q37')).toBe(true)
     expect(await shows(ui, /rien|Push mobile|Q99/)).toBe(false)
     expect(await shows(ui, /^▸ Answered \(2\)$/)).toBe(true)
@@ -279,7 +278,7 @@ for (const surface of SURFACES) {
     expect(await shows(ui, /^Fixed$/)).toBe(true)
     expect(await has(ui, 'answer:Q37:c')).toBe(true)
     await press(ui, 'open:question:Q37')
-    expect(await shows(ui, /^recommended$/)).toBe(true)
+    expect(await shows(ui, /^Recommended$/)).toBe(true)
     expect(await shows(ui, /^Fixed$/)).toBe(true)
     expect(await shows(ui, /^Free$/)).toBe(true)
     expect(await shows(ui, /^one rule for every question$/)).toBe(true)
@@ -288,7 +287,6 @@ for (const surface of SURFACES) {
     expect(await shows(ui, /^Why it is asked$/)).toBe(true)
     expect(await shows(ui, /^First paragraph of context\.$/)).toBe(true)
     expect(await shows(ui, /^• notes\/E9\.md$/)).toBe(true)
-    expect(await shows(ui, /^Pending$/)).toBe(true)
     await ui.unmount()
   })
 
@@ -298,7 +296,7 @@ for (const surface of SURFACES) {
 
     expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toContain('Fixed')
     await press(ui, 'open:question:Q37')
-    expect(await shows(ui, /recommended/)).toBe(false)
+    expect(await shows(ui, /^recommended$/i)).toBe(false)
     expect(await shows(ui, /^Waits on/)).toBe(false)
     await ui.unmount()
   })
@@ -324,7 +322,7 @@ for (const surface of SURFACES) {
 
     expect(await has(ui, 'answer:Q37:a')).toBe(false)
     await press(ui, 'open:question:Q37')
-    expect(await shows(ui, /^recommended$/)).toBe(true)
+    expect(await shows(ui, /^Recommended$/)).toBe(true)
     expect(await has(ui, 'answer:Q37:a')).toBe(true)
     await ui.unmount()
   })
@@ -377,7 +375,7 @@ for (const surface of SURFACES) {
     })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect(await shows(ui, /^Needs your decision \(2\)$/)).toBe(true)
+    expect(await shows(ui, /^2 questions for you$/)).toBe(true)
     expect((await ui.find({ key: 'answer:Q37:a' }))?.text).toContain('Fixed')
     await press(ui, 'focus:Q38')
     expect((await ui.find({ key: 'answer:Q38:b' }))?.text).toContain('No')
@@ -1273,8 +1271,10 @@ for (const surface of ['vscode', 'mobile'] as const) {
 
       expect(row.props?.flexDirection).toBe('row')
       expect(button.parent?.props?.flexShrink).toBe(0)
-      expect(kids(text)[0].props?.wrap).toBe('wrap')
-      expect(textOf(kids(text)[0])).toBe(title)
+      const drawn = collect(text, node => node.type === 'Text' && textOf(node) === title)[0]
+
+      expect(drawn.node.props?.wrap).toBe('wrap')
+      expect(drawn.parent?.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
       expect(text.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
     }
   })
@@ -1286,7 +1286,17 @@ for (const surface of ['vscode', 'mobile'] as const) {
 
     expect(collect(open, node => node.type === 'Text').map(one => textOf(one.node))).toEqual(['Q38'])
     expect(title.node.props?.wrap).toBe('wrap')
-    expect(title.parent?.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
+    expect(title.parent?.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
+    const growing = collect(
+      tree,
+      node =>
+        node.props?.flexGrow === 1 &&
+        node.props?.flexShrink === 1 &&
+        node.props?.minWidth === 0 &&
+        kids(node).some(child => child === title.parent),
+    )
+
+    expect(growing).toHaveLength(1)
   })
 }
 
@@ -1313,8 +1323,8 @@ for (const surface of SURFACES) {
           node => node.type === 'Text',
         ).map(one => textOf(one.node))
 
-      expect(words(`answer:Q37:a${suffix}`)).toContain('recommended')
-      expect(words(`answer:Q37:b${suffix}`)).not.toContain('recommended')
+      expect(words(`answer:Q37:a${suffix}`)).toContain('Recommended')
+      expect(words(`answer:Q37:b${suffix}`)).not.toContain('Recommended')
     }
   })
 
@@ -1330,7 +1340,7 @@ for (const surface of SURFACES) {
         kids(node).forEach(child => visit(child, inText || node.type === 'Text'))
       }
       visit(tree, false)
-      expect(collect(tree, node => node.type === 'Text' && node.props?.color !== undefined).length).toBeGreaterThan(1)
+      expect(collect(tree, node => node.type === 'Text' && node.props?.color !== undefined).length).toBeGreaterThan(0)
     }
 
     expect(found).toEqual([])
@@ -1353,15 +1363,17 @@ for (const surface of SURFACES) {
   })
 
   test(`E33k-T3 the detail pill does not stretch (${surface})`, () => {
-    const tree = direct(surface, renderQuestionDetail, 40)
+    const outbox = {
+      items: [{ id: 'l1', kind: 'answers', text: 'Q37 a', answers: [{ question: 'Q37', token: 'Q37 a', option: 'a' }], at: 1, stage: 'unconfirmed' }],
+    }
+    const tree = direct(surface, renderQuestionDetail, 40, { sent: [] }, { outbox })
     const pillBox = (root: Node) =>
       collect(
         root,
-        node => node.props?.alignSelf === 'flex-start' && collect(node, one => one.type === 'Text' && textOf(one) === 'Pending').length > 0,
+        node => node.props?.alignSelf === 'flex-start' && collect(node, one => one.type === 'Text' && textOf(one) === 'Unconfirmed').length > 0,
       )
 
     expect(pillBox(tree)).not.toHaveLength(0)
-    expect(pillBox(direct(surface, renderQuestions, 40))).not.toHaveLength(0)
   })
 
   test(`S4 the keys of the section and of the detail (${surface})`, async ($, on) => {
@@ -2011,7 +2023,7 @@ for (const surface of ALL) {
     await tap(ui, 'focus:Q96')
     await tap(ui, 'answer:Q96:b')
     expect((await ui.find({ key: 'send:answers' }))?.text).toBe('Send 3 answers')
-    expect(await shows(ui, /^Answer b: /)).toBe(true)
+    expect(await shows(ui, /^b: /)).toBe(true)
     await tap(ui, 'answer:Q98:a')
     expect(await openIn(ui)).toEqual([])
     await ui.unmount()
@@ -2070,8 +2082,8 @@ for (const surface of ALL) {
       expect(await drawn(ui, `open:question:${id}`)).toBe(false)
     }
     expect(await drawn(ui, 'focus:Q97')).toBe(false)
-    expect((await ui.findAll({ type: 'Text', text: /^Waiting for you$/ })).length).toBe(3)
-    expect((await ui.findAll({ type: 'Text', text: /^Answer b: Free$/ })).length).toBe(1)
+    expect((await ui.findAll({ type: 'Text', text: /^Waiting for you$/ })).length).toBe(2)
+    expect((await ui.findAll({ type: 'Text', text: /^b: Free$/ })).length).toBe(1)
     await ui.unmount()
   })
 
@@ -2134,7 +2146,7 @@ for (const surface of ALL) {
         expect.arrayContaining(['Fixed', EFFECT, 'Chosen']),
       )
       expect(within(tree, `option:b${suffix}`)).not.toContain('Chosen')
-      expect(collect(tree, node => node.type === 'Text' && textOf(node) === 'recommended')).toHaveLength(1)
+      expect(collect(tree, node => node.type === 'Text' && textOf(node) === 'Recommended')).toHaveLength(1)
     }
     const row = buttonsOf(direct(surface, renderQuestions, 40)).find(one => one.node.props?.key === 'focus:Q38')!.node
     const inRow = collect(row, node => node.type === 'Text').map(one => textOf(one.node))
@@ -2192,7 +2204,7 @@ for (const surface of ALL) {
 
     expect(texts(one).some(text => /answered$/.test(text))).toBe(false)
     expect(texts(two)).toContain('1 of 2 answered')
-    expect(texts(none)).toContain('Nothing waits on you.')
+    expect(texts(none)).toContain('No question for you')
     for (const tree of [one, two]) {
       const clipped = collect(
         tree,

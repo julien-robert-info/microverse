@@ -3,7 +3,8 @@ import type { TestBody } from 'claude-code/testing'
 
 import { WIDE_AT, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
-import { STATE, type State } from '../tokens'
+import { PALETTE, STATE, tint, type State } from '../tokens'
+import type { MissionRow } from '../../../types/board'
 
 type Kit = Parameters<TestBody>
 
@@ -212,6 +213,18 @@ const mounted = async (
   return $.ui.mount({ ...PANE, surface })
 }
 
+// The tile's own border: the first one under its key.
+const borderOf = (node: unknown): unknown => {
+  if (node === undefined || node === null || typeof node !== 'object') return undefined
+  const one = node as Node
+
+  return one.props?.borderColor ?? kids(one).map(borderOf).find(hue => hue !== undefined)
+}
+
+const onQuota = async (ui: Awaited<ReturnType<typeof mounted>>) => {
+  await ui.press({ key: 'tab:usage' })
+}
+
 type Node = { type?: unknown; key?: unknown; props?: Record<string, unknown>; children?: unknown }
 
 const kids = (node: Node): Node[] =>
@@ -287,16 +300,21 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`T6 the active tab is primary, the other secondary (${surface})`, async ($, on) => {
+  test(`T6 the active tab stands out by its weight, the others are dimmed (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface)
+    const active = await ui.find({ type: 'Text', text: surface === 'desktop' ? /^Cockpit$/ : /^▸ Cockpit$/ })
+    const other = await ui.find({ type: 'Text', text: /^Quota$/ })
 
-    expect((await ui.find({ key: 'tab:cockpit' }))?.props?.variant).toBe('primary')
-    expect((await ui.find({ key: 'tab:usage' }))?.props?.variant).toBe('secondary')
+    expect(active?.props?.weight).toBe('semibold')
+    expect(active?.props?.dimColor).toBeUndefined()
+    expect(other?.props?.weight).toBeUndefined()
+    expect(other?.props?.dimColor).toBe(true)
     await ui.unmount()
   })
 
   test(`T8 the context says what is left before auto-compaction (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { tokens: 123_000 })
+    await onQuota(ui)
 
     expect(await ui.find({ type: 'Text', text: /27k left before auto-compaction/ })).toBeDefined()
     await ui.unmount()
@@ -304,6 +322,7 @@ for (const surface of SURFACES) {
 
   test(`T8 past the threshold it says by how much (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { tokens: 155_000 })
+    await onQuota(ui)
 
     expect(await ui.find({ type: 'Text', text: /over the threshold by 5k/ })).toBeDefined()
     await ui.unmount()
@@ -313,7 +332,7 @@ for (const surface of SURFACES) {
     const ui = await mounted($, on, surface, { counters: true }, false)
 
     expect(await ui.find({ type: 'Text', text: /^61 %$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^5 h window$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^5 h$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^33 %$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Week$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^No reading$/ })).toBeUndefined()
@@ -322,40 +341,40 @@ for (const surface of SURFACES) {
 }
 
 for (const surface of SURFACES) {
-  test(`T4 quota off: a grey line replaces the pace, no bars and no failure text (${surface})`, async ($, on) => {
+  test(`T4 quota off: a grey line replaces the two windows and no failure text (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { off: 'quota_mode=off', counters: true })
     const line = await ui.find({ type: 'Text', text: 'Quota off: quota_mode=off' })
 
     expect(line).toBeDefined()
     expect(line?.props?.dimColor).toBe(true)
-    expect(await ui.find({ type: 'Text', text: 'Launch pace' })).toBeDefined()
+    expect(await ui.find({ key: 'tile:missions' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Pace unavailable/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /^No reading$/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /5 h window|% week/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^5 h$|^Week$/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /running on the account/ })).toBeUndefined()
     await ui.unmount()
   })
 }
 
 for (const surface of SURFACES) {
-  const levels: [string, string, string | undefined][] = [
-    ['launch', 'success', undefined],
-    ['smooth', 'warning', undefined],
-    ['stop', 'error', undefined],
-    ['off', undefined as never, 'dim'],
+  const levels: [string, State | null][] = [
+    ['launch', 'well'],
+    ['smooth', 'waiting'],
+    ['stop', 'blocked'],
+    ['off', null],
   ]
 
-  for (const [level, color, dim] of levels) {
-    test(`T7 advice "${level}" is ${dim === undefined ? color : 'dimmed'} (${surface})`, async ($, on) => {
+  for (const [level, state] of levels) {
+    test(`T7 advice "${level}" colours its tile ${state ?? 'not at all'} (${surface})`, async ($, on) => {
       const ui = await mounted($, on, surface, { level, text: `Advice ${level}`, more: 0 })
-      const advice = await ui.find({ type: 'Text', text: `Advice ${level}` })
+      await onQuota(ui)
+      const border = borderOf(await ui.find({ key: 'tile:room' }))
 
-      expect(advice).toBeDefined()
-      if (dim === undefined) {
-        expect(advice?.props?.color).toBe(color)
+      expect(await ui.find({ type: 'Text', text: `Advice ${level}` })).toBeDefined()
+      if (state === null) {
+        expect(Object.values(STATE) as unknown[]).not.toContain(border)
       } else {
-        expect(advice?.props?.dimColor).toBe(true)
-        expect(advice?.props?.color).toBeUndefined()
+        expect(border).toBe(STATE[state])
       }
       await ui.unmount()
     })
@@ -366,9 +385,10 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
   test(`T10 the Cockpit mounts without a validation error (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { report: true })
 
-    expect(await ui.find({ type: 'Text', text: 'Launch pace' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Context' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Series cost' })).toBeDefined()
+    for (const key of ['tile:five', 'tile:week', 'tile:missions']) {
+      expect(await ui.find({ key })).toBeDefined()
+    }
+    expect(await ui.find({ type: 'Text', text: 'Nothing in progress.' })).toBeDefined()
     expect(await ui.find({ key: 'refresh' })).toBeDefined()
     await ui.unmount()
   })
@@ -382,9 +402,9 @@ test('T11 on vscode the active tab differs without variant and the figure stays 
   expect(active?.props?.variant).toBeUndefined()
   expect(other?.props?.variant).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: '▸ Cockpit' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '▸ Usage' })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: '▸ Cockpit' }))?.props?.weight).toBe('bold')
-  const figure = await ui.find({ type: 'Text', text: /^57 %$/ })
+  expect(await ui.find({ type: 'Text', text: '▸ Quota' })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: '▸ Cockpit' }))?.props?.weight).toBe('semibold')
+  const figure = await ui.find({ type: 'Text', text: /^78 %$/ })
   expect(figure?.props?.weight).toBe('bold')
   expect(figure?.props?.size).toBeUndefined()
   expect(figure?.props?.mono).toBeUndefined()
@@ -415,8 +435,13 @@ type Direct = {
   questions?: number
   // Null: the roster could not be read.
   agents?: number | null
+  rows?: MissionRow[]
   table?: boolean
   detail?: { kind: string; id: string } | null
+  // Missions whose notes hold a brief.
+  briefed?: string[]
+  // The mission a running `morty` works on.
+  building?: string
 }
 
 const direct = (scene: Direct = {}): Node => {
@@ -432,8 +457,11 @@ const direct = (scene: Direct = {}): Node => {
     delta = -5,
     questions = 0,
     agents = 0,
+    rows = [],
     table = true,
     detail = null,
+    briefed = [],
+    building,
   } = scene
   const base = status(off ? { off: 'quota_mode=off' } : {})
   const quota = failed
@@ -464,24 +492,32 @@ const direct = (scene: Direct = {}): Node => {
         agents === null
           ? undefined
           : {
-              value: Array.from({ length: agents }, (_, index) => ({
-                id: `a${index}`,
-                type: 'demo:worker',
-                description: `task ${index}`,
-                status: 'running',
-              })),
+              value: [
+                ...Array.from({ length: agents }, (_, index) => ({
+                  id: `a${index}`,
+                  type: 'demo:worker',
+                  description: `task ${index}`,
+                  status: 'running',
+                })),
+                ...(building === undefined
+                  ? []
+                  : [{ id: 'b1', type: 'microverse:morty', description: `${building} task`, status: 'running' }]),
+              ],
               at: START,
             },
       state: { value: { exists: true, pending: pending.map(one => one.id), isAudioOn: false }, at: START },
       questions: { stateStamp: '1:1', pending, answered: [], files: {}, isScanned: true },
       missions: {
         stateStamp: table ? '1:1' : null,
-        rows: [],
+        rows,
         briefs: {},
-        notes: {},
+        notes: Object.fromEntries(
+          briefed.map(id => [`${id}.md`, { stamp: '1:1', raw: '', items: [{ type: 'brief', title: 'Brief' }] }]),
+        ),
       },
     },
     activity: {},
+    checks: {},
     answer: { sent: [] },
     heavy: { status: { value: { ...base, quota }, at: START } },
     view: { tab: 'cockpit', detail, toggled: [], answers: {}, picks: {}, sent: [] },
@@ -500,33 +536,32 @@ const direct = (scene: Direct = {}): Node => {
   }) as Node
 }
 
-// Label, word, figure, then the captions.
+// Label, figure, then the captions.
 const tileOf = (tree: Node, key: string) => texts(byKey(tree, `tile:${key}`)!)
-const wordOf = (scene: Direct, key: string) => tileOf(direct(scene), key)[1]
 
 // The word, and the colour of the card around it; null is a card of no state.
 const expectTile = (scene: Direct, key: string, word: string, state: State | null) => {
   const tile = byKey(direct(scene), `tile:${key}`)!
   const border = all(tile).find(one => one.props?.borderColor !== undefined)?.props?.borderColor
 
-  expect(texts(tile)[1]).toBe(word)
+  expect(texts(tile)[2]).toMatch(new RegExp(`^${word}(,|$)`))
   if (state === null) {
-    expect(Object.values(STATE) as unknown[]).not.toContain(border)
+    expect(Object.values(STATE).map(hue => tint(hue, 0.4, PALETTE.base)) as unknown[]).not.toContain(border)
   } else {
-    expect(border).toBe(STATE[state])
+    expect(border).toBe(tint(STATE[state], 0.4, PALETTE.base))
   }
 }
 
 test('T1 the 5 h word follows the limit, and the raw value without a setting', () => {
   const cases: [Direct, string, State | null][] = [
     [{}, 'No reading', null],
-    [{ five: 74 }, 'OK', 'well'],
+    [{ five: 74 }, 'Resets .*', 'well'],
     [{ five: 75 }, 'Near the limit', 'waiting'],
     [{ five: 89 }, 'Near the limit', 'waiting'],
     [{ five: 90 }, 'Limit reached', 'blocked'],
-    [{ five: 79, fiveLimit: 95 }, 'OK', 'well'],
+    [{ five: 79, fiveLimit: 95 }, 'Resets .*', 'well'],
     [{ five: 80, fiveLimit: 95 }, 'Near the limit', 'waiting'],
-    [{ five: 69, failed: true }, 'OK', 'well'],
+    [{ five: 69, failed: true }, 'Resets .*', 'well'],
     [{ five: 70, failed: true }, 'High', 'waiting'],
     [{ five: 89, failed: true }, 'High', 'waiting'],
     [{ five: 90, failed: true }, 'Very high', 'blocked'],
@@ -555,22 +590,25 @@ test('T1 the week word: advice before pace, pace before the raw value', () => {
   }
 })
 
-test('T1 the missions word says what waits, and an unread roster is not an idle one', () => {
-  expectTile({}, 'missions', 'Nothing running', null)
-  expectTile({ agents: 1 }, 'missions', '1 agent running', 'progress')
-  expectTile({ agents: 3 }, 'missions', '3 agents running', 'progress')
-  expectTile({ questions: 2 }, 'missions', '2 to answer', 'waiting')
+test('T1 the missions tile counts the agents, and an unread roster is not an idle one', () => {
+  expectTile({}, 'missions', 'No agent at work', null)
+  expectTile({ agents: 1 }, 'missions', '1 agent at work', null)
+  expectTile({ agents: 3 }, 'missions', '3 agents at work', null)
   expectTile({ agents: null }, 'missions', 'No reading', null)
-  expect(tileOf(direct({}), 'missions')[2]).toBe('0')
-  expect(tileOf(direct({ table: false }), 'missions')[2]).toBe('—')
+  expect(tileOf(direct({}), 'missions')[1]).toBe('0')
+  expect(tileOf(direct({ table: false }), 'missions')[1]).toBe('—')
 })
 
-test('T2 a question and a running agent leave the missions waiting on the user', () => {
-  const tile = byKey(direct({ questions: 1, agents: 2 }), 'tile:missions')!
-  const word = all(tile).find(one => one.type === 'Text' && texts(one)[0] === '1 to answer')
+test('T2 a mission in progress colours the tile, and what is only planned is counted apart', () => {
+  const rows = [
+    { id: 'A1', isRange: false, branch: 'feat/a1', title: 'in progress', hashes: [], sections: [] },
+    { id: 'A2', isRange: false, branch: null, title: 'ready to launch', hashes: [], sections: [] },
+  ]
+  const scene: Direct = { rows, briefed: ['A2'], building: 'A1' }
+  const tile = tileOf(direct(scene), 'missions')
 
-  expect(word?.props?.color).toBe('warning')
-  expect(texts(tile)).not.toContain('2 agents running')
+  expect(tile).toEqual(['Missions', '1', '1 agent at work', '1 ready to launch'])
+  expectTile(scene, 'missions', '1 agent at work', 'progress')
 })
 
 test('T7 quota off: one grey line instead of the two windows, the missions stay', () => {
@@ -579,34 +617,35 @@ test('T7 quota off: one grey line instead of the two windows, the missions stay'
   expect(texts(tree)).toContain('Quota off: quota_mode=off')
   expect(byKey(tree, 'tile:five')).toBeUndefined()
   expect(byKey(tree, 'tile:week')).toBeUndefined()
-  expect(tileOf(tree, 'missions')[1]).toBe('1 agent running')
+  expect(tileOf(tree, 'missions').slice(1, 3)).toEqual(['0', '1 agent at work'])
 })
 
 test('T7 a failed quota keeps the host readings, and no reading is not 0 %', () => {
   const failed = direct({ failed: true, five: 78, week: 41 })
 
-  expect(tileOf(failed, 'five').slice(1, 3)).toEqual(['High', '78 %'])
-  expect(tileOf(failed, 'week').slice(1, 3)).toEqual(['OK', '41 %'])
-  expect(texts(failed)).toContain('Pace unavailable: boom')
+  expect(tileOf(failed, 'five').slice(1, 3)).toEqual(['78 %', expect.stringMatching(/^High, resets /)])
+  expect(tileOf(failed, 'week').slice(1, 3)).toEqual(['41 %', expect.stringMatching(/^OK, resets /)])
 
   const empty = direct({})
-  expect(tileOf(empty, 'five')).toEqual(['5 h window', 'No reading', '—'])
+  expect(tileOf(empty, 'five')).toEqual(['5 h', '—', 'No reading'])
   expect(all(byKey(empty, 'tile:five')!).some(one => one.type === 'Svg')).toBe(false)
 })
 
-test('T8 the questions come before the missions, context and series cost after the agents', () => {
+test('T8 the tiles come first, then the gestures, the questions, the missions and the other agents', () => {
   const tree = direct({ five: 10, week: 10, questions: 1, agents: 1 })
-  const order = texts(tree)
-  const at = (text: string | RegExp) =>
-    order.findIndex(one => (typeof text === 'string' ? one === text : text.test(one)))
+  const order = all(tree)
+  const text = (wanted: string | RegExp) =>
+    order.findIndex(
+      one =>
+        one.type === 'Text' &&
+        (typeof wanted === 'string' ? texts(one)[0] === wanted : wanted.test(texts(one)[0] ?? '')),
+    )
   const places = [
-    at('5 h window'),
-    at('Launch pace'),
-    at('Needs your decision (1)'),
-    order.lastIndexOf('Missions'),
-    at('Agents (1)'),
-    at('Context'),
-    at('Series cost'),
+    text('5 h'),
+    order.findIndex(one => String(one.key ?? one.props?.key ?? '') === 'gesture:launch'),
+    text(/^1 question for you/),
+    text('Nothing in progress.'),
+    text('Other agents'),
   ]
 
   expect(places.every(place => place >= 0)).toBe(true)
@@ -679,7 +718,7 @@ test('T6 every word of a tile wraps instead of being cut', () => {
 
     for (const key of ['five', 'week', 'missions']) {
       const tile = byKey(tree, `tile:${key}`)!
-      const word = texts(tile)[1]
+      const word = texts(tile)[2]
 
       expect(all(tile).find(one => one.type === 'Text' && texts(one)[0] === word)?.props?.wrap).toBe('wrap')
     }

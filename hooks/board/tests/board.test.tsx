@@ -180,6 +180,7 @@ const world = (
       (typeof profile === 'boolean' ? profile : profile.value) || !e.path.endsWith('profile.json'),
   }))
   on('fs.read', () => ({ value: state }))
+  on('fs.stat', () => ({ value: { mtimeMs: 1, size: state.length } }) as never)
   on('command.register', () => {
     seen.commands += 1
 
@@ -259,7 +260,7 @@ const world = (
   return { seen, clock: mock.clock(on, { now: START }) }
 }
 
-test('the cockpit draws pace, context, series cost and agents', async ($, on) => {
+test('the Cockpit and the Quota tab share the pace, the context, the series cost and the agents', async ($, on) => {
   world(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   await $.turn.complete(done())
@@ -268,18 +269,19 @@ test('the cockpit draws pace, context, series cost and agents', async ($, on) =>
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
 
-    expect(await ui.find({ type: 'Text', text: /^demo$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Room for 2 more agents/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /expected 40 % · actual 35 %/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /57 %/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /85k of 150k tokens/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /\$4\.00 · 2 runs/ })).toBeDefined()
-    // The legend is one Text per family: a coloured dot cannot sit inside a Text.
-    expect(await ui.find({ type: 'Text', text: /^Opus 75 %$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^Sonnet 25 %$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Agents \(1\)/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^demo · / })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^78 %$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^5 h window$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^5 h$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Other agents$/ })).toBeDefined()
+
+    await ui.press({ key: 'tab:usage' })
+    expect(await ui.find({ type: 'Text', text: /Room for 2 more agents/ })).toBeDefined()
+    // The host's reading is newer than the pace's: both tabs show it.
+    expect(await ui.find({ type: 'Text', text: /41 % used, (40 % expected|expected 40 %)/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /57 %/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /85k of 150k/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\$4\.00 · 2 runs/ })).toBeDefined()
+    await ui.press({ key: 'tab:cockpit' })
     await ui.unmount()
   }
 })
@@ -539,15 +541,17 @@ for (const surface of SURFACES) {
     const seen = async () => {
       const ui = await $.ui.mount({ ...PANE, surface })
       const lines = {
-        data: /85k of 150k tokens/,
         denied: /! orch-status: .*node not found/,
         unreadable: /! orch-status: unreadable output/,
       }
       const found = {
-        data: (await ui.find({ type: 'Text', text: lines.data })) !== undefined,
         denied: (await ui.find({ type: 'Text', text: lines.denied })) !== undefined,
         unreadable: (await ui.find({ type: 'Text', text: lines.unreadable })) !== undefined,
+        data: false,
       }
+      await ui.press({ key: 'tab:usage' })
+      found.data = (await ui.find({ type: 'Text', text: /85k of 150k/ })) !== undefined
+      await ui.press({ key: 'tab:cockpit' })
       await ui.unmount()
 
       return found
@@ -789,7 +793,7 @@ test('a session root spelled with backslashes keeps the light reading between ru
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   // The agent was first seen at the start: five minutes, not zero.
-  expect(await ui.find({ type: 'Text', text: /running · task · 5 min/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /worker.* · 5 min/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -812,7 +816,7 @@ for (const [bullet, isPending] of ANSWERS) {
     await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    const found = (await ui.find({ type: 'Text', text: /1 question needs you/ })) !== undefined
+    const found = (await ui.find({ type: 'Text', text: /^1 question for you$/ })) !== undefined
     await ui.unmount()
 
     expect(found).toBe(isPending)

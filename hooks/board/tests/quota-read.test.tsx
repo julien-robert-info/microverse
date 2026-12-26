@@ -170,20 +170,25 @@ const texts = (node: unknown): string[] => {
   return texts(one.children ?? one.props?.children)
 }
 
-// What the pane shows now: the texts of the two quota tiles and of the whole.
+// What the pane shows now: the texts of the Cockpit's two quota tiles, its
+// failure lines, and what the Quota tab says of the context and the agents.
 const shownBy = async ($: Kit[0]) => {
   const ui = await $.ui.mount(PANE)
   const five = texts(await ui.find({ key: 'tile:five' }))
   const week = texts(await ui.find({ key: 'tile:week' }))
   const has = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
+  const statusFailed = await has(/! orch-status: .*timed out/)
+  const quotaFailed = await has(/! orch-quota: Counters not found/)
+  await ui.press({ key: 'tab:usage' })
   const result = {
     five,
     week,
-    context: await has(/85k of 150k tokens/),
-    statusFailed: await has(/! orch-status: .*timed out/),
-    quotaFailed: await has(/! orch-quota: Counters not found/),
+    context: await has(/85k of 150k/),
+    statusFailed,
+    quotaFailed,
     running: await has(/3 running on the account/),
   }
+  await ui.press({ key: 'tab:cockpit' })
   await ui.unmount()
 
   return result
@@ -257,10 +262,8 @@ test('a quota that cannot be read says why and the rest is shown', async ($, on)
   const shown = await shownBy($)
   expect(shown.context).toBe(true)
   expect(shown.quotaFailed).toBe(true)
-  expect(shown.five).toEqual(
-    expect.arrayContaining(['Read failed', 'orch-quota: Counters not found']),
-  )
-  expect(shown.week).toContain('Read failed')
+  expect(shown.five).toContain('Read failed, orch-quota: Counters not found')
+  expect(shown.week.join(' ')).toMatch(/Read failed/)
   expect(shown.five).not.toContain('No reading')
 })
 
@@ -559,7 +562,7 @@ test('a kept counter whose window has reset is not shown', async () => {
     at: START + HOUR,
   })
 
-  expect(tile(tree, 'five')).toContain('Read failed')
+  expect(tile(tree, 'five')).toContain('Read failed, orch-quota: Counters not found')
   expect(tile(tree, 'five')).not.toContain('61 %')
   expect(tile(tree, 'week')).toContain('33 %')
 })

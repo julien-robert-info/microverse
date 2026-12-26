@@ -46,7 +46,7 @@ export const renderGestures = ({ ui, board, actions }: BoardContext) => {
         {`${LABEL[name]}: ${progress}`}
       </Text>
     ) : (
-      <Box key={`gesture:${name}`} flexDirection="row" alignItems="center" columnGap={1}>
+      <Box key={`gesture:row:${name}`} flexDirection="row" alignItems="center" columnGap={1}>
         {Action(ui, { keyName: `gesture:${name}`, label: LABEL[name], onPress: () => actions.sendGesture(name) })}
         {line?.stage === 'unconfirmed' && (
           <Text {...roleProps(ui, 'caption')} color={TONE.muted}>

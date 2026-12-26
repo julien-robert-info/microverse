@@ -172,7 +172,11 @@ test('T4 a state card is tinted only on a known theme, and always says its word'
   expect(card('light').props?.backgroundColor).toBe(tint(STATE.blocked, 0.15, LIGHT_SURFACES.base))
   expect(card(null).props?.backgroundColor).toBeUndefined()
   for (const theme of ['dark', 'light', null] as const) {
-    expect(card(theme).props?.borderColor).toBe(STATE.blocked)
+    expect(card(theme).props?.borderColor).toBe(
+      theme === null
+        ? STATE.blocked
+        : tint(STATE.blocked, 0.4, theme === 'dark' ? PALETTE.base : LIGHT_SURFACES.base),
+    )
     expect(nodes(card(theme)).some(one => one.children === 'Limit reached' || [one.children].flat().includes('Limit reached' as never))).toBe(true)
   }
 
