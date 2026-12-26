@@ -15,7 +15,7 @@ import {
 
 type Kit = Parameters<TestBody>
 
-const pane = (surface: 'terminal' | 'desktop', bodyColumns: number) =>
+const pane = (surface: 'terminal' | 'desktop' | 'mobile', bodyColumns: number) =>
   ({
     plugin: 'microverse',
     component: 'Pane',
@@ -2357,4 +2357,50 @@ test('a press on a kept tree acts on the current values', async ($, on) => {
   expect(unfolded === kept).toBe(false)
   expect(JSON.stringify(await ui.drawn()) === unfolded).toBe(false)
   await ui.unmount()
+})
+
+// ---- The person's scroll ---------------------------------------------------
+
+test("a scroll on the desktop is answered late, any other at once", async ($, on) => {
+  const moved: number[] = []
+  on('ui.scroll', (_, e) => {
+    moved.push(e.offset)
+
+    return {}
+  })
+  const { clock } = await start($, on, FOUR)
+  const wheel = (offset: number, origin: object = { kind: 'person' }) =>
+    $.ui.scroll({
+      component: 'Pane',
+      requestId: 'microverse-board',
+      offset,
+      by: 1,
+      bodyRows: 36,
+      contentRows: 200,
+      origin,
+    } as never)
+
+  const desktop = await $.ui.mount(pane('desktop', 160))
+  const late = wheel(1)
+  await settle()
+  expect(moved).toEqual([])
+  await clock.advance(100)
+  await late
+  expect(moved).toEqual([1])
+  await wheel(2, { kind: 'plugin', name: 'microverse' })
+  expect(moved).toEqual([1, 2])
+  await desktop.unmount()
+
+  const mobile = await $.ui.mount(pane('mobile', 160))
+  const alsoLate = wheel(3)
+  await settle()
+  expect(moved).toEqual([1, 2])
+  await clock.advance(100)
+  await alsoLate
+  await mobile.unmount()
+
+  const terminal = await $.ui.mount(pane('terminal', 160))
+  await wheel(4)
+  expect(moved).toEqual([1, 2, 3, 4])
+  await terminal.unmount()
 })

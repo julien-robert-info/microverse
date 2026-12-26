@@ -202,6 +202,10 @@ const guarded = async ($: EngineInterface, what: string, body: () => Promise<voi
 // Time for a redraw to reach the surface: a key not drawn yet cannot be shown.
 const REDRAW_MS = 60
 
+// The desktop app moves its own scroller at once, and each answer to `ui.scroll` may set it
+// again. It folds the moves made while an answer is pending, so a late one means fewer answers.
+const SCROLL_ANSWER_MS = 100
+
 // The pane scrolls as a whole on a desktop, so what a press opens or gives back
 // may be out of sight. Nothing waits for it, and a surface or a Claude Code that
 // cannot scroll leaves the pane where it is.
@@ -1579,7 +1583,23 @@ export const register: Register = (on, options) => {
 
   const lastDraw = keepLast<ReturnType<typeof renderCockpit>>()
 
+  // `ui.scroll` does not say which surface moved. A terminal scrolls on the answer alone, so
+  // one that shows the Board rules the wait out for all of them.
+  const drawnOn = new Set<string>()
+
+  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    if (drawnOn.has('desktop') && !drawnOn.has('terminal') && e.origin.kind === 'person') {
+      try {
+        await $.clock.sleep(SCROLL_ANSWER_MS, { signal: next.signal })
+      } catch {
+        // The move itself is never dropped for want of the wait.
+      }
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    drawnOn.add(e.surface)
     const ui = $.ui.resolve(e)
     if ((run.mode ?? (await modeOf($, await $.session.root()))) === 'hub') {
       return renderProjects({
