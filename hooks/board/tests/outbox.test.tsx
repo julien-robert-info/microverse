@@ -15,6 +15,7 @@ import {
   sendsDirectly,
   stateOf,
   turnEnded,
+  turnHeard,
   turnStarted,
   withBoxed,
 } from '../outbox'
@@ -131,4 +132,18 @@ test('T11 a read question comes back only with a reading begun after the turn en
   // The latest message of the question decides.
   expect(stateOf([...items, line('y', 'queued', ['Q97 c'])], 'Q97', 9000)).toBe('waiting')
   expect(stateOf([line('b', 'boxed', ['Q97 b'])], 'Q97', 9000)).toBeNull()
+})
+
+test('D1 a turn takes the box line only when it carries all of it', () => {
+  const outbox = { items: [line('x', 'boxed', ['Q97 b', 'Q98 a'])] }
+  expect(turnHeard(outbox, 't', 'Q98 a')).toBe(outbox)
+  const heard = turnHeard(outbox, 't', 'Q98 a, Q97 b')
+  expect(stages(heard.items)).toEqual(['x:sent'])
+  expect(heard.older).toEqual(['Q97', 'Q98'])
+})
+
+test('D3 a turn known from the submission gives way while still running', () => {
+  const sent = line('x', 'sent', ['Q97 b'], { turnId: 't1', viaSubmit: true })
+  const [taken] = turnStarted([sent], 't2', 'Q97 b')
+  expect([taken?.turnId, taken?.viaSubmit]).toEqual(['t2', undefined])
 })

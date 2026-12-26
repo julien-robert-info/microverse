@@ -415,10 +415,18 @@ export type OutboxItem = {
   stage: OutboxStage
   // The turn that carries it; absent when none was recognised.
   turnId?: string
+  // `turnId` is the turn that ran when the person sent the message, which may
+  // not be the one that carries it: a later turn with its text takes it over.
+  viaSubmit?: true
   readAt?: number
 }
 
-export type Outbox = { items: OutboxItem[] }
+export type Outbox = {
+  items: OutboxItem[]
+  // Questions of which the prompt box may still hold an answer that is not to
+  // be sent from it.
+  older?: string[]
+}
 
 // A picked answer; `option` is the letter of an option pick, absent for the
 // user's own words.
@@ -666,6 +674,8 @@ declare module 'claude-code' {
       quotaSent: Shaped<QuotaSent | null>
       answer: Shaped<AnswerState>
       outbox: Shaped<Outbox>
+      // The id of the running turn of the conversation.
+      mainTurn: Shaped<string | null>
       activity: Shaped<Record<string, Activity>>
       settings: Shaped<SettingsState>
     }

@@ -1,7 +1,7 @@
 // The send lines of the Board: what left it, or waits to leave, and how far it
 // got. Pure functions over the list: `$` stays in index.tsx.
 
-import type { AnswerPick, OutboxItem, OutboxStage } from '../../types/board'
+import type { AnswerPick, Outbox, OutboxItem, OutboxStage } from '../../types/board'
 
 export const LINES_MAX = 20
 
@@ -92,14 +92,86 @@ const move = (
 ) => items.map(line => (from.includes(line.stage) && isFor(line) ? { ...line, ...change(line) } : line))
 
 // A turn of the conversation started with `text`. A line already `sent` without
-// a turn takes it too: the call may end before the turn is heard.
+// a turn takes it too: the call may end before the turn is heard. So does the
+// box's line: its message left by another way. A turn known only from the
+// person's submission gives way to the one that carries the text.
 export const turnStarted = (items: OutboxItem[], turnId: string, text: string) =>
   move(
-    items,
-    line => line.turnId === undefined && isWhole(line, text),
-    ['queued', 'unconfirmed', 'sent'],
-    () => ({ stage: 'sent', turnId }),
+    move(
+      items,
+      line => line.turnId === undefined && isWhole(line, text),
+      ['boxed', 'queued', 'unconfirmed', 'sent'],
+      () => ({ stage: 'sent', turnId, viaSubmit: undefined }),
+    ),
+    line => line.viaSubmit === true && line.turnId !== turnId && isWhole(line, text),
+    ['sent', 'read'],
+    () => ({ stage: 'sent', turnId, viaSubmit: undefined, readAt: undefined }),
   )
+
+const questionsOf = (answers: AnswerPick[]) => answers.map(one => one.question)
+
+const union = (one: string[], two: string[]) => [...new Set([...one, ...two])]
+
+// The same, on the stored value: a box line the turn takes leaves its text in
+// the box.
+export const turnHeard = (outbox: Outbox, turnId: string, text: string): Outbox => {
+  const taken = outbox.items.filter(line => line.stage === 'boxed' && isWhole(line, text))
+  const items = turnStarted(outbox.items, turnId, text)
+  if (taken.length === 0) {
+    return items.every((line, index) => line === outbox.items[index]) ? outbox : { ...outbox, items }
+  }
+
+  return {
+    items,
+    older: union(outbox.older ?? [], taken.flatMap(line => questionsOf(line.answers))),
+  }
+}
+
+// A line that leaves without the box: what the box holds for its questions is
+// older, and no longer announced.
+export const sentDirectly = (outbox: Outbox, line: OutboxItem): Outbox => {
+  const items = append(outbox.items, line)
+  if (lineOf(items, line.id) === undefined) {
+    return outbox
+  }
+  const sent = questionsOf(line.answers)
+  const stale = questionsOf(boxed(items)).filter(question => sent.includes(question))
+  if (stale.length === 0) {
+    return { ...outbox, items }
+  }
+
+  return {
+    items: items.flatMap(one => {
+      if (one.stage !== 'boxed') {
+        return [one]
+      }
+      const answers = one.answers.filter(item => !sent.includes(item.question))
+
+      return answers.length === 0 ? [] : [{ ...one, answers }]
+    }),
+    older: union(outbox.older ?? [], stale),
+  }
+}
+
+// The box was just written with `line`, which also replaces `source`, the line
+// it was put there for. A `source` that moved on during the write has left: it
+// stays, and its copy in the box is not to be sent.
+export const boxWritten = (
+  outbox: Outbox,
+  line: Omit<OutboxItem, 'stage' | 'kind'>,
+  source?: OutboxItem,
+): Outbox => {
+  if (source === undefined) {
+    return { items: withBoxed(outbox.items, line), older: [] }
+  }
+  if (lineOf(outbox.items, source.id)?.stage === 'unconfirmed') {
+    return { items: withBoxed(remove(outbox.items, source.id), line), older: [] }
+  }
+  const gone = questionsOf(source.answers)
+  const answers = line.answers.filter(one => !gone.includes(one.question))
+
+  return { items: withBoxed(outbox.items, { ...line, answers }), older: gone }
+}
 
 export const turnEnded = (items: OutboxItem[], turnId: string, now: number) =>
   move(

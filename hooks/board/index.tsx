@@ -52,6 +52,7 @@ import {
 import {
   append,
   boxed,
+  boxWritten,
   carried,
   delivered,
   expired,
@@ -61,9 +62,9 @@ import {
   remove,
   restarted,
   sendsDirectly,
+  sentDirectly,
   turnEnded,
-  turnStarted,
-  withBoxed,
+  turnHeard,
 } from './outbox'
 import {
   autoOpenOf,
@@ -107,8 +108,12 @@ const answerAtom = atom(
 const outboxAtom = atom(
   { plugin: 'microverse', key: 'outbox' } as const,
   { items: [] } as Outbox,
-  { shape: 'outbox-1' },
+  { shape: 'outbox-2' },
 )
+// Kept in an atom: a reload of the module must not forget that a turn runs.
+const mainTurnAtom = atom({ plugin: 'microverse', key: 'mainTurn' } as const, null as string | null, {
+  shape: 'mainTurn-1',
+})
 const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}, {
   shape: 'activity-1',
 })
@@ -125,7 +130,7 @@ const hubAtom = atom(
   { status: null, readAt: null, error: null, open: null, blocks: {}, refusal: null } as HubState,
   { shape: 'hub-1' },
 )
-void [checksAtom, answerAtom, outboxAtom, activityAtom, settingsAtom]
+void [checksAtom, answerAtom, outboxAtom, mainTurnAtom, activityAtom, settingsAtom]
 
 const PANE = 'microverse-board'
 const LIGHT_MS = 30_000
@@ -150,8 +155,7 @@ type Run = {
   isSending: boolean
   // The last write of the prompt box with answers: the next one waits for it.
   boxWrite: Promise<unknown>
-  // The turn of the conversation now running, and since when none does.
-  mainTurn: string | undefined
+  // Since when no turn of the conversation runs.
   idleSince: number
   // Tells apart two send lines of one instant.
   lines: number
@@ -322,7 +326,7 @@ async function moveLines($: EngineInterface, change: (items: OutboxItem[]) => Ou
   if (next.length === items.length && next.every((line, index) => line === items[index])) {
     return
   }
-  await update($, outboxAtom, (outbox: Outbox) => ({ items: change(outbox.items) }))
+  await update($, outboxAtom, (outbox: Outbox) => ({ ...outbox, items: change(outbox.items) }))
 }
 
 const lineId = (run: Run, at: number) => `${at}-${(run.lines += 1)}`
@@ -347,24 +351,32 @@ const appliesTo = (questions: QuestionsLight, items: OutboxItem[]) => (one: Answ
 
 // The only place that fills the prompt box: the answers waiting there that
 // `keeps` accepts, plus `added`. One write at a time, the next reading what
-// this one left. `erased` are the answers the new text leaves out.
+// this one left. `erased` are the answers the new text leaves out. `source` is an
+// unconfirmed line the write replaces: nothing is filled once it has moved on.
 async function writeBox(
   $: EngineInterface,
   run: Run,
   added: AnswerPick[],
   keeps: (one: AnswerPick) => boolean,
-): Promise<{ refusal: Refusal | null; erased: AnswerPick[] }> {
+  source?: OutboxItem,
+): Promise<{ refusal: Refusal | null; erased: AnswerPick[]; isSkipped?: boolean }> {
   const write = async () => {
     const answer = await read($, answerAtom)
     const waiting = boxed((await read($, outboxAtom)).items)
     const kept = waiting.filter(keeps)
-    const result = await fillAnswer($, { answers: kept, filled: answer.filled }, added)
+    const isWanted = async () =>
+      source === undefined ||
+      lineOf((await read($, outboxAtom)).items, source.id)?.stage === 'unconfirmed'
+    const result = await fillAnswer($, { answers: kept, filled: answer.filled }, added, isWanted)
+    if (result.isSkipped) {
+      return { refusal: null, erased: [], isSkipped: true }
+    }
     if (result.refusal !== null) {
       return { refusal: result.refusal, erased: [] }
     }
     const at = await $.clock.now()
     const line = { id: lineId(run, at), text: result.filled ?? '', answers: result.answers, at }
-    await moveLines($, items => withBoxed(items, line))
+    await update($, outboxAtom, (outbox: Outbox) => boxWritten(outbox, line, source))
     await update($, answerAtom, (current: AnswerState) => ({ ...current, filled: result.filled }))
 
     return { refusal: null, erased: waiting.filter(one => !kept.includes(one)) }
@@ -465,8 +477,8 @@ async function sendPicks($: EngineInterface, run: Run) {
       const at = await $.clock.now()
       const id = lineId(run, at)
       // Written before the call: its turn may be heard while it runs.
-      await moveLines($, items =>
-        append(items, { id, kind: 'answers', text, answers: valid, at, stage: 'queued' }),
+      await update($, outboxAtom, (outbox: Outbox) =>
+        sentDirectly(outbox, { id, kind: 'answers', text, answers: valid, at, stage: 'queued' }),
       )
       await settle([...gone, ...valid], [], null)
       // Refused by `append`: the person sent these answers meanwhile.
@@ -508,11 +520,18 @@ async function putInBox($: EngineInterface, run: Run, id: string) {
     const applies = appliesTo(questions, remove((await read($, outboxAtom)).items, id))
     const valid = line.answers.filter(applies)
     const gone = line.answers.filter(one => !applies(one))
-    const { refusal, erased } =
-      valid.length === 0 ? { refusal: null, erased: [] } : await writeBox($, run, valid, applies)
     // Refused: the line stays, to be tried again.
-    if (refusal === null) {
-      await moveLines($, items => remove(items, id))
+    const { refusal, erased, isSkipped } =
+      valid.length === 0
+        ? { refusal: null, erased: [], isSkipped: false }
+        : await writeBox($, run, valid, applies, line)
+    if (isSkipped) {
+      return
+    }
+    if (valid.length === 0) {
+      await moveLines($, items =>
+        lineOf(items, id)?.stage === 'unconfirmed' ? remove(items, id) : items,
+      )
     }
     await update($, answerAtom, (answer: AnswerState) => ({
       ...answer,
@@ -526,11 +545,20 @@ async function putInBox($: EngineInterface, run: Run, id: string) {
 
 // `prompt.submit` of the person: the answers of the box whose token is in the
 // message become a line of their own, the others stay waiting. `turnId` is the
-// running turn the message was typed over, which carries it. Returns the line.
-// Never throws: it runs on every message.
-async function markSubmitted($: EngineInterface, run: Run, text: unknown, turnId: string | undefined) {
+// running turn the message was typed over, which may or may not carry it; with
+// `wait` it does not. `emptiesBox`: the person sent the input box, older answers
+// with it. Returns the line. Never throws: it runs on every message.
+async function markSubmitted(
+  $: EngineInterface,
+  run: Run,
+  { text, turnId, wait, emptiesBox }: { text: unknown; turnId?: string; wait?: boolean; emptiesBox: boolean },
+) {
   try {
-    const waiting = boxed((await read($, outboxAtom)).items)
+    const outbox = await read($, outboxAtom)
+    if (emptiesBox && (outbox.older?.length ?? 0) > 0) {
+      await update($, outboxAtom, (current: Outbox) => ({ items: current.items }))
+    }
+    const waiting = boxed(outbox.items)
     const gone = typeof text === 'string' ? (carried(waiting, text) as AnswerPick[]) : []
     if (gone.length === 0) {
       return undefined
@@ -547,7 +575,9 @@ async function markSubmitted($: EngineInterface, run: Run, text: unknown, turnId
           text: joinTokens(gone),
           answers: gone,
           at,
-          ...(turnId === undefined ? { stage: 'queued' } : { stage: 'sent', turnId }),
+          ...(turnId === undefined || wait === true
+            ? { stage: 'queued' }
+            : { stage: 'sent', turnId, viaSubmit: true }),
         },
       )
       const box = items.find(line => line.stage === 'boxed')
@@ -568,9 +598,34 @@ async function markSubmitted($: EngineInterface, run: Run, text: unknown, turnId
   }
 }
 
+// The turn of the conversation now running. One whose end was not heard is
+// forgotten as soon as the session says it is idle.
+async function runningTurn($: EngineInterface): Promise<string | null> {
+  const turnId = await read($, mainTurnAtom)
+  if (turnId === null) {
+    return null
+  }
+  let status: string | undefined
+  try {
+    status = (await $.session.info()).state?.status
+  } catch {
+    // Not said: the turn is taken to run.
+  }
+  if (status !== 'idle') {
+    return turnId
+  }
+  await forgetTurn($, turnId)
+
+  return null
+}
+
+async function forgetTurn($: EngineInterface, turnId: string) {
+  await update($, mainTurnAtom, (current: string | null) => (current === turnId ? null : current))
+}
+
 // A queued line whose turn never came, once no turn has run for a while.
 async function expireQueued($: EngineInterface, run: Run) {
-  if (run.mainTurn !== undefined) {
+  if ((await runningTurn($)) !== null) {
     return
   }
   const now = await $.clock.now()
@@ -1108,7 +1163,6 @@ export const register: Register = (on, options) => {
     lastHeavyAt: undefined,
     isSending: false,
     boxWrite: Promise.resolve(),
-    mainTurn: undefined,
     idleSince: 0,
     lines: 0,
     columns: undefined,
@@ -1136,9 +1190,12 @@ export const register: Register = (on, options) => {
       )
     })
     await guarded($, 'outbox', async () => {
-      run.mainTurn = undefined
       run.idleSince = await $.clock.now()
-      await moveLines($, restarted)
+      // A reload during a turn loses nothing: that turn and the ones queued
+      // behind it are still to be heard.
+      if ((await runningTurn($)) === null) {
+        await moveLines($, restarted)
+      }
     })
     await guarded($, 'start', async () => {
       const hub = await ensureHub($, run)
@@ -1231,12 +1288,26 @@ export const register: Register = (on, options) => {
     return result
   }).catch(($, e, next) => next(e))
 
+  // Heard at a real session start and not at a reload: a turn left by the
+  // conversation before cannot end. A compaction happens inside a turn.
+  on('classic.SessionStart', async ($, e, next) => {
+    if (e.source !== 'compact') {
+      await guarded($, 'outbox', async () => {
+        await update($, mainTurnAtom, () => null)
+      })
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   // The turn that carries what the Board sent, told by its text. A subagent's
   // is not one of the conversation.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      run.mainTurn = e.turnId
-      await guarded($, 'outbox', () => moveLines($, items => turnStarted(items, e.turnId, e.text)))
+      await guarded($, 'outbox', async () => {
+        await update($, mainTurnAtom, () => e.turnId)
+        await update($, outboxAtom, (outbox: Outbox) => turnHeard(outbox, e.turnId, e.text))
+      })
     }
 
     return next(e)
@@ -1251,9 +1322,7 @@ export const register: Register = (on, options) => {
         const now = await $.clock.now()
         // Idle from here only, unless another turn has started meanwhile.
         run.idleSince = now
-        if (run.mainTurn === e.turnId) {
-          run.mainTurn = undefined
-        }
+        await forgetTurn($, e.turnId)
         await moveLines($, items => turnEnded(items, e.turnId, now))
       })
       void guarded($, 'quota', () => recordQuota($))
@@ -1279,7 +1348,12 @@ export const register: Register = (on, options) => {
       // submitted is not the one that carries it.
       if (e.origin?.kind !== 'plugin') {
         // Before the message goes on: its turn may start while it does.
-        id = await markSubmitted($, run, e.text, e.turnId)
+        id = await markSubmitted($, run, {
+          text: e.text,
+          turnId: e.turnId,
+          wait: e.wait,
+          emptiesBox: e.origin === undefined || e.origin.kind === 'composer',
+        })
       }
       // The line sent: the next writes start a new count.
       if (run.filled !== undefined && typeof e.text === 'string' && e.text.trim() === run.filled.trim()) {

@@ -447,7 +447,13 @@ export const withAnswers = (answers: AnswerToken[], added: AnswerToken[]) =>
     answers,
   )
 
-export type Filled = { refusal: Refusal | null; answers: AnswerToken[]; filled: string | null }
+// `isSkipped`: `isWanted` said no just before the write.
+export type Filled = {
+  refusal: Refusal | null
+  answers: AnswerToken[]
+  filled: string | null
+  isSkipped?: boolean
+}
 
 // Fills the prompt box with the answers waiting plus the new ones, never over a
 // draft. The text is rebuilt from the list, never parsed from the box: the box
@@ -458,6 +464,7 @@ export async function fillAnswer(
   $: Engine,
   state: { answers?: AnswerToken[]; filled?: string | null },
   added: AnswerToken[],
+  isWanted?: () => Promise<boolean>,
 ): Promise<Filled> {
   const kept = state.answers ?? []
   const filled = state.filled ?? null
@@ -470,6 +477,9 @@ export async function fillAnswer(
     }
     const answers = withAnswers(box.trim() === '' ? [] : kept, added)
     const text = joinTokens(answers)
+    if (isWanted !== undefined && !(await isWanted())) {
+      return { refusal: null, ...untouched, isSkipped: true }
+    }
     const result = await $.prompt.fill({ text, mode: 'replace' })
 
     return result.isFilled
@@ -544,7 +554,8 @@ const sendFoot = (context: BoardContext, suffix: '' | ':detail') => {
   const count = board.answer.picks?.length ?? 0
   const dropped = board.answer.dropped ?? []
   const refusal = board.answer.refusal ?? null
-  if (count === 0 && dropped.length === 0 && refusal === null) {
+  const older = board.outbox?.older ?? []
+  if (count === 0 && dropped.length === 0 && refusal === null && older.length === 0) {
     return null
   }
 
@@ -558,6 +569,9 @@ const sendFoot = (context: BoardContext, suffix: '' | ':detail') => {
           onPress: () => actions.sendAnswers(),
         })}
       {count > 0 && <Text {...roleProps(ui, 'caption')}>Goes to this conversation</Text>}
+      {older.length > 0 && (
+        <Text color="warning" wrap="wrap">{`Your input box still holds an older answer to ${older.join(', ')}: delete it before pressing Enter there.`}</Text>
+      )}
       {dropped.map(id => (
         <Text key={`dropped:${id}`} color="warning" wrap="wrap">{`${id} changed: choose again`}</Text>
       ))}

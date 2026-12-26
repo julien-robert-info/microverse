@@ -87,6 +87,10 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
     // Every message that reached the engine, and how it answers.
     sends: [] as Sent[],
     submit: undefined as ((e: Sent) => Promise<unknown> | unknown) | undefined,
+    // What happens in the session while the box is read or written, once.
+    onRead: undefined as (() => Promise<void>) | undefined,
+    onFill: undefined as (() => Promise<void>) | undefined,
+    status: 'busy' as 'busy' | 'idle',
   }
 
   on('session.version', () => {
@@ -99,6 +103,7 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('classic.SessionStart', () => ({}) as never)
   on('session.root', () => ({ value: ROOT }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('fs.exists', (_, e) => ({ value: e.path.endsWith('profile.json') || norm(e.path) in files }))
@@ -138,12 +143,19 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
         ? run('')
         : run(status()),
   )
-  on('prompt.read', () => {
+  on('session.info', () => ({ value: { state: { status: box.status } } }) as never)
+  on('prompt.read', async () => {
     box.reads += 1
+    const meanwhile = box.onRead
+    box.onRead = undefined
+    await meanwhile?.()
 
     return { value: { text: box.draft, cursor: box.draft.length } }
   })
-  on('prompt.fill', (_, e) => {
+  on('prompt.fill', async (_, e) => {
+    const meanwhile = box.onFill
+    box.onFill = undefined
+    await meanwhile?.()
     box.fills.push({ text: e.text, mode: e.mode })
     if (box.result.isFilled) {
       box.draft = e.text
@@ -1107,7 +1119,12 @@ test('T12 sends waiting on a tap draw with no key twice, list and detail, with o
 
 test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', () => {
   // The answer-1 and answer-2 shapes; the board carries no outbox at all.
-  const old = [{ pending: { question: 'Q37', option: 'a' }, sent: [] }, { pending: null, sent: [] }]
+  const filled = [{ question: 'Q12', option: 'b', token: 'Q12 b' }]
+  const old = [
+    { pending: { question: 'Q37', option: 'a' }, sent: [] },
+    { pending: null, sent: [] },
+    { picks: [], sent: ['Q12@s'], answers: filled, filled: 'Q12 b', refusal: null },
+  ]
   for (const answered of old) {
     for (const render of [renderQuestions, renderQuestionDetail]) {
       const tree = direct('desktop', render, 40, answered)
@@ -1597,17 +1614,69 @@ test('T11 a question that left the pending list is done', async ($, on) => {
   await ui.unmount()
 })
 
-test('T14 a filled answer sent by the user during a turn is read at its end', async ($, on) => {
-  const { box } = await start($, on, TWO)
+// The box filled during turn x, then sent from it by the person.
+const sentFromBox = async ($: Kit[0], on: Kit[1], extra: object = {}) => {
+  const seen = await start($, on, TWO)
   const ui = await $.ui.mount(pane('desktop', WIDE))
   await turn($, 'x', 'something long')
 
   await pickAndSend(ui)
-  await $.prompt.submit({ text: 'Q96 a', turnId: 'x' } as never)
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'x', ...extra } as never)
   await settle()
+
+  return { ...seen, ui }
+}
+
+// Turn y carries the message: a reading during it gives no option back.
+const readByTurnY = async ($: Kit[0], ui: Mounted, clock: { advance: (ms: number) => Promise<unknown> }) => {
+  await turn($, 'y', 'Q96 a')
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await end($, 'y')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+}
+
+test('T14 a filled answer sent by the user during a turn is read at its end', async ($, on) => {
+  const { ui, box } = await sentFromBox($, on)
+
   expect(box.fills).toHaveLength(1)
   expect(await stateShown(ui, 'Q96')).toBe('Sent')
   await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T14 a message held for the next turn waits for it', async ($, on) => {
+  const { ui, clock } = await sentFromBox($, on, { wait: true })
+
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await readByTurnY($, ui, clock)
+  await ui.unmount()
+})
+
+test('T14 a message that misses the running turn is taken over by the next one', async ($, on) => {
+  const { ui, clock } = await sentFromBox($, on)
+
+  await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await readByTurnY($, ui, clock)
+  // Bound by its own turn from here on.
+  await turn($, 'z', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T14 a line bound by its own turn is never taken over', async ($, on) => {
+  const { ui } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  await end($, 'b')
+  await turn($, 'c', 'Q96 a')
   expect(await stateShown(ui, 'Q96')).toBe('Read')
   await ui.unmount()
 })
@@ -1668,5 +1737,156 @@ test('T16 a plugin message is not the user sending what waits in the box', async
   await settle()
   expect(await stateShown(ui, 'Q96')).toBeUndefined()
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
+  await ui.unmount()
+})
+
+// A direct send never answered, then a session start: unconfirmed.
+const unconfirmed = async ($: Kit[0], on: Kit[1]) => {
+  const seen = await recent($, on)
+  held(seen.box)
+  await pickAndSend(seen.ui)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Not confirmed')
+
+  return seen
+}
+
+const OLDER = /holds an older answer to Q96: delete it before pressing Enter there/
+const WAITS = /waits? in your input box/
+
+test('D1 a turn starting while the box is read: nothing is filled', async ($, on) => {
+  const { ui, box } = await unconfirmed($, on)
+  box.onRead = () => turn($, 'b', 'Q96 a')
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(box.fills).toEqual([])
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await shows(ui, WAITS)).toBe(false)
+  await ui.unmount()
+})
+
+test('D1 a turn starting while the box is written: the line stays sent, the copy is named', async ($, on) => {
+  const { ui, box } = await unconfirmed($, on)
+  box.onFill = () => turn($, 'b', 'Q96 a')
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(box.fills).toHaveLength(1)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await shows(ui, WAITS)).toBe(false)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await ui.unmount()
+})
+
+test('D1 a turn that carries the box after the fill takes its line', async ($, on) => {
+  const { ui, box } = await unconfirmed($, on)
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(await shows(ui, WAITS)).toBe(true)
+  await turn($, 'b', 'Q96 a')
+  expect(box.fills).toHaveLength(1)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await shows(ui, WAITS)).toBe(false)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('D2 a direct send after a dropped one warns of the old answer in the box', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+  await pickAndSend(ui)
+  expect(box.draft).toBe('Q96 a')
+
+  box.submit = undefined
+  const reads = box.reads
+  await pickAndSend(ui, 'Q96', 'b')
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 a', 'Q96 b'])
+  expect(box.reads).toBe(reads)
+  expect(box.fills).toHaveLength(1)
+  expect(await shows(ui, WAITS)).toBe(false)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await ui.unmount()
+})
+
+test('D2 the box keeps announcing its other answers until the person sends it', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+  await press(ui, 'answer:Q96:a')
+  await press(ui, 'answer:Q97:b')
+  await press(ui, 'send:answers')
+
+  box.submit = undefined
+  await pickAndSend(ui, 'Q96', 'c')
+  expect(await shows(ui, /^1 answer waits in your input box/)).toBe(true)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await $.prompt.submit({ text: 'done', origin: { kind: 'task-notification' } } as never)
+  await settle()
+  expect(await shows(ui, OLDER)).toBe(true)
+  await $.prompt.submit({ text: 'Q97 b' } as never)
+  await settle()
+  expect(await shows(ui, OLDER)).toBe(false)
+  await ui.unmount()
+})
+
+// A send that waits behind turn a.
+const queuedBehind = async ($: Kit[0], seen: Awaited<ReturnType<typeof recent>>) => {
+  held(seen.box)
+  await pickAndSend(seen.ui)
+  await seen.clock.advance(120_000)
+  await settle()
+}
+
+test('D4 a reload during a turn keeps the queued send waiting', async ($, on) => {
+  const seen = await recent($, on)
+  held(seen.box)
+  await turn($, 'a', 'something long')
+
+  await pickAndSend(seen.ui)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Waiting for the current turn')
+  await seen.clock.advance(120_000)
+  await settle()
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Waiting for the current turn')
+  await seen.ui.unmount()
+})
+
+for (const [source, stage] of [
+  ['resume', 'Not confirmed'],
+  ['compact', 'Waiting for the current turn'],
+] as const) {
+  test(`D4 a session start from ${source} leaves a queued send ${stage}`, async ($, on) => {
+    const seen = await recent($, on)
+    await turn($, 'a', 'something long')
+    await $.classic.SessionStart({ source } as never)
+
+    await queuedBehind($, seen)
+    expect(await stateShown(seen.ui, 'Q96')).toBe(stage)
+    await seen.ui.unmount()
+  })
+}
+
+test('D4 a turn whose end was not heard does not block once the session is idle', async ($, on) => {
+  const seen = await recent($, on)
+  await turn($, 'a', 'something long')
+  seen.box.status = 'idle'
+
+  await queuedBehind($, seen)
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Not confirmed')
+  await seen.ui.unmount()
+})
+
+test('D6 a reading that fails after the turn keeps the answer read', async ($, on) => {
+  const { ui, box, clock } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  box.isBroken = true
+  await end($, 'b')
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
   await ui.unmount()
 })
