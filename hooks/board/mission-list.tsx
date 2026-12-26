@@ -62,17 +62,21 @@ export const stateOfMission = (view: MissionView, questions: string[]): MissionS
 
 // The mission a question belongs to is the one its notes file is named after,
 // or the ones whose line names the question.
-const questionsOf = (pending: PendingQuestion[], view: MissionView, views: MissionView[]) =>
-  pending
-    .filter(one => {
-      const file = one.file?.split(/[\\/]/).pop() ?? ''
+const questionsBy = (pending: PendingQuestion[], views: MissionView[]) => {
+  const rows = views.map(each => each.row)
+  const read = pending.map(one => {
+    const file = one.file?.split(/[\\/]/).pop() ?? ''
 
-      return (
-        (file !== '' && rowOfText(file, views.map(each => each.row)) === view.row.id) ||
-        new RegExp(`\\b${one.id}\\b`).test(view.row.title)
-      )
-    })
-    .map(one => one.id)
+    return {
+      id: one.id,
+      mission: file === '' ? null : rowOfText(file, rows),
+      named: new RegExp(`\\b${one.id}\\b`),
+    }
+  })
+
+  return (view: MissionView) =>
+    read.filter(one => one.mission === view.row.id || one.named.test(view.row.title)).map(one => one.id)
+}
 
 export type Standing = { view: MissionView; standing: MissionState }
 
@@ -95,10 +99,10 @@ const unread = ({ ui, board }: BoardContext) => {
 
 export const standingsOf = (board: BoardData): { all: Standing[]; loose: number } => {
   const { views, loose } = viewsOf(board)
-  const pending = board.light?.questions?.pending ?? []
+  const questionsOf = questionsBy(board.light?.questions?.pending ?? [], views)
 
   return {
-    all: views.map(view => ({ view, standing: stateOfMission(view, questionsOf(pending, view, views)) })),
+    all: views.map(view => ({ view, standing: stateOfMission(view, questionsOf(view)) })),
     loose: loose.length,
   }
 }

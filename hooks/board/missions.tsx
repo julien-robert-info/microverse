@@ -120,9 +120,26 @@ const onItsWork = (rows: MissionRow[], unmerged: Set<string>): MissionRow[] => {
   })
 }
 
+type Views = { views: MissionView[]; loose: AgentRun[] }
+
+// Every draw gets its own `board`, and several cards of one draw ask for the
+// same views.
+const viewsByBoard = new WeakMap<BoardData, Views>()
+
 // The runs of the series and the agents now running, each linked to a mission
 // (rule E-2) or not.
-export const viewsOf = (board: BoardData): { views: MissionView[]; loose: AgentRun[] } => {
+export const viewsOf = (board: BoardData): Views => {
+  const known = viewsByBoard.get(board)
+  if (known !== undefined) {
+    return known
+  }
+  const views = readViews(board)
+  viewsByBoard.set(board, views)
+
+  return views
+}
+
+const readViews = (board: BoardData): Views => {
   const missions = board.light?.missions
   const status = board.heavy?.status?.value
   const facts = board.heavy?.missions
@@ -198,7 +215,8 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // The H1 of `notes/<id>.md` without its `# <id> — ` lead, or null when the file
 // is absent, has no H1, or the H1 does not start with the id.
 export const titleOf = (id: string, raw: string | undefined): string | null => {
-  const heading = raw?.split(/\r?\n/).find(line => /^#\s/.test(line))
+  // Not split into lines: a note can be long, and every row of every draw asks.
+  const heading = raw?.match(/^#[^\S\r\n].*$/m)?.[0]
   if (heading === undefined) {
     return null
   }

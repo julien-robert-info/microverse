@@ -20,3 +20,14 @@ test('J6b an exact row wins over the stem, a shorter id is not a prefix', async 
   expect(link('E3a board', [row('E33')])).toBeNull()
   expect(link('E33 board', [row('E33')])).toBe('E33')
 })
+
+test('J6c a branch is compared without its case, its first row holds it, a range never does', async () => {
+  const on = (id: string, branch: string, isRange = false): LinkRow => ({ id, branch, isRange })
+  const rows = [on('E1-E9', 'feat/a', true), on('E10', 'Feat/A'), on('E11', 'feat/a')]
+  const agent = { agentId: 'a1', description: 'E11 work' }
+
+  expect(linkAgent({ ...agent, briefBranch: 'feat/A' }, rows, [])).toBe('E10')
+  expect(linkAgent(agent, rows, [{ branch: 'FEAT/a', path: 'C:\\w\\agent-a1' }])).toBe('E10')
+  expect(linkAgent({ ...agent, briefBranch: 'feat/z' }, rows, [])).toBe('E11')
+  expect(linkAgent({ ...agent, description: 'E1-E9' }, rows, [])).toBe(null)
+})
