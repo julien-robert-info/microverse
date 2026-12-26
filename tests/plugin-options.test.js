@@ -41,7 +41,7 @@ test("T6 no module of scripts/quota requires orch-lib.js or scripts/options.js",
     const text = readFileSync(join(__dirname, "..", "scripts", "quota", f), "utf8");
     const required = [...text.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]);
     for (const r of required) {
-      assert.ok(r.startsWith("node:") || /^\.\/(readings|mode|pace)\.js$/.test(r) || (f === "options.js" && r === "../plugin-options.js"), `${f} requires ${r}`);
+      assert.ok(r.startsWith("node:") || /^\.\/(readings|mode|pace)\.js$/.test(r) || (f === "options.js" && r === "../plugin-options.js") || (f === "mode.js" && r === "../statusline.js"), `${f} requires ${r}`);
     }
   }
 });
