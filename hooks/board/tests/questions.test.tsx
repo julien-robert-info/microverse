@@ -1998,7 +1998,7 @@ for (const surface of ALL) {
     await tap(ui, 'answer:Q96:a')
     expect(await openIn(ui)).toEqual(['Q97'])
     // Refused: nothing to keep, nothing moves.
-    await ui.input({ key: 'free:Q97', text: '   ' }).catch(() => undefined)
+    await ui.input({ key: 'free:Q97', text: '   ' })
     await settle()
     expect(await openIn(ui)).toEqual(['Q97'])
     await tap(ui, 'focus:Q99')
@@ -2013,6 +2013,19 @@ for (const surface of ALL) {
     expect(await shows(ui, /^Answer b: /)).toBe(true)
     await tap(ui, 'answer:Q98:a')
     expect(await openIn(ui)).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`T2 the next one comes after the answered one, then from the start (${surface})`, async ($, on) => {
+    await start($, on, FOUR)
+    const ui = await $.ui.mount({ ...pane('desktop', WIDE), surface })
+
+    await tap(ui, 'focus:Q97')
+    await tap(ui, 'answer:Q97:a')
+    expect(await openIn(ui)).toEqual(['Q98'])
+    await tap(ui, 'focus:Q99')
+    await tap(ui, 'answer:Q99:a')
+    expect(await openIn(ui)).toEqual(['Q96'])
     await ui.unmount()
   })
 
@@ -2049,12 +2062,14 @@ for (const surface of ALL) {
     const ui = await $.ui.mount({ ...pane('desktop', 160), surface })
 
     await tap(ui, 'open:question:Q96')
+    await tap(ui, 'focus:Q98')
     await tap(ui, 'answer:Q96:a:detail')
     expect(await drawn(ui, 'answer:Q96:b:detail')).toBe(true)
-    expect(await openIn(ui)).toEqual(['Q97'])
-    await tap(ui, 'answer:Q96:b:detail')
-    expect(await drawn(ui, 'answer:Q96:a:detail')).toBe(true)
-    expect(await openIn(ui)).toEqual(['Q97'])
+    expect(await openIn(ui)).toEqual(['Q98'])
+    await tap(ui, 'open:question:Q98')
+    await tap(ui, 'answer:Q98:a:detail')
+    expect(await drawn(ui, 'answer:Q98:b:detail')).toBe(true)
+    expect(await openIn(ui)).not.toContain('Q98')
     await ui.unmount()
   })
 }
