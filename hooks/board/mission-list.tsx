@@ -8,6 +8,7 @@ import {
   SplitLine,
   air,
   innerOf,
+  fillRow,
   isDesktop,
   roleProps,
   stateBox,
@@ -208,7 +209,7 @@ export const captionOf = (context: BoardContext, { view, standing }: Standing) =
     .join(' · ')
 }
 
-const missionCard = (context: BoardContext, one: Standing, width: number) => {
+const missionCard = (context: BoardContext, one: Standing, width: number, isRowFull: boolean) => {
   const { ui } = context
   const { Box, Text } = ui
   const { view, standing } = one
@@ -217,7 +218,13 @@ const missionCard = (context: BoardContext, one: Standing, width: number) => {
   const cells = Math.max(6, Math.floor(inner.cells * 0.42))
 
   return (
-    <Box key={`mission:${view.row.id}`} width={width} flexShrink={0} flexDirection="column">
+    <Box
+      key={`mission:${view.row.id}`}
+      width={width}
+      flexShrink={0}
+      flexDirection="column"
+      {...(isRowFull ? fillRow(ui) : {})}
+    >
       {Card(ui, {
         box: standing.state === undefined ? {} : stateBox(ui, standing.state),
         children: (
@@ -255,6 +262,7 @@ export const renderMissionCards = (context: BoardContext) => {
   const gap = isDesktop(ui) ? 2 : 1
   const perRow = columns >= 2 * CARD_MIN + gap ? 2 : 1
   const width = Math.floor((columns - (perRow - 1) * gap) / perRow)
+  const cards = own.slice(0, CARDS_SHOWN)
   const hidden = own.length - CARDS_SHOWN
   const all = (label: string) => (
     <Box flexDirection="row">
@@ -267,7 +275,10 @@ export const renderMissionCards = (context: BoardContext) => {
       {own.length === 0 && <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>}
       {own.length > 0 && (
         <Box flexDirection="row" flexWrap="wrap" columnGap={gap} rowGap={air(ui, 1)} minWidth={0}>
-          {own.slice(0, CARDS_SHOWN).map(one => missionCard(context, one, width))}
+          {cards.map((one, index) =>
+            // Alone on the last row, a card keeps the width of the others.
+            missionCard(context, one, width, index < cards.length - (cards.length % perRow)),
+          )}
         </Box>
       )}
       {own.length === 0 && all('All missions')}

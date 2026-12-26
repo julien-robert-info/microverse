@@ -265,7 +265,7 @@ export const renderAgentDetail = (context: BoardContext) => {
               {avatarOf(ui, type)}
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text weight="semibold" wrap="wrap">
-                  {mission === null ? description : `${mission} · ${description}`}
+                  {mission === null || description.startsWith(`${mission} `) ? description : `${mission} · ${description}`}
                 </Text>
               </Box>
               <Box flexShrink={0}>{statePill(ui, status)}</Box>

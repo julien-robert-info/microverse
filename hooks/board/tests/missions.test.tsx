@@ -954,6 +954,9 @@ for (const surface of SURFACES) {
     expect(await shows(ui, /^At work$/)).toBe(true)
     await ui.press({ key: 'agent:open:b1' })
     await settle()
+    // The description already names the mission: its Id is not put in front.
+    expect(await shows(ui, /^E50 build$/)).toBe(true)
+    expect(await shows(ui, /E50 · E50/)).toBe(false)
     expect((await ui.find({ key: 'check:run:feat/detail-style' })) !== undefined).toBe(true)
     await ui.unmount()
   })

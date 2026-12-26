@@ -422,6 +422,10 @@ export const SplitLine = (ui: BoardUi, keyName: string) => {
   ) : null
 }
 
+// Lets the boxes of a full row take the pixels that whole-cell widths leave, so
+// that the row ends where the full-width cards do. A terminal draws whole cells.
+export const fillRow = (ui: BoardUi) => (isDesktop(ui) ? { flexGrow: 1 } : {})
+
 // A figure of an overview: label, big number, gauge, then short captions.
 export const StatTile = (
   ui: BoardUi,
@@ -439,7 +443,7 @@ export const StatTile = (
   const { keyName, width, label, state, value, gauge, notes = [] } = props
 
   return (
-    <Box key={keyName} flexDirection="column" width={width} flexShrink={0}>
+    <Box key={keyName} flexDirection="column" width={width} flexShrink={0} {...fillRow(ui)}>
       {Card(ui, {
         box: { ...(state === undefined ? {} : stateBox(ui, state)), flexGrow: 1 },
         children: (
