@@ -4,6 +4,8 @@
 
 - Board: scrolling is less jerky. The app asks for the whole panel again at each scroll step, and the Board now gives back its last drawing while nothing changed; the Missions and Quota tabs are also drawn much faster when there are many missions and long notes. On Desktop the Board answers a scroll a tenth of a second late, so that a long panel is set back in place less often while the wheel turns. On Desktop the buttons and the active tab have square corners instead of a pill shape.
 
+- Board: a tab pressed while a mission, a question or an agent is open closes it and shows the tab. On a narrow panel the detail used to stay in front.
+
 - Board: the week says how many points it is ahead of or behind the expected pace, on the Cockpit tile and in the Quota tab.
 
 - Board redesign. The Cockpit keeps what you act on: three tiles, the questions, a card per mission in progress and the other running agents. The Usage tab becomes Quota and takes the launch pace, the context and the costs; the Missions tab takes the finished missions and what was merged since the last report. A mission opens on a plain summary with its agents, decisions and timeline, its design notes apart. The Settings tab names each option in plain words. A terminal under 60 columns draws each tile as one line. A mission merged once and continued on another branch cited in its line stays in progress.
