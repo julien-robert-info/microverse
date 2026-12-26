@@ -35,6 +35,9 @@ import { renderSettings } from './settings'
 import { PALETTE, TONE, type State } from './tokens'
 import { renderUsage } from './usage'
 
+// The open detail, whatever the layout: what a press scrolls to.
+export const DETAIL_KEY = 'detail'
+
 // Pane body width (columns) from which the detail drawer sits on the right.
 export const WIDE_AT = 130
 // The drawer takes 40 % of the row; the gap between the two zones is 2 columns.
@@ -468,8 +471,10 @@ export const renderCockpit = (context: CockpitContext) => {
               width={drawerColumns}
               flexShrink={0}
             >
-              {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
-              {drawer}
+              <Box key={DETAIL_KEY} flexDirection="column" minWidth={0}>
+                {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
+                {drawer}
+              </Box>
             </Box>
           )}
         </Box>
@@ -478,9 +483,11 @@ export const renderCockpit = (context: CockpitContext) => {
           {body}
         </Box>
       ) : (
-        <Box key="layout:detail" flexDirection="column" gap={1}>
-          {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
-          {drawer}
+        <Box key="layout:detail" flexDirection="column">
+          <Box key={DETAIL_KEY} flexDirection="column" gap={1} minWidth={0}>
+            {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
+            {drawer}
+          </Box>
         </Box>
       )}
       {footer}

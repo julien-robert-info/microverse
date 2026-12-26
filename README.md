@@ -181,8 +181,8 @@ message until it is read. While launches are paused, running agents finish and
 
 Pending questions are answered one after the other: one is open with its context
 and its options, the others take a row each, and picking an answer opens the
-next. `More context` shows the whole explanation. You pick an option or type
-your own words, and nothing leaves until you press `Send N answers`: the message
+next. `More context` unfolds the rest of the explanation in place. You pick an
+option or type your own words, and nothing leaves until you press `Send N answers`: the message
 then goes to this conversation, and each question shows how far it got.
 Before Claude Code 2.1.354, or when a send is dropped, the
 answers are written in your input box for you to send. A send that cannot be

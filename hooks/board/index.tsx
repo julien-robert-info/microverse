@@ -21,7 +21,7 @@ import type {
   View,
 } from '../../types/board'
 import { safeBranch } from './brief'
-import { renderCockpit } from './cockpit'
+import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
 import { readFacts, readMissions } from './notes'
 import {
@@ -51,6 +51,7 @@ import {
   openQuestionId,
   nextQuestionId,
   withAnswers,
+  contextKey,
   type Refusal,
 } from './questions'
 import {
@@ -197,6 +198,24 @@ const guarded = async ($: EngineInterface, what: string, body: () => Promise<voi
   }
 }
 
+// Time for a redraw to reach the surface: a key not drawn yet cannot be shown.
+const REDRAW_MS = 60
+
+// The pane scrolls as a whole on a desktop, so what a press opens or gives back
+// may be out of sight. Nothing waits for it, and a surface or a Claude Code that
+// cannot scroll leaves the pane where it is.
+const scrollTo = ($: EngineInterface, to: 'start' | { key: string }) => {
+  $.clock.after(REDRAW_MS, () =>
+    guarded($, `scroll to ${to === 'start' ? to : to.key}`, async () => {
+      await $.ui.scroll({ in: PANE, to })
+    }),
+  )
+}
+
+// The key of what opened a detail, in the lists.
+const openerKey = ({ kind, id }: { kind: string; id: string }) =>
+  kind === 'question' ? `question:${id}` : kind === 'agent' ? `agent:open:${id}` : `open:${id}`
+
 // Rule C1: from the main loop's end of turn only, with or without a profile.
 // A failed write is one line at the foot of the pane and is tried again at the
 // next turn, since `quotaSent` moves only on success.
@@ -263,6 +282,26 @@ async function moveOn($: EngineInterface, questions: QuestionsLight, id: string,
 
 async function openInList($: EngineInterface, question: string | null) {
   await update($, viewAtom, (current: View) => ({ ...current, question }))
+  // An answer given in a detail leaves the user there.
+  if (question !== null && (await read($, viewAtom)).detail === null) {
+    scrollTo($, { key: `question:${question}` })
+  }
+}
+
+// Rule D-3: the other notes files are read when a question is opened, not at
+// every refresh.
+async function scanNotes($: EngineInterface, run: Run) {
+  const root = await ensure($, run)
+  const questions = (await read($, lightAtom))?.questions
+  if (root === undefined || questions === undefined) {
+    return
+  }
+  const files = await readBlockFiles($, root, null, questions.files)
+  await update($, lightAtom, (light: Light | null) =>
+    light?.questions === undefined
+      ? light
+      : { ...light, questions: { ...light.questions, files, isScanned: true } },
+  )
 }
 
 // Picks an option, or removes the pick when it is that option. Nothing reaches
@@ -1006,6 +1045,7 @@ const agentActions = (
   openAgent: id =>
     guarded($, 'agent', async () => {
       await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'agent', id } }))
+      scrollTo($, { key: DETAIL_KEY })
       const light = await read($, lightAtom)
       const heavy = await read($, heavyAtom)
       const known =
@@ -1558,15 +1598,27 @@ export const register: Register = (on, options) => {
       setTab: tab =>
         guarded($, 'tab', async () => {
           await update($, viewAtom, (current: View) => ({ ...current, tab }))
+          if (tab !== view.tab) {
+            scrollTo($, 'start')
+          }
           if (tab === 'settings') {
             await readSettings($, await $.session.root())
           }
         }),
       settingsDraft: (key, raw) => guarded($, 'settings', () => settingsDraft($, key, raw)),
       settingsApply: () => guarded($, 'settings', () => settingsApply($)),
-      closeDetail: () => update($, viewAtom, (current: View) => ({ ...current, detail: null })),
+      closeDetail: () =>
+        guarded($, 'detail', async () => {
+          await update($, viewAtom, (current: View) => ({ ...current, detail: null }))
+          if (view.detail !== null) {
+            scrollTo($, { key: openerKey(view.detail) })
+          }
+        }),
       openDetail: (kind, id) =>
-        update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id } })),
+        guarded($, 'detail', async () => {
+          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id } }))
+          scrollTo($, { key: DETAIL_KEY })
+        }),
       toggle: key =>
         update($, viewAtom, (current: View) => ({
           ...current,
@@ -1577,16 +1629,14 @@ export const register: Register = (on, options) => {
       openQuestion: id =>
         guarded($, 'question', async () => {
           await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'question', id } }))
-          // Rule D-3: the other notes files are read now, not at every refresh.
-          const root = await ensure($, run)
-          const questions = (await read($, lightAtom))?.questions
-          if (root !== undefined && questions !== undefined) {
-            const files = await readBlockFiles($, root, null, questions.files)
-            await update($, lightAtom, (light: Light | null) =>
-              light?.questions === undefined
-                ? light
-                : { ...light, questions: { ...light.questions, files, isScanned: true } },
-            )
+          scrollTo($, { key: DETAIL_KEY })
+          await scanNotes($, run)
+        }),
+      showContext: id =>
+        guarded($, 'question', async () => {
+          await actions.toggle(contextKey(id))
+          if (light?.questions?.isScanned !== true) {
+            await scanNotes($, run)
           }
         }),
       focusQuestion: id => guarded($, 'question', () => openInList($, id)),
