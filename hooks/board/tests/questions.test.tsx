@@ -2230,3 +2230,37 @@ test('T8 the text after the recommended letter is kept up to the wait line', () 
   expect('reason' in reasonOf('**Recommendation: a.**')).toBe(false)
   expect('reason' in reasonOf()).toBe(false)
 })
+
+// ---- Gestures of the Cockpit -------------------------------------------------
+
+test('G6 on a recent release a gesture is sent as a message', async ($, on) => {
+  const { box, ui } = await recent($, on)
+  await press(ui, 'gesture:report')
+
+  expect(box.sends.map(one => one.text)).toEqual(['Write the series report now.'])
+  expect(box.fills).toEqual([])
+  await ui.unmount()
+})
+
+for (const version of ['2.1.306', null]) {
+  test(`G7 when nothing can be sent a gesture fills the input box (${version})`, async ($, on) => {
+    const { box } = await start($, on, TWO)
+    box.version = version
+    const ui = await $.ui.mount(pane('desktop', WIDE))
+    await press(ui, 'gesture:report')
+
+    expect(box.sends).toEqual([])
+    expect(box.draft).toBe('Write the series report now.')
+    await ui.unmount()
+  })
+}
+
+test('G8 a draft in the input box is never overwritten by a gesture', async ($, on) => {
+  const { box } = await start($, on, TWO)
+  box.draft = 'half a sentence'
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+  await press(ui, 'gesture:report')
+
+  expect(box.draft).toBe('half a sentence')
+  await ui.unmount()
+})

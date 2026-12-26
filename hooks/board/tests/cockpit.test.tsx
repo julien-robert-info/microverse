@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { WIDE_AT, renderCockpit } from '../cockpit'
+import { WIDE_AT, adviceState, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
 import { PALETTE, STATE, tint, type State } from '../tokens'
 import type { MissionRow } from '../../../types/board'
@@ -723,4 +723,27 @@ test('T6 every word of a tile wraps instead of being cut', () => {
       expect(all(tile).find(one => one.type === 'Text' && texts(one)[0] === word)?.props?.wrap).toBe('wrap')
     }
   }
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`agents without a mission are named by their description (${surface})`, () => {
+    const tree = direct({ surface, agents: 2 })
+
+    expect(texts(tree)).toContain('Other agents')
+    expect(byKey(tree, 'agent:open:a1')!.props!.label).toMatch(/^task 1 · worker/)
+  })
+
+  test(`an agent of a mission is not listed among the others (${surface})`, () => {
+    const rows = [{ id: 'E7', hashes: [], sections: [], title: 'x', isRange: false }] as never
+    const tree = direct({ surface, building: 'E7', rows })
+
+    expect(texts(tree)).not.toContain('Other agents')
+    expect(byKey(tree, 'mission:E7')).toBeDefined()
+  })
+}
+
+test('the advice has the colour of what it allows', () => {
+  expect(['launch', 'smooth', 'no-room', 'five-hour', 'stop', 'week-limit', 'no-resume', 'off'].map(adviceState)).toEqual(
+    ['well', 'waiting', 'waiting', 'waiting', 'blocked', 'blocked', 'blocked', undefined],
+  )
 })

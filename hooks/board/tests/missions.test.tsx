@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { stateOfMission } from '../mission-list'
+import { titleOf } from '../missions'
+
 type Kit = Parameters<TestBody>
 
 const pane = (surface: 'terminal' | 'desktop', bodyColumns: number) =>
@@ -880,3 +883,101 @@ for (const surface of SURFACES) {
   })
 }
 
+// ---- Mission cards and the detail (E33m-M20) -------------------------------
+
+const HELD: Scene = {
+  state: [
+    TABLE('| E50 | `feat/detail-style` | en cours |', '| E51 | `notes/E51.md` | attend Q42 |'),
+    '',
+    '## Questions',
+    '',
+    '- Q41 (notes/E50.md) : Which border?',
+    '- Q42 : Which name?',
+  ].join('\n'),
+  notes: {
+    'E50.md': '# E50 Restyle the detail\n\n### Q41. Which border?\n\n- **a.** Thin : one\n- **b.** Thick : two\n',
+    'E51.md': '# E51 — Rename the panel\n\nText.\n',
+  },
+}
+
+const viewOf = (shape: object) => ({ id: 'E50', kind: 'design', agents: [], ...shape }) as never
+
+test('M1 the state of a mission, in one word and one colour', () => {
+  const question = { id: 'Q1', file: null, title: 'x' }
+  const word = (column: string, questions: (typeof question)[] = []) => {
+    const { word, state } = stateOfMission(viewOf({ column }), questions)
+
+    return [word, state]
+  }
+
+  expect(word('merged', [question])).toEqual(['Merged', 'well'])
+  expect(word('building', [question])).toEqual(['Waits for you', 'waiting'])
+  expect(word('merge')).toEqual(['To merge', 'progress'])
+  expect(word('review')).toEqual(['In review', 'progress'])
+  expect(word('building')).toEqual(['Building', 'progress'])
+  expect(word('design')).toEqual(['Design', undefined])
+  expect(word('brief')).toEqual(['Brief ready', undefined])
+  expect(word('other')).toEqual(['No step read', undefined])
+})
+
+test('M2 a title is read with or without a separator after the Id', () => {
+  expect(titleOf('E50', '# E50 Restyle')).toBe('Restyle')
+  expect(titleOf('E50', '# E50 — Restyle')).toBe('Restyle')
+  expect(titleOf('E50', '# E501 Other')).toBe(null)
+  expect(titleOf('E50', '# E50')).toBe(null)
+  expect(titleOf('E50', undefined)).toBe(null)
+})
+
+for (const surface of SURFACES) {
+  test(`M3 a mission held by a question says so, by its file or by its row (${surface})`, async ($, on) => {
+    await start($, on, HELD)
+    const ui = await missions($, surface)
+
+    expect(await lineOf(ui, 'E50')).toMatch(/^E50 Restyle the detail · Waits for you.*Q41/)
+    expect(await lineOf(ui, 'E51')).toMatch(/^E51 Rename the panel · Waits for you.*Q42/)
+    await ui.press({ key: 'open:E50' })
+    await settle()
+    expect((await ui.find({ key: 'mission:answer:Q41' })) !== undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`M4 the detail lists the agent at work and opens it (${surface})`, async ($, on) => {
+    await start($, on, {
+      ...DETAIL_SCENE,
+      trees: [{ branch: 'feat/detail-style', id: 'b1' }],
+      agents: [{ id: 'b1', type: 'microverse:morty', description: 'E50 build' }],
+    })
+    const ui = await missions($, surface)
+    await ui.press({ key: 'open:E50' })
+    await settle()
+
+    expect(await shows(ui, /^At work$/)).toBe(true)
+    await ui.press({ key: 'agent:open:b1' })
+    await settle()
+    expect((await ui.find({ key: 'check:run:feat/detail-style' })) !== undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`M5 the timeline of a merged mission ends with the merge, dated or not (${surface})`, async ($, on) => {
+    await start($, on, {
+      ...DETAIL_SCENE,
+      state: TABLE('| E50 | `feat/detail-style` | mergé |'),
+      trees: [{ branch: 'feat/detail-style', id: 'agent-e50', isMerged: true }],
+    })
+    const ui = await missions($, surface)
+    await ui.press({ key: 'open:E50' })
+    await settle()
+
+    expect(await shows(ui, /1 review, merged/)).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`M6 a finished line shows no text of its row (${surface})`, async ($, on) => {
+    await start($, on, { state: FOUR, ancestors: ['aaaaaaa', 'bbbbbbb', 'ccccccc'] })
+    const ui = await missions($, surface)
+
+    expect(await lineOf(ui, 'E12')).toMatch(/^E12 · Merged · Dec \d+/)
+    expect(await lineOf(ui, 'E12')).not.toMatch(/première|gone-branch/)
+    await ui.unmount()
+  })
+}
