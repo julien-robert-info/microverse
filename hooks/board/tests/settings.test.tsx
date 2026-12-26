@@ -406,3 +406,13 @@ test('T8 without an Input (mobile) the numbers are read-only and the choices sta
   expect(keys).toContain('settings:select:board_autoopen')
   expect(keys.filter(key => key.startsWith('settings:input:'))).toEqual([])
 })
+
+for (const surface of SURFACES) {
+  test(`T14 an option has a title in plain words, its name beneath (${surface})`, async ($, on) => {
+    const { ui } = await opened($, on, surface)
+
+    expect(await shows(ui, 'Weekly target')).toBe(true)
+    expect(await shows(ui, 'week_target · share of the week to have used at its reset')).toBe(true)
+    await ui.unmount()
+  })
+}

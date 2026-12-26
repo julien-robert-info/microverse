@@ -76,6 +76,8 @@ any other launch, and a launch with no `model`):
 
 ## 1. Before launching
 
+- A `Launches: paused` line in the state file: launch nothing until the user
+  resumes (`state-file.md`).
 - **Profile approval**: run `orch-trust --status`. A non-zero exit means the
   user has not approved the profile: launch nothing, run `orch-trust` to show
   the fingerprint and commands, and give the user, word for word,

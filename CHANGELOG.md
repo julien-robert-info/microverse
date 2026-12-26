@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Board redesign. The Cockpit keeps what you act on: three tiles, the questions, a card per mission in progress and the other running agents. The Usage tab becomes Quota and takes the launch pace, the context and the costs; the Missions tab takes the finished missions and what was merged since the last report. A mission opens on a plain summary with its agents, decisions and timeline, its design notes apart. The Settings tab names each option in plain words. A terminal under 60 columns draws each tile as one line. A mission merged once and continued on another branch cited in its line stays in progress.
+
+- Board: `Launch next`, `Pause` / `Resume` and `Report` buttons on the Cockpit and `Instruct` on a mission card send a message to the conversation. A pause is a `Launches: paused since <date>` line in the state file, during which the orchestrator starts no agent.
+
 - Board: pending questions are answered one after the other. One question is open with its context and options, the others take a row each, and an answer opens the next one. On Desktop and terminal the whole option tile and the whole row can be pressed. `More context` opens the full explanation, now with the reason for the recommendation.
 
 - Board: the quota is read on its own, so it shows without waiting for `orch-status` and stays on screen when that script is slow or fails. The quota tiles say `Loading…` until a read answers, `Read failed` with its reason when it does not, and a failed read keeps the last value with its age.

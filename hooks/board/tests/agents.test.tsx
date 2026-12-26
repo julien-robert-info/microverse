@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { renderAgentDetail, renderAgents } from '../agents'
+import { renderAgentDetail } from '../agents'
 import { parseBrief, safeBranch } from '../brief'
 import { lookFor, withLook } from '../kit'
 import { PALETTE, textColor } from '../tokens'
@@ -323,12 +323,14 @@ for (const surface of SURFACES) {
       },
     })
     const ui = await $.ui.mount(OPEN(surface))
+    await ui.press({ key: 'agent:open:a1' })
+    await settle()
 
     for (const name of ['Setup', 'Implement', 'Checks', 'Report']) {
       expect(await shows(ui, new RegExp(`^${name}$`))).toBe(true)
     }
     expect(await shows(ui, /orch-trust --commands checks/)).toBe(true)
-    expect(await shows(ui, /3 calls/)).toBe(true)
+    expect(await shows(ui, /3 tool calls/)).toBe(true)
     await ui.unmount()
   })
 
@@ -350,6 +352,8 @@ for (const surface of SURFACES) {
       },
     })
     const ui = await $.ui.mount(OPEN(surface))
+    await ui.press({ key: 'agent:open:a1' })
+    await settle()
 
     expect(await shows(ui, /^Checks$/)).toBe(true)
     await ui.unmount()
@@ -369,6 +373,8 @@ for (const surface of SURFACES) {
       },
     })
     const ui = await $.ui.mount(OPEN(surface))
+    await ui.press({ key: 'agent:open:a2' })
+    await settle()
 
     expect(await shows(ui, /needle/)).toBe(true)
     expect(await shows(ui, /^Setup$/)).toBe(false)
@@ -378,6 +384,8 @@ for (const surface of SURFACES) {
   test(`T7 a refused transcript reads "activity unavailable" (${surface})`, async ($, on) => {
     await start($, on, { agents: [MORTY], messages: { a1: 'refused' } })
     const ui = await $.ui.mount(OPEN(surface))
+    await ui.press({ key: 'agent:open:a1' })
+    await settle()
 
     expect(await shows(ui, /activity unavailable/)).toBe(true)
     expect(await shows(ui, /\d+ calls/)).toBe(false)
@@ -663,7 +671,7 @@ const SUMMARY = 'x'.repeat(200)
 
 const sensed = <T,>(value: T) => ({ value, at: START })
 
-const direct = (surface: 'terminal' | 'desktop', render: typeof renderAgents, brief = TEMPLATE) => {
+const direct = (surface: 'terminal' | 'desktop', render: typeof renderAgentDetail, brief = TEMPLATE) => {
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button' } as never,
     lookFor(surface, surface === 'desktop' ? 'dark' : null),
@@ -774,6 +782,8 @@ for (const surface of SURFACES) {
   test(`T1 the card of a morty has the M avatar in teal (${surface})`, async ($, on) => {
     await start($, on, { agents: [MORTY] })
     const ui = await $.ui.mount(OPEN(surface))
+    await ui.press({ key: 'agent:open:a1' })
+    await settle()
 
     const avatar = await ui.find({ type: 'Text', text: /^M$/ })
     expect(avatar?.props?.color).toBe(PALETTE.teal)
@@ -783,6 +793,8 @@ for (const surface of SURFACES) {
   test(`T2 the state of an agent is a "running" pill (${surface})`, async ($, on) => {
     await start($, on, { agents: [MORTY] })
     const ui = await $.ui.mount(OPEN(surface))
+    await ui.press({ key: 'agent:open:a1' })
+    await settle()
 
     const pill = await ui.find({ type: 'Text', text: /^running$/ })
     expect(pill?.props?.color).toBe(textColor(PALETTE.blue))
@@ -827,7 +839,7 @@ for (const surface of SURFACES) {
 
   test(`T6 no coloured Text sits inside a Text in the agents section nor its detail (${surface})`, () => {
     const found: string[] = []
-    for (const render of [renderAgents, renderAgentDetail]) {
+    for (const render of [renderAgentDetail]) {
       for (const brief of [TEMPLATE, RAW]) {
         walk(direct(surface, render, brief), (node, parent) => {
           let inText = false
@@ -849,7 +861,7 @@ for (const surface of SURFACES) {
   })
 
   test(`T6s the steps of a morty are marked done, doing, to come (${surface})`, () => {
-    const marks = collect(direct(surface, renderAgents), node => node.type === 'Text' && textOf(node) === '━')
+    const marks = collect(direct(surface, renderAgentDetail), node => node.type === 'Text' && textOf(node) === '━')
 
     expect(marks.map(one => one.node.props?.color)).toEqual(['success', 'success', textColor(PALETTE.blue), undefined])
   })
@@ -862,7 +874,6 @@ for (const surface of SURFACES) {
     })
     const ui = await $.ui.mount(OPEN(surface))
 
-    expect(await ui.find({ key: 'agent:a1' })).toBeDefined()
     expect(await ui.find({ key: 'agent:open:a1' })).toBeDefined()
     await ui.press({ key: 'agent:open:a1' })
     await settle()

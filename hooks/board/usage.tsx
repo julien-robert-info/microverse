@@ -7,17 +7,33 @@ import type {
   QuotaMetered,
   TokenCounts,
 } from '../../types/board'
-import { FAMILY_HUE, family, promoDate, promoFactor, promoOf } from './cockpit'
 import {
-  Action,
+  FAMILY_HUE,
+  TILES_ROW_MIN,
+  adviceOf, adviceState,
+  contextSentence,
+  contextState,
+  family,
+  fiveVerdict,
+  promoDate,
+  promoFactor,
+  promoOf,
+  resetOf,
+  thousands,
+} from './cockpit'
+import {
   Bar,
   Card,
   Legend,
   Pill,
+  SplitLine,
   StackedBar,
-  Tile,
+  StatTile,
+  air,
   cellsFor,
   hasSvg,
+  innerOf,
+  isDesktop,
   roleProps,
   type Part,
 } from './kit'
@@ -34,7 +50,6 @@ import { HUE_OF, kindOf, label as columnLabel, titleOf, viewsOf, type Column } f
 import { AGENT_HUE, PALETTE, TONE, textColor } from './tokens'
 
 const MINUTE = 60_000
-const HOUR = 3_600_000
 const DAY = 86_400_000
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 // Without a report the period is the last week.
@@ -42,7 +57,6 @@ const FALLBACK_PERIOD = 7 * DAY
 // The lanes show the last 90 minutes.
 export const LANES_SPAN = 90 * MINUTE
 const LANES_SHOWN = 10
-const MERGES_SHOWN = 8
 // The engine refuses an Svg over 131,072 characters; 500 points stay far below.
 export const CURVE_POINTS = 500
 // Pane width from which the per-mission table has one column per figure.
@@ -153,7 +167,8 @@ export const spendRows = (board: BoardContext['board']): SpendRow[] => {
       rowOf(
         `mission:${view.row.id}`,
         view.row.id,
-        titleOf(view.row.id, notes?.[`${view.row.id}.md`]?.raw) ?? view.row.title,
+        titleOf(view.row.id, notes?.[`${view.row.id}.md`]?.raw) ??
+          (view.column === 'merged' ? '' : view.row.title),
         view.column,
         view.runs,
       ),
@@ -424,10 +439,20 @@ export const renderUsage = (context: BoardContext) => {
   const runs = (series?.runs ?? []).filter(one => typeof one === 'object' && one !== null)
   const since = status?.report?.since.at ?? now - FALLBACK_PERIOD
   const cells = cellsFor(columns)
+  // The title of a card at the left, its key figure at the right.
   const heading = (title: string, note?: string) => (
-    <Box key={`heading:${title}`} flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      <Text {...roleProps(ui, 'heading')}>{title}</Text>
-      {note !== undefined && <Text dimColor>{note}</Text>}
+    <Box
+      key={`heading:${title}`}
+      flexDirection="row"
+      flexWrap="wrap"
+      columnGap={1}
+      alignItems="center"
+      minWidth={0}
+    >
+      <Box flexGrow={1} flexShrink={0}>
+        <Text {...roleProps(ui, 'heading')}>{title}</Text>
+      </Box>
+      {note !== undefined && <Text {...roleProps(ui, 'secondary')}>{note}</Text>}
     </Box>
   )
   const section = (key: string, children: unknown) => (
@@ -441,30 +466,6 @@ export const renderUsage = (context: BoardContext) => {
       })}
     </Box>
   )
-  const tile = (key: string, label: string, value: string, note?: string) => (
-    <Box key={`tile:${key}`} flexGrow={1} flexShrink={1} minWidth={16}>
-      {Tile(ui, { label, value, ...(note === undefined ? {} : { note }) })}
-    </Box>
-  )
-
-  const top = (
-    <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      {Action(ui, { keyName: 'refresh', label: 'Refresh', onPress: () => actions.refresh() })}
-      <Text dimColor>
-        {status?.report?.since.at === undefined
-          ? 'last 7 days'
-          : `since the last report, ${dayOf(status.report.since.at)}`}
-      </Text>
-    </Box>
-  )
-  if (status === undefined) {
-    return (
-      <Box flexDirection="column" gap={1} minWidth={0}>
-        {top}
-        <Text dimColor>Loading…</Text>
-      </Box>
-    )
-  }
 
   // Week curve.
   const week = counterOf(shown, 'week', now) ?? null
@@ -480,12 +481,23 @@ export const renderUsage = (context: BoardContext) => {
           periods: quota.periods ?? [],
           now,
         })
+  const usedKnown = weekReading?.percent ?? history.at(-1)?.used
+  const usedNow = usedKnown ?? 0
+  const expectedKnown = quota?.pace?.expected ?? pace?.expected
+  const expected = Math.round(expectedKnown ?? 0)
+  // Without Svg the drawn curve is a sentence that already holds both figures.
+  const isSentence = quota !== undefined && pace !== null && !hasSvg(ui)
+  const weekFigures =
+    isSentence || usedKnown === undefined
+      ? undefined
+      : [
+          `${Math.round(usedNow)} % used`,
+          ...(expectedKnown === undefined ? [] : [`${expected} % expected`]),
+        ].join(', ')
   const curve = (() => {
     if (quota === undefined || pace === null) {
-      return <Text dimColor>no reading yet</Text>
+      return <Text dimColor>{usedKnown === undefined ? 'no reading yet' : 'no curve yet: too few readings'}</Text>
     }
-    const usedNow = weekReading?.percent ?? history.at(-1)?.used ?? 0
-    const expected = Math.round(quota.pace?.expected ?? pace.expected)
     const target = quota.limits.target
     const inForce = promoOf(quota, now)
     const promo = inForce?.counters.includes('seven-day') ? inForce : undefined
@@ -510,7 +522,7 @@ export const renderUsage = (context: BoardContext) => {
           alt={`Week usage: ${sentence}`}
         />
         {Legend(ui, { parts })}
-        <Text dimColor wrap="wrap">{`${sentence} · resets ${DAYS[new Date(pace.resetsAt).getDay()]} ${clock(pace.resetsAt)}`}</Text>
+        <Text {...roleProps(ui, 'caption')} wrap="wrap">{`Target ${target} % at reset, ${DAYS[new Date(pace.resetsAt).getDay()]} ${clock(pace.resetsAt)}${promoNote}`}</Text>
       </Box>
     ) : (
       <Box flexDirection="column" minWidth={0}>
@@ -529,33 +541,64 @@ export const renderUsage = (context: BoardContext) => {
     )
   })()
 
-  // Tiles of the account.
+  // What the account and this conversation can still take.
   const five = isOff ? undefined : readingOf(limits, 'five', counterOf(shown, 'five', now), now)
   const fiveNote = five === undefined ? null : ageNote(five, shown.failure !== undefined)
+  const fiveState = fiveVerdict(five, quota)
   const running = runningOf(board)
-  const account = (
-    <Box key="account" flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      {tile(
-        'five',
-        '5 h window',
-        five === undefined ? '–' : `${Math.round(five.percent)} %`,
-        fiveNote ?? undefined,
-      )}
-      {tile(
-        'room',
-        'Room',
-        quota === undefined ? '–' : String(Math.max(0, safe(quota.advice.more))),
-        quota === undefined ? undefined : `${quota.advice.text}${running === undefined ? '' : asOf(running)}`,
-      )}
-      {tile(
-        'running',
-        'Running',
-        running === undefined ? '–' : String(running.total),
-        `agents${running === undefined ? '' : asOf(running)}`,
-      )}
-      {tile('cost', 'Series cost', series === undefined ? '–' : money(series.total.cost))}
+  const gap = isDesktop(ui) ? 2 : 1
+  const inRow = columns >= TILES_ROW_MIN
+  const tileWidth = inRow ? Math.floor((columns - 2 * gap) / 3) : columns
+  const isContextFailed = status !== undefined && isFailed(status.context)
+  const used = status === undefined || isFailed(status.context) ? undefined : status.context
+  const tiles = (
+    <Box key="account" flexDirection={inRow ? 'row' : 'column'} gap={inRow ? gap : air(ui, 0.8)} minWidth={0}>
+      {StatTile(ui, {
+        keyName: 'tile:five',
+        width: tileWidth,
+        label: '5 hours',
+        state: fiveState.state,
+        value: five === undefined ? '–' : `${Math.round(five.percent)} %`,
+        ...(five === undefined ? {} : { gauge: { percent: five.percent } }),
+        notes: [
+          [
+            fiveState.word,
+            ...(five?.resetsAt === undefined ? [] : [`resets ${resetOf('five', five.resetsAt)}`]),
+            ...(fiveNote === null ? [] : [fiveNote]),
+          ].join(', '),
+          ...(quota === undefined ? [] : [`Limit ${quota.limits.fiveHour} %`]),
+        ],
+      })}
+      {StatTile(ui, {
+        keyName: 'tile:room',
+        width: tileWidth,
+        label: 'Agents to launch',
+        state: quota === undefined ? undefined : adviceState(quota.advice.level),
+        value: quota === undefined ? '–' : String(Math.max(0, safe(quota.advice.more))),
+        notes: [
+          ...(quota === undefined ? [] : [adviceOf(quota).replace(/ \(.*\)$/, '')]),
+          ...(running === undefined ? [] : [`${running.total} running on the account${asOf(running)}`]),
+        ],
+      })}
+      {StatTile(ui, {
+        keyName: 'tile:context',
+        width: tileWidth,
+        label: 'Context',
+        state: used === undefined ? undefined : contextState(used.percent),
+        value: used === undefined ? '–' : `${used.percent} %`,
+        ...(used === undefined ? {} : { gauge: { percent: used.percent } }),
+        notes:
+          used !== undefined
+            ? [
+                `${thousands(used.tokens)} of ${thousands(used.threshold)} tokens`,
+                contextSentence(used.tokens, used.threshold),
+              ]
+            : [isContextFailed ? `Unavailable: ${(status.context as ErrorJson).error}` : 'Loading…'],
+      })}
     </Box>
   )
+  const paceError =
+    shown.value !== undefined && isFailed(shown.value) ? shown.value.error : undefined
 
   // Cost per model.
   const byModel = rowOf('all', null, '', null, runs)
@@ -569,12 +612,19 @@ export const renderUsage = (context: BoardContext) => {
     }))
 
   const prod = productivityOf(board, runs, since)
-  const tiles = (
-    <Box key="tiles" flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      {tile('finished', 'Finished missions', String(prod.finished))}
-      {tile('per-mission','Cost per finished mission', prod.perMission === null ? '–' : money(prod.perMission), 'agents only')}
-      {tile('cache', 'Served from the cache', prod.cache === null ? '–' : `${prod.cache} %`, `of ${compact(prod.tokens)} tokens`)}
-      {tile('time', 'Agent time', span(prod.time), `${prod.runs} ${prod.runs === 1 ? 'run' : 'runs'}`)}
+  const fact = (key: string, label: string, value: string, note?: string) => (
+    <Box key={`tile:${key}`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={14}>
+      <Text {...roleProps(ui, 'caption')}>{label}</Text>
+      <Text weight="semibold">{value}</Text>
+      {note !== undefined && <Text {...roleProps(ui, 'caption')}>{note}</Text>}
+    </Box>
+  )
+  const facts = (
+    <Box key="facts" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={air(ui, 0.8)} minWidth={0}>
+      {fact('finished', 'Finished missions', String(prod.finished))}
+      {fact('per-mission', 'Cost per mission', prod.perMission === null ? '–' : money(prod.perMission), 'agents only')}
+      {fact('cache', 'From the cache', prod.cache === null ? '–' : `${prod.cache} %`, `of ${compact(prod.tokens)} tokens`)}
+      {fact('time', 'Agent time', span(prod.time), `${prod.runs} ${prod.runs === 1 ? 'run' : 'runs'}`)}
     </Box>
   )
 
@@ -615,6 +665,47 @@ export const renderUsage = (context: BoardContext) => {
     </Box>
   )
   const isTable = columns >= TABLE_AT
+  // One mission on a narrow pane: its cost at the right, the detail under it.
+  const line = (row: SpendRow) => {
+    const models = [...MODELS, 'Other']
+      .filter(name => row.costs[name] > 0)
+      .map(name => `${name} ${money(row.costs[name])}`)
+    const content = (
+      <Box flexDirection="column" flexGrow={1} paddingY={air(ui, 0.5)} minWidth={0}>
+        <Box flexDirection="row" gap={1} alignItems="center" minWidth={0}>
+          <Box flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text wrap="truncate" weight="semibold">
+              {row.id === null ? row.title : `${row.id} ${row.title}`.trim()}
+            </Text>
+          </Box>
+          {row.column !== null && state(row)}
+          <Box flexShrink={0}>
+            <Text weight="semibold">{money(row.total)}</Text>
+          </Box>
+        </Box>
+        <Text {...roleProps(ui, 'caption')} wrap="wrap">
+          {[...models, `${compact(row.tokens)} tokens`, `cached ${row.cache === null ? '–' : `${row.cache} %`}`].join(' · ')}
+        </Text>
+      </Box>
+    )
+
+    return (
+      <Box key={`row:${row.key}`} flexDirection="column" minWidth={0}>
+        {row.id === null ? (
+          content
+        ) : (
+          <Button
+            key={`open:${row.id}`}
+            plain
+            label={`${`${row.id} ${row.title}`.trim()}, ${money(row.total)}`}
+            onPress={() => actions.openDetail('mission', row.id!)}
+          >
+            {content}
+          </Button>
+        )}
+      </Box>
+    )
+  }
   const table = (
     <Box key="table" flexDirection="column" minWidth={0}>
       {isTable && (
@@ -634,9 +725,17 @@ export const renderUsage = (context: BoardContext) => {
           </Box>
         </Box>
       )}
-      {rows.map(row =>
+      {rows.flatMap((row, index) => [
+        index === 0 && !isTable ? null : SplitLine(ui, `line:${row.key}`),
         isTable ? (
-          <Box key={`row:${row.key}`} flexDirection="row" gap={1} minWidth={0}>
+          <Box
+            key={`row:${row.key}`}
+            flexDirection="row"
+            gap={1}
+            alignItems="center"
+            paddingY={air(ui, 0.4)}
+            minWidth={0}
+          >
             <Box flexGrow={1} flexShrink={1} flexDirection="row" gap={1} minWidth={0}>
               {open(row)}
               {row.id !== null && (
@@ -657,34 +756,9 @@ export const renderUsage = (context: BoardContext) => {
             </Box>
           </Box>
         ) : (
-          <Box key={`row:${row.key}`} flexDirection="column" minWidth={0}>
-            <Box flexDirection="row" gap={1} minWidth={0}>
-              {open(row)}
-              {row.id !== null && (
-                <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                  <Text wrap="truncate">{row.title}</Text>
-                </Box>
-              )}
-              <Box flexShrink={0}>
-                <Text weight="semibold">{money(row.total)}</Text>
-              </Box>
-            </Box>
-            <Box flexDirection="row" gap={1} minWidth={0}>
-              {barOf(row, Math.min(cells, 12))}
-              {row.column !== null && (
-                <Text dimColor wrap="truncate">
-                  {columnLabel(row.column)}
-                </Text>
-              )}
-            </Box>
-            <Text dimColor wrap="wrap">
-              {`${MODELS.filter(name => row.costs[name] > 0)
-                .map(name => `${name} ${money(row.costs[name])}`)
-                .join(' · ')}${row.costs.Other > 0 ? ` · Other ${money(row.costs.Other)}` : ''} · ${compact(row.tokens)} tokens · cached ${row.cache === null ? '–' : `${row.cache} %`}`}
-            </Text>
-          </Box>
+          line(row)
         ),
-      )}
+      ])}
       {rows.length === 0 && <Text dimColor>No agent run yet.</Text>}
     </Box>
   )
@@ -725,67 +799,64 @@ export const renderUsage = (context: BoardContext) => {
           </Box>
         )
       })}
-      {shownLanes.length === 0 && <Text dimColor>No agent in the last 90 minutes.</Text>}
-      {shownLanes.length > 0 && (
-        <Box flexDirection="row" gap={1} minWidth={0}>
-          <Box width={LANE_LABEL} flexShrink={0} />
-          <Box width={track} flexShrink={0} flexDirection="row" justifyContent="space-between">
-            <Text dimColor>{`${clock(now - LANES_SPAN)}`}</Text>
-            <Text dimColor>{`now ${clock(now)}`}</Text>
-          </Box>
+      <Box flexDirection="row" gap={1} minWidth={0}>
+        <Box width={LANE_LABEL} flexShrink={0} />
+        <Box width={track} flexShrink={0} flexDirection="row" justifyContent="space-between">
+          <Text {...roleProps(ui, 'caption')}>{clock(now - LANES_SPAN)}</Text>
+          <Text {...roleProps(ui, 'caption')}>{`now ${clock(now)}`}</Text>
         </Box>
-      )}
+      </Box>
       {lanes.length > shownLanes.length && (
         <Text dimColor>{`+${lanes.length - shownLanes.length} earlier`}</Text>
       )}
     </Box>
   )
 
-  // Since the last report: the merged commits, newest first.
-  const report = status.report
-  const merges = [...(report?.merged ?? [])].sort((one, other) => other.at - one.at)
+  const period =
+    status?.report?.since.at === undefined
+      ? 'last 7 days'
+      : `since the last report, ${dayOf(status.report.since.at)}`
+  const spent = status?.report?.agents ?? status?.agents ?? undefined
 
   return (
-    <Box flexDirection="column" gap={1} minWidth={0}>
-      {top}
+    <Box flexDirection="column" gap={1 + air(ui, 0.3)} minWidth={0}>
       {section('usage:week', [
-        heading('Week pace'),
+        heading('This week', weekFigures),
         <Box key="curve" flexDirection="column" minWidth={0}>
           {curve}
         </Box>,
-        account,
-      ])}
-      {section('usage:productivity', [
-        heading('Productivity and tokens', `· ${runs.length === 0 ? 'no run' : `${prod.runs} ${prod.runs === 1 ? 'run' : 'runs'}`}`),
-        modelParts.length > 0 && (
-          <Box key="models" flexDirection="column" minWidth={0}>
-            {StackedBar(ui, { parts: modelParts, cells: Math.max(cells, 20) })}
-            {Legend(ui, { parts: modelParts })}
-          </Box>
+        paceError !== undefined && (
+          <Text key="error" dimColor wrap="wrap">{`Pace unavailable: ${paceError}`}</Text>
         ),
-        tiles,
-        table,
       ])}
-      {section('usage:lanes', [heading('Who runs when', '· the last 90 minutes'), lanesBody])}
-      {report !== null && report !== undefined &&
-        section('usage:merges', [
-          heading('Since the last report', `· ${merges.length} ${merges.length === 1 ? 'merge' : 'merges'}`),
-          merges.length === 0 && <Text key="none" dimColor>Nothing merged yet.</Text>,
-          ...merges.slice(0, MERGES_SHOWN).map(merge => (
-            <Box key={`merge:${merge.sha}`} flexDirection="row" gap={1} minWidth={0}>
-              <Text mono weight="semibold" wrap="truncate">
-                {merge.sha}
-              </Text>
-              <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                <Text wrap="truncate">{merge.subject}</Text>
-              </Box>
-              <Text dimColor wrap="truncate">{`${dayOf(merge.at)} ${clock(merge.at)}`}</Text>
-            </Box>
-          )),
-          merges.length > MERGES_SHOWN && (
-            <Text key="more" dimColor>{`+${merges.length - MERGES_SHOWN} more`}</Text>
-          ),
-        ])}
+      {tiles}
+      {section('usage:productivity', [
+        heading(
+          'Where the cost goes',
+          series === undefined
+            ? undefined
+            : `${money(series.total.cost)} · ${prod.runs} ${prod.runs === 1 ? 'run' : 'runs'} ${period}`,
+        ),
+        ...(status === undefined
+          ? [<Text key="loading" dimColor>Loading…</Text>]
+          : [
+              isFailed(spent) && <Text key="failed" dimColor>{`Unavailable: ${spent.error}`}</Text>,
+              modelParts.length > 0 && (
+                <Box key="models" flexDirection="column" gap={air(ui, 0.8)} minWidth={0}>
+                  {StackedBar(ui, {
+                    parts: modelParts,
+                    cells: Math.max(cells, 20),
+                    pixels: innerOf(ui, columns).pixels,
+                  })}
+                  {Legend(ui, { parts: modelParts })}
+                </Box>
+              ),
+              facts,
+              table,
+            ]),
+      ])}
+      {shownLanes.length > 0 &&
+        section('usage:lanes', [heading('Who runs when', 'the last 90 minutes'), lanesBody])}
     </Box>
   )
 }

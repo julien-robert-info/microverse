@@ -363,11 +363,12 @@ for (const surface of SURFACES) {
     expect(texts(byKey(draw(surface, scene), 'tile:per-mission')!)).toContain('$6.00')
   })
 
-  test(`T3 an empty history says there is no reading yet (${surface})`, async () => {
+  test(`T3 an empty history keeps the figures of the week and says there is no curve (${surface})`, async () => {
     const tree = draw(surface, { history: [] })
 
-    expect(texts(tree)).toContain('no reading yet')
-    expect(all(tree).some(one => one.type === 'Svg')).toBe(false)
+    expect(texts(tree)).toContain('17 % used, 23 % expected')
+    expect(texts(tree)).toContain('no curve yet: too few readings')
+    expect(all(byKey(tree, 'curve')!).some(one => one.type === 'Svg')).toBe(false)
   })
 
   test(`T4 the week curve is an Svg with an alt on the desktop, a sentence in the terminal (${surface})`, async () => {
@@ -581,10 +582,11 @@ for (const surface of SURFACES) {
   test(`E33l-B-T4 a counter read 40 min ago says so on both screens (${surface})`, async () => {
     const scene = { five: { used: 19, ageMs: 40 * MINUTE } }
 
-    expect(texts(byKey(draw(surface, scene), 'tile:five')!)).toEqual(
-      expect.arrayContaining(['19 %', 'reading 40 min old']),
-    )
-    expect(texts(drawCockpit(surface, scene)).join(' ')).toMatch(/limit 90 % · reading 40 min old/)
+    const tile = texts(byKey(draw(surface, scene), 'tile:five')!)
+
+    expect(tile).toContain('19 %')
+    expect(tile.join(' ')).toMatch(/, reading 40 min old/)
+    expect(texts(byKey(drawCockpit(surface, scene), 'tile:five')!).join(' ')).toMatch(/19 % .*, reading 40 min old/)
   })
 
   test(`E33l-B-T5 the live reading shows when quota is in error (${surface})`, async () => {
@@ -596,39 +598,46 @@ for (const surface of SURFACES) {
   })
 
   test(`E33l-B-T6 the week sentence uses the live 41 %, the points stay the history (${surface})`, async () => {
-    expect(texts(draw(surface, { live: [LIVE_WEEK] })).join(' ')).toMatch(/41 % used, expected/)
-    expect(texts(draw(surface)).join(' ')).toMatch(/17 % used, expected/)
+    const [live, history] =
+      surface === 'desktop'
+        ? [/This week 41 % used, 23 % expected/, /This week 17 % used, 23 % expected/]
+        : [/41 % used, expected/, /17 % used, expected/]
+
+    expect(texts(draw(surface, { live: [LIVE_WEEK] })).join(' ')).toMatch(live)
+    expect(texts(draw(surface)).join(' ')).toMatch(history)
   })
 
   test(`E33l-B-T7 quota off gives a dash on the tiles and keeps the Cockpit line (${surface})`, async () => {
     const scene = { live: [LIVE_FIVE, LIVE_WEEK], quota: 'off' as const }
 
     expect(texts(byKey(draw(surface, scene), 'tile:five')!)).toContain('–')
-    expect(texts(byKey(draw(surface, scene), 'tile:running')!)).toContain('–')
+    expect(texts(byKey(draw(surface, scene), 'tile:room')!)).toContain('–')
     expect(texts(drawCockpit(surface, scene)).join(' ')).toContain('Quota off: no quota file')
   })
 
-  test(`E33l-B-T11 a failed read after a good one dates Running, Room and the legend (${surface})`, async () => {
+  test(`E33l-B-T11 a failed read after a good one dates the running agents and the room (${surface})`, async () => {
     const scene = { isStale: true, running: 3 }
     const at = ` · as of ${hhmm(NOW - 3 * MINUTE)}`
     const tree = draw(surface, scene)
 
-    expect(texts(byKey(tree, 'tile:running')!)).toEqual(expect.arrayContaining(['3', `agents${at}`]))
-    expect(texts(byKey(tree, 'tile:room')!)).toContain(`Launch${at}`)
-    expect(texts(drawCockpit(surface, scene))).toContain(`3 running on the account${at}`)
+    expect(texts(byKey(tree, 'tile:room')!)).toContain(`3 running on the account${at}`)
   })
 
   test(`E33l-B-T12 a good read after a failed one has no as-of note (${surface})`, async () => {
     expect(texts(draw(surface, { isStale: false, running: 3 })).join(' ')).not.toMatch(/as of/)
-    expect(texts(drawCockpit(surface, { running: 3 }))).toContain('3 running on the account')
+    expect(texts(byKey(draw(surface, { running: 3 }), 'tile:room')!)).toContain('3 running on the account')
   })
 
   test(`E33l-B-T13 the default tiles are unchanged (${surface})`, async () => {
     const tree = draw(surface)
 
-    expect(texts(byKey(tree, 'tile:five')!)).toEqual(['5 h window', '19 %'])
-    expect(texts(byKey(tree, 'tile:running')!)).toEqual(['Running', '2', 'agents'])
-    expect(texts(byKey(tree, 'tile:room')!)).toEqual(['Room', '2', 'Launch'])
+    expect(texts(byKey(tree, 'tile:five')!)).toEqual(['5 hours', '19 %', expect.stringMatching(/^OK, resets \d\d:\d\d$/), 'Limit 90 %'])
+    expect(texts(byKey(tree, 'tile:room')!)).toEqual([
+      'Agents to launch',
+      '2',
+      'Room for 2 more agents',
+      '2 running on the account',
+    ])
   })
 }
 
@@ -708,12 +717,11 @@ const zoneOf = (svg: string) => {
 }
 
 for (const surface of SURFACES) {
-  test(`E49d2-T1 during a promotion the three tabs show the badge with its end date (${surface})`, async () => {
-    for (const tab of ['cockpit', 'usage', 'settings'] as const) {
-      expect(badgeOf(screen(surface, promoScene(), tab))).toEqual([
-        { label: `Quota x2 until ${DATE}`, color: undefined },
-      ])
-    }
+  test(`E49d2-T1 during a promotion the Cockpit shows the badge with its end date, the Quota tab says it (${surface})`, async () => {
+    expect(badgeOf(screen(surface, promoScene()))).toEqual([
+      { label: `Quota x2 until ${DATE}`, color: undefined },
+    ])
+    expect(texts(screen(surface, promoScene(), 'usage')).join(' ')).toContain(`quota x2 until ${DATE}`)
   })
 
   test(`E49d2-T2 the badge counts down in the last 24 h (${surface})`, async () => {
@@ -839,11 +847,11 @@ for (const surface of SURFACES) {
       const cockpit = texts(drawCockpit(surface, { older })).join(' ')
 
       expect(`${usage} ${cockpit}`).not.toMatch(/NaN|undefined|Infinity/)
-      expect(cockpit).not.toContain('actual')
+      expect(usage).not.toContain('actual')
       if (older === 'off') {
         expect(cockpit).toContain('Quota off: no quota file')
       } else {
-        expect(cockpit).toContain('running on the account')
+        expect(usage).toContain('running on the account')
       }
     }
   })

@@ -4,30 +4,30 @@ import type {
   ErrorJson,
   QuotaMetered,
 } from '../../types/board'
-import { renderAgentDetail, renderAgents } from './agents'
+import { missionOf, renderAgentDetail, renderAtWork } from './agents'
 import {
   Action,
-  Card,
-  Gauge,
-  Legend,
+  air,
+  isDesktop,
   Pill,
-  Segmented,
-  StackedBar,
+  Tabs,
+  StatLine,
   StatTile,
-  cellsFor,
   lookFor,
+  lookOf,
   roleProps,
   withLook,
   type Look,
 } from './kit'
-import { renderMissionDetail, renderMissions, viewsOf } from './missions'
+import { gitReading, readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
+import { renderMissionDetail } from './mission-detail'
+import { renderGestures } from './gestures'
 import { renderQuestionDetail, renderQuestions } from './questions'
 import {
   ageNote,
   asOf,
   counterOf,
   readingOf,
-  runningOf,
   shownQuota,
   type Reading,
 } from './quota'
@@ -40,11 +40,11 @@ export const WIDE_AT = 130
 // The drawer takes 40 % of the row; the gap between the two zones is 2 columns.
 const DRAWER_SHARE = 0.4
 const GAP_COLUMNS = 2
-// A vitals card is at least this wide (borders and padding included).
-const CARD_MIN = 28
 // Under this width the three tiles stack instead of sitting side by side.
 const TILE_MIN = 22
-const TILES_ROW_MIN = 3 * TILE_MIN + 2
+export const TILES_ROW_MIN = 3 * TILE_MIN + 2
+// Columns under which a terminal draws the tiles as lines.
+const COMPACT_UNDER = 60
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MINUTE = 60_000
@@ -64,7 +64,7 @@ const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms
 const dayOf = (ms: number) =>
   `${new Date(ms).getFullYear()}-${pad(new Date(ms).getMonth() + 1)}-${pad(new Date(ms).getDate())}`
 
-const resetOf = (kind: 'five' | 'week', ms: number | undefined) =>
+export const resetOf = (kind: 'five' | 'week', ms: number | undefined) =>
   ms === undefined ? '' : kind === 'five' ? clock(ms) : `${DAYS[new Date(ms).getDay()]} ${clock(ms)}`
 
 type Promo = NonNullable<QuotaMetered['event']>
@@ -109,7 +109,7 @@ const promoPill = (event: Promo, now: number) => {
   return { label: `${name} · ${time} left`, hue: TONE.warning }
 }
 
-const thousands = (tokens: number) =>
+export const thousands = (tokens: number) =>
   tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens)
 
 export const family = (model: string) =>
@@ -143,20 +143,20 @@ export const costShares = (agents: AgentsJson) => {
     : []
 }
 
-const adviceOf = (quota: QuotaMetered) =>
+export const adviceOf = (quota: QuotaMetered) =>
   quota.advice.level === 'launch' && quota.advice.more > 0
     ? `Room for ${quota.advice.more} more ${quota.advice.more === 1 ? 'agent' : 'agents'}`
     : quota.advice.text
 
 // The colour of an advice follows its level: it says whether to launch.
-export const adviceHue = (level: string) =>
+export const adviceState = (level: string): State | undefined =>
   level === 'launch'
-    ? TONE.success
+    ? 'well'
     : ['smooth', 'no-room', 'five-hour'].includes(level)
-      ? TONE.warning
+      ? 'waiting'
       : ['stop', 'week-limit', 'no-resume'].includes(level)
-        ? TONE.error
-        : TONE.muted
+        ? 'blocked'
+        : undefined
 
 // What is left before auto-compaction, in words.
 export const contextSentence = (tokens: number, threshold: number) =>
@@ -164,10 +164,10 @@ export const contextSentence = (tokens: number, threshold: number) =>
     ? `over the threshold by ${thousands(tokens - threshold)}`
     : `${thousands(threshold - tokens)} left before auto-compaction`
 
-const contextState = (percent: number): State =>
+export const contextState = (percent: number): State =>
   percent >= 90 ? 'blocked' : percent >= 70 ? 'waiting' : 'well'
 
-type Verdict = { state?: State; word: string }
+export type Verdict = { state?: State; word: string }
 
 const NO_READING: Verdict = { word: 'No reading' }
 
@@ -184,7 +184,7 @@ const NEAR_LIMIT = 15
 // Points ahead of the pacing line from which the week is ahead.
 const AHEAD = 5
 
-const fiveVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
+export const fiveVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
   if (reading === undefined) {
     return NO_READING
   }
@@ -220,17 +220,6 @@ const weekVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefin
     : { state: 'well', word: 'On pace' }
 }
 
-// Questions first: they wait on the user, a running agent does not. `running`
-// is undefined when the roster could not be read.
-const missionsVerdict = (questions: number, running: number | undefined): Verdict =>
-  questions > 0
-    ? { state: 'waiting', word: `${questions} to answer` }
-    : running === undefined
-      ? NO_READING
-      : running > 0
-        ? { state: 'progress', word: `${running} ${running === 1 ? 'agent' : 'agents'} running` }
-        : { word: 'Nothing running' }
-
 export const renderCockpit = (context: CockpitContext) => {
   const ui = withLook(context.ui, context.look ?? lookFor('terminal', null))
   const { Box, Text } = ui
@@ -248,8 +237,6 @@ export const renderCockpit = (context: CockpitContext) => {
     columns: hasDrawer ? columns - drawerColumns - GAP_COLUMNS : columns,
   }
   const drawerContext = { ...context, ui, columns: isWide ? drawerColumns : columns }
-  const heading = (title: string) => <Text {...roleProps(ui, 'heading')}>{title}</Text>
-  const cells = cellsFor(mainContext.columns)
 
   const project = (status?.project ?? light?.project ?? '')
     .split(/[\\/]/)
@@ -261,7 +248,6 @@ export const renderCockpit = (context: CockpitContext) => {
   const shown = shownQuota(board)
   const quota = shown.value
   const live = light?.usage?.value.rateLimits ?? []
-  const series = status?.report?.agents ?? status?.agents ?? undefined
   const failures = [
     ...(light?.failures ?? []),
     ...(shown.failure === undefined ? [] : [shown.failure]),
@@ -283,35 +269,12 @@ export const renderCockpit = (context: CockpitContext) => {
   const readAt = light?.at ?? Date.now()
   const promo = hasQuota ? (promoOf(quota, readAt) ?? soonOf(quota, readAt)) : undefined
 
-  const header = (
-    <Box flexDirection="column">
-      <Text {...roleProps(ui, 'title')}>{project === undefined || project === '' ? 'Board' : project}</Text>
-      {line !== undefined && (
-        <Text {...roleProps(ui, 'id')} dimColor wrap="truncate">
-          {line}
-        </Text>
-      )}
-      <Box flexDirection="row" flexWrap="wrap" gap={1}>
-        {agents.length > 0 &&
-          Pill(ui, {
-            label: `Series running · ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`,
-            hue: TONE.info,
-          })}
-        {promo !== undefined && Pill(ui, promoPill(promo, readAt))}
-        {pending.length > 0 &&
-          Pill(ui, {
-            label: `${pending.length} ${pending.length === 1 ? 'question needs' : 'questions need'} you`,
-            hue: TONE.warning,
-          })}
-      </Box>
-    </Box>
-  )
-
-  const tabs = Segmented(ui, {
+  const tabs = Tabs(ui, {
     keyOf: id => `tab:${id}`,
     items: [
       { id: 'cockpit', label: 'Cockpit' },
-      { id: 'usage', label: 'Usage' },
+      { id: 'missions', label: 'Missions' },
+      { id: 'usage', label: 'Quota' },
       { id: 'settings', label: 'Settings' },
     ],
     active: view.tab,
@@ -326,163 +289,89 @@ export const renderCockpit = (context: CockpitContext) => {
     why !== undefined
       ? { verdict: { state: 'blocked', word: 'Read failed' }, notes: [why] }
       : { verdict: quota === undefined ? { word: 'Loading…' } : NO_READING, notes: [] }
-  const running = runningOf(board)
   const settings = hasQuota ? quota : undefined
-  const pacing = settings?.pace ?? undefined
 
+  const gap = isDesktop(ui) ? 2 : 1
   const inRow = mainContext.columns >= TILES_ROW_MIN
-  const tileWidth = inRow ? Math.floor((mainContext.columns - 2) / 3) : mainContext.columns
+  const tileWidth = inRow
+    ? Math.floor((mainContext.columns - 2 * gap) / 3)
+    : mainContext.columns
 
-  const windowTile = (
-    kind: 'five' | 'week',
-    reading: Reading | undefined,
-    verdict: Verdict,
-    markers: { at: number; hue: string }[],
-    notes: string[],
-  ) => {
-    // The age qualifies the reading, so it closes the last caption.
-    const age = reading === undefined ? null : ageNote(reading, shown.failure !== undefined)
-    const captions = [...notes]
+  // One caption: when all is well the reset is enough, otherwise the state word
+  // opens it, so that a state is never told by its colour alone.
+  // On a narrow terminal three framed tiles would push the questions off the
+  // screen: each is then one line.
+  const isCompact = !isDesktop(ui) && lookOf(ui).surface === 'terminal' && mainContext.columns < COMPACT_UNDER
+  const tile = (props: Omit<Parameters<typeof StatTile>[1], 'width'>) =>
+    isCompact ? StatLine(ui, props) : StatTile(ui, { ...props, width: tileWidth })
 
-    if (age !== null) {
-      const last = captions.pop()
+  const windowTile = (kind: 'five' | 'week', reading: Reading | undefined, verdict: Verdict) => {
+    const label = kind === 'five' ? '5 h' : 'Week'
 
-      captions.push(last === undefined ? age : `${last} · ${age}`)
+    if (reading === undefined) {
+      return tile({
+        keyName: `tile:${kind}`,
+        label,
+        state: missing.verdict.state,
+        value: '—',
+        notes: [[missing.verdict.word, ...missing.notes].join(', ')],
+      })
     }
+    const reset = reading.resetsAt === undefined ? null : resetOf(kind, reading.resetsAt)
+    const age = ageNote(reading, shown.failure !== undefined)
+    const isQuiet = kind === 'five' && verdict.state === 'well' && reset !== null
+    const note = [isQuiet ? null : verdict.word, reset === null ? null : `resets ${reset}`, age]
+      .filter(part => part !== null)
+      .join(', ')
 
-    return StatTile(ui, {
+    return tile({
       keyName: `tile:${kind}`,
-      width: tileWidth,
-      label: kind === 'five' ? '5 h window' : 'Week',
-      ...(reading === undefined ? missing.verdict : verdict),
-      value: reading === undefined ? '—' : `${Math.round(reading.percent)} %`,
-      ...(reading === undefined ? {} : { gauge: { percent: reading.percent, markers } }),
-      notes:
-        reading === undefined
-          ? missing.notes
-          : [
-              ...(reading.resetsAt === undefined ? [] : [`resets ${resetOf(kind, reading.resetsAt)}`]),
-              ...captions,
-            ],
+      label,
+      state: verdict.state,
+      value: `${Math.round(reading.percent)} %`,
+      gauge: { percent: reading.percent },
+      notes: [note.charAt(0).toUpperCase() + note.slice(1)],
     })
   }
 
   // No state file is no count, not a count of zero.
   const hasTable = light?.missions !== undefined && light.missions.stateStamp !== null
-  const missionsTile = StatTile(ui, {
+  const reading = gitReading(board)
+  const isCounted = hasTable && reading === 'read'
+  const { all } = standingsOf(board)
+  const current = underWay(all).length
+  const ready = readyToLaunch(all)
+  const missionsTile = tile({
     keyName: 'tile:missions',
-    width: tileWidth,
     label: 'Missions',
-    ...missionsVerdict(pending.length, light?.agents == null ? undefined : agents.length),
-    value: hasTable
-      ? String(viewsOf(board).views.filter(view => view.column !== 'merged').length)
-      : '—',
+    state: isCounted && current > 0 ? 'progress' : undefined,
+    value: isCounted ? String(current) : '—',
+    notes: [
+      light?.agents == null
+        ? 'No reading'
+        : agents.length === 0
+          ? 'No agent at work'
+          : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} at work`,
+      ...(isCounted ? [`${ready} ready to launch`] : hasTable ? [reading === 'failed' ? 'Read failed' : 'Loading…'] : []),
+    ],
   })
 
   const tiles = (
-    <Box flexDirection={inRow && !isOff ? 'row' : 'column'} gap={inRow && !isOff ? 1 : 0} minWidth={0}>
+    <Box flexDirection={inRow && !isOff ? 'row' : 'column'} gap={inRow && !isOff ? gap : air(ui, 0.8)} minWidth={0}>
       {isOff ? (
         <Text dimColor>{`Quota off: ${quota.reason}`}</Text>
       ) : (
-        windowTile(
-          'five',
-          five,
-          fiveVerdict(five, settings),
-          settings === undefined ? [] : [{ at: settings.limits.fiveHour, hue: TONE.error }],
-          settings === undefined ? [] : [`limit ${settings.limits.fiveHour} %`],
-        )
+        windowTile('five', five, fiveVerdict(five, settings))
       )}
-      {!isOff &&
-        windowTile(
-          'week',
-          week,
-          weekVerdict(week, settings),
-          pacing === undefined ? [] : [{ at: pacing.expected, hue: PALETTE.text }],
-          [
-            ...(pacing === undefined
-              ? []
-              : [
-                  `expected ${pacing.expected} % · actual ${pacing.actual} % (${pacing.delta > 0 ? '+' : ''}${pacing.delta})`,
-                ]),
-            ...(settings === undefined ? [] : [`target ${settings.limits.target} %`]),
-          ],
-        )}
+      {!isOff && windowTile('week', week, weekVerdict(week, settings))}
       {missionsTile}
     </Box>
   )
 
-  const pace = (
-    <Box flexDirection="column" minWidth={0}>
-      <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-        {heading('Launch pace')}
-        {hasQuota && Pill(ui, { label: adviceOf(quota), hue: adviceHue(quota.advice.level) })}
-        {running !== undefined && (
-          <Text {...roleProps(ui, 'caption')}>{`${running.total} running on the account${asOf(running)}`}</Text>
-        )}
-      </Box>
-      {quota !== undefined && isFailed(quota) && (
-        <Text dimColor>{`Pace unavailable: ${quota.error}`}</Text>
-      )}
-    </Box>
-  )
-
-  const ctx = status !== undefined && !isFailed(status.context) ? status.context : undefined
-  const contextBox = Card(ui, {
-    box: { flexGrow: 1, minWidth: CARD_MIN },
-    children: (
-      <Box flexDirection="column" gap={1} minWidth={0}>
-        {heading('Context')}
-        {status === undefined && <Text dimColor>Loading…</Text>}
-        {status !== undefined && isFailed(status.context) && (
-          <Text dimColor>{`Unavailable: ${status.context.error}`}</Text>
-        )}
-        {ctx !== undefined && (
-          <Box flexDirection="column" minWidth={0}>
-            <Text>
-              <Text weight="bold">{`${ctx.percent} %`}</Text>
-              {` ${thousands(ctx.tokens)} of ${thousands(ctx.threshold)} tokens`}
-            </Text>
-            {Gauge(ui, { percent: ctx.percent, cells, state: contextState(ctx.percent) })}
-            <Text {...roleProps(ui, 'caption')}>{contextSentence(ctx.tokens, ctx.threshold)}</Text>
-          </Box>
-        )}
-      </Box>
-    ),
-  })
-
-  const parts =
-    series !== undefined && !isFailed(series)
-      ? costShares(series).map(one => ({
-          label: `${one.name} ${one.share} %`,
-          value: one.share,
-          hue: FAMILY_HUE[one.name] ?? PALETTE.text2,
-        }))
-      : []
-  const cost = Card(ui, {
-    box: { flexGrow: 1, minWidth: CARD_MIN },
-    children: (
-      <Box flexDirection="column" gap={1} minWidth={0}>
-        {heading('Series cost')}
-        {series === undefined && <Text dimColor>{status === undefined ? 'Loading…' : 'No agent run yet.'}</Text>}
-        {series !== undefined && isFailed(series) && <Text dimColor>{`Unavailable: ${series.error}`}</Text>}
-        {series !== undefined && !isFailed(series) && (
-          <Box flexDirection="column" minWidth={0}>
-            <Text>
-              <Text weight="bold">{`$${series.total.cost.toFixed(2)}`}</Text>
-              {` · ${series.runs.length} ${series.runs.length === 1 ? 'run' : 'runs'}`}
-            </Text>
-            {parts.length > 0 && StackedBar(ui, { parts, cells })}
-            {parts.length > 0 && Legend(ui, { parts })}
-          </Box>
-        )}
-      </Box>
-    ),
-  })
-
-  const vitals = (
-    <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-      {contextBox}
-      {cost}
+  const gestures = (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={air(ui, 0.5)} alignItems="center" minWidth={0}>
+      {renderGestures(mainContext)}
+      {promo !== undefined && Pill(ui, promoPill(promo, readAt))}
     </Box>
   )
 
@@ -491,37 +380,60 @@ export const renderCockpit = (context: CockpitContext) => {
       {failures.map(failure => (
         <Text {...roleProps(ui, 'caption')} wrap="truncate">{`! ${failure}`}</Text>
       ))}
-      <Box flexDirection="row" flexWrap="wrap" gap={1}>
-        {/* The Usage screen carries its own Refresh at the top: the key stays unique. */}
-        {view.tab !== 'usage' &&
-          Action(ui, { keyName: 'refresh', label: 'Refresh', onPress: () => actions.refresh() })}
-        {updatedAt > 0 && <Text dimColor>{`updated ${clock(updatedAt)} ·`}</Text>}
-        {isAudioOn && <Text dimColor>audio report on ·</Text>}
-        <Text dimColor>{`${columns} cols`}</Text>
+      <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+        <Box flexGrow={1} flexShrink={1} minWidth={0}>
+          <Text {...roleProps(ui, 'caption')} wrap="truncate">
+            {[
+              project === undefined || project === '' ? null : project,
+              line ?? null,
+              updatedAt > 0 ? `updated ${clock(updatedAt)}` : null,
+              isAudioOn ? 'audio report on' : null,
+              `${columns} cols`,
+            ]
+              .filter(part => part !== null)
+              .join(' · ')}
+          </Text>
+        </Box>
+        {Action(ui, { keyName: 'refresh', label: 'Refresh', onPress: () => actions.refresh() })}
       </Box>
     </Box>
   )
 
+  // An agent of a mission is on its card; the others have only this one.
+  const others = agents.filter(agent => missionOf(mainContext, agent) === null)
+  const otherAgents = renderAtWork(mainContext, others, { title: 'Other agents', isNamed: true })
+
   const cockpit = (
-    <Box flexDirection="column" gap={1}>
+    <Box flexDirection="column" gap={1 + air(ui, 0.3)}>
       {tiles}
-      {pace}
+      {gestures}
       {renderQuestions(mainContext)}
-      {renderMissions(mainContext)}
-      {renderAgents(mainContext)}
-      {vitals}
+      {renderMissionCards(mainContext)}
+      {otherAgents}
     </Box>
   )
   const body =
-    view.tab === 'usage'
-      ? renderUsage(mainContext)
-      : view.tab === 'settings'
-        ? renderSettings(mainContext)
-        : cockpit
+    view.tab === 'missions' ? (
+      renderMissions(mainContext)
+    ) : view.tab === 'usage' ? (
+      renderUsage(mainContext)
+    ) : view.tab === 'settings' ? (
+      renderSettings(mainContext)
+    ) : (
+      cockpit
+    )
 
+  const close =
+    detail === null
+      ? null
+      : Action(ui, {
+          keyName: isWide ? 'detail:close' : 'detail:back',
+          label: isWide ? 'Close' : 'Back',
+          onPress: () => actions.closeDetail(),
+        })
   const drawer =
     detail === null ? null : detail.kind === 'mission' ? (
-      renderMissionDetail(drawerContext)
+      renderMissionDetail(drawerContext, close)
     ) : detail.kind === 'question' ? (
       renderQuestionDetail(drawerContext)
     ) : detail.kind === 'agent' ? (
@@ -535,7 +447,6 @@ export const renderCockpit = (context: CockpitContext) => {
 
   return (
     <Box flexDirection="column" gap={1}>
-      {header}
       {tabs}
       {isWide ? (
         <Box key="layout:wide" flexDirection="row" gap={2}>
@@ -557,7 +468,7 @@ export const renderCockpit = (context: CockpitContext) => {
               width={drawerColumns}
               flexShrink={0}
             >
-              {Action(ui, { keyName: 'detail:close', label: 'Close', onPress: () => actions.closeDetail() })}
+              {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
               {drawer}
             </Box>
           )}
@@ -568,7 +479,7 @@ export const renderCockpit = (context: CockpitContext) => {
         </Box>
       ) : (
         <Box key="layout:detail" flexDirection="column" gap={1}>
-          {Action(ui, { keyName: 'detail:back', label: 'Back', onPress: () => actions.closeDetail() })}
+          {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
           {drawer}
         </Box>
       )}

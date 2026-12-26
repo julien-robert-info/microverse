@@ -34,6 +34,7 @@ import {
   runningAgents,
   worktreeOf,
 } from './observe'
+import { GESTURE_TEXT, instructText } from './gestures'
 import { renderProjects } from './projects'
 import { EDITABLE, footAfterWrite, isWritable, validateValue } from './settings'
 import { failQuota, isDue, offerQuota, readQuota, sendQuota } from './quota'
@@ -432,6 +433,11 @@ async function fillDropped($: EngineInterface, run: Run, id: string, reason: str
     return
   }
   await moveLines($, items => remove(items, id))
+  if (line.kind === 'gesture') {
+    await fillText($, line.text)
+
+    return
+  }
   const { refusal } = await writeBox($, run, line.answers, () => true)
   await update($, answerAtom, (answer: AnswerState) => ({
     ...answer,
@@ -439,6 +445,24 @@ async function fillDropped($: EngineInterface, run: Run, id: string, reason: str
     picks: refusal === null ? (answer.picks ?? []) : withAnswers(line.answers, answer.picks ?? []),
     refusal: { question: line.answers[0].question, cause: refusal ?? 'dropped', reason },
   }))
+}
+
+// A message of a button that could not be sent: written in the input box when it
+// is empty, for the person to send. A toast says which.
+async function fillText($: EngineInterface, text: string) {
+  let isFilled = false
+  try {
+    isFilled =
+      (await $.prompt.read()).text.trim() === '' &&
+      (await $.prompt.fill({ text, mode: 'replace' })).isFilled
+  } catch (error) {
+    $.ui.log(`board: input box not filled: ${reasonOf(error)}`, { to: 'debug' })
+  }
+  $.ui.toast(
+    isFilled
+      ? 'The message waits in your input box: press Enter there to send it.'
+      : 'Not sent: empty your input box, then press the button again.',
+  )
 }
 
 // Not awaited by the press: the call answers only once the conversation is
@@ -533,6 +557,41 @@ async function sendPicks($: EngineInterface, run: Run) {
   }
 }
 
+// A button of the control row, or an instruction about a mission. The earlier
+// lines of the same button leave: only the latest is shown.
+async function sendMessage(
+  $: EngineInterface,
+  run: Run,
+  { text, gesture, mission }: Pick<OutboxItem, 'text' | 'gesture' | 'mission'>,
+) {
+  if (!(await canSend($))) {
+    await fillText($, text)
+
+    return
+  }
+  const at = await $.clock.now()
+  const id = lineId(run, at)
+  const line: OutboxItem = { id, kind: 'gesture', text, answers: [], gesture, mission, at, stage: 'queued' }
+  await moveLines($, items => {
+    const added = append(items, line)
+
+    return lineOf(added, id) === undefined
+      ? items
+      : added.filter(
+          one =>
+            one.id === id ||
+            one.gesture !== gesture ||
+            one.mission !== mission ||
+            one.stage === 'queued' ||
+            one.stage === 'sent',
+        )
+  })
+  // Refused by `append`: the same message is already on its way.
+  if (lineOf((await read($, outboxAtom)).items, id) !== undefined) {
+    void deliver($, run, id, text)
+  }
+}
+
 // An unconfirmed message, written in the prompt box instead: the person sends it.
 async function putInBox($: EngineInterface, run: Run, id: string) {
   if (run.isSending) {
@@ -541,7 +600,7 @@ async function putInBox($: EngineInterface, run: Run, id: string) {
   run.isSending = true
   try {
     const line = lineOf((await read($, outboxAtom)).items, id)
-    if (line === undefined || line.stage !== 'unconfirmed') {
+    if (line === undefined || line.kind === 'gesture' || line.stage !== 'unconfirmed') {
       return
     }
     const questions = await rereadQuestions($)
@@ -1535,6 +1594,14 @@ export const register: Register = (on, options) => {
       chooseRecommended: () => guarded($, 'answer', () => pickRecommended($)),
       addFreeAnswer: (id, text) => guarded($, 'answer', () => addFree($, id, text)),
       removeAnswer: id => guarded($, 'answer', () => removePick($, id)),
+      sendGesture: name =>
+        guarded($, 'gesture', () => sendMessage($, run, { text: GESTURE_TEXT[name], gesture: name })),
+      instruct: (id, text) =>
+        guarded($, 'gesture', async () => {
+          if (text.trim() !== '') {
+            await sendMessage($, run, { text: instructText(id, text), gesture: 'instruct', mission: id })
+          }
+        }),
       sendAnswers: () => guarded($, 'answer', () => sendPicks($, run)),
       putInBox: id => guarded($, 'answer', () => putInBox($, run, id)),
       dismissSend: id => guarded($, 'answer', () => moveLines($, items => remove(items, id))),

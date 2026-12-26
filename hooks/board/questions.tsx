@@ -14,7 +14,20 @@ import type {
   QuestionOption,
   QuestionsLight,
 } from '../../types/board'
-import { Action, Avatar, Card, FoldHeader, Gauge, Pill, cellsFor, hasSvg, inkOf, lookOf, roleProps, stateBox } from './kit'
+import {
+  Action,
+  Card,
+  FoldHeader,
+  Gauge,
+  Pill,
+  air,
+  hasSvg,
+  isDesktop,
+  lookOf,
+  roleProps,
+  stateBox,
+  widthOf,
+} from './kit'
 import { boxed, isLocked, sendOf, stateOf, type QuestionState } from './outbox'
 import { at } from './sensors'
 import { SPACE, STATE, TONE } from './tokens'
@@ -27,6 +40,8 @@ const NOTES_DIR = 'notes'
 const READ_LIMIT = 4 * 1024 * 1024
 const MAX_LINE = 500
 const SHOWN_ANSWERED = 5
+// Two options stand side by side from this width.
+const PAIR_COLUMNS = 90
 // "Répondu", "Répondue(s)", "Répondus" and "Answered", whatever follows.
 const ANSWERED = /^(répondu(?:e|s|es)?|answered)(?![\p{L}])/iu
 const WAITING_PREFIX = /^(?:en attente|pending|waiting)\s*:\s*/iu
@@ -577,7 +592,7 @@ const STATES: Record<QuestionState, { line: string; pill: string; isOk: boolean 
   waiting: { line: 'Waiting for the current turn', pill: 'Waiting', isOk: false },
   sent: { line: 'Sent', pill: 'Sent', isOk: true },
   read: { line: 'Read', pill: 'Read', isOk: true },
-  reopened: { line: 'Read, still open', pill: 'Pending', isOk: false },
+  reopened: { line: 'Read, still open', pill: 'Still open', isOk: false },
   unconfirmed: { line: 'Not confirmed', pill: 'Unconfirmed', isOk: false },
 }
 
@@ -585,39 +600,52 @@ const missionOf = (file: string | null) => file?.slice(`${NOTES_DIR}/`.length).s
 
 const itemsOf = (context: BoardContext) => context.board.outbox?.items ?? []
 
+// Null while nothing was sent: the options below already say it is waiting.
 const pillOf = (ui: BoardUi, state: QuestionState | null) =>
-  Pill(ui, {
-    label: state === null ? 'Pending' : STATES[state].pill,
-    hue: state !== null && STATES[state].isOk ? TONE.success : TONE.warning,
-  })
+  state === null
+    ? null
+    : Pill(ui, { label: STATES[state].pill, hue: STATES[state].isOk ? TONE.success : TONE.warning })
 
 const olderText = (ids: string[]) =>
   `Your input box still holds an older answer to ${ids.join(', ')}: delete it before pressing Enter there.`
 
 // The one button that sends every pick, and what the last press left out or was
-// refused. `shown` are questions that carry their own warnings. Null when there
-// is nothing to say.
-const sendFoot = (context: BoardContext, suffix: '' | ':detail', shown: string[] = []) => {
+// refused. `shown` are questions that carry their own warnings, `lead` a button
+// at the other end of the row. Null when there is nothing to say.
+const sendFoot = (
+  context: BoardContext,
+  suffix: '' | ':detail',
+  shown: string[] = [],
+  lead: ReturnType<typeof Action> | null = null,
+) => {
   const { ui, board, actions } = context
   const { Box, Text } = ui
   const count = board.answer.picks?.length ?? 0
   const dropped = (board.answer.dropped ?? []).filter(id => !shown.includes(id))
   const refusal = board.answer.refusal ?? null
   const older = (board.outbox?.older ?? []).filter(id => !shown.includes(id))
-  if (count === 0 && dropped.length === 0 && refusal === null && older.length === 0) {
+  if (lead === null && count === 0 && dropped.length === 0 && refusal === null && older.length === 0) {
     return null
   }
 
   return (
     <Box flexDirection="column" minWidth={0}>
-      {count > 0 &&
-        Action(ui, {
-          keyName: `send:answers${suffix}`,
-          label: count === 1 ? 'Send 1 answer' : `Send ${count} answers`,
-          primary: true,
-          onPress: () => actions.sendAnswers(),
-        })}
-      {count > 0 && <Text {...roleProps(ui, 'caption')}>Goes to this conversation</Text>}
+      {(count > 0 || lead !== null) && (
+        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} minWidth={0}>
+          <Box flexShrink={0}>{lead}</Box>
+          {count > 0 && (
+            <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1} minWidth={0}>
+              <Text {...roleProps(ui, 'caption')}>Goes to this conversation</Text>
+              {Action(ui, {
+                keyName: `send:answers${suffix}`,
+                label: count === 1 ? 'Send 1 answer' : `Send ${count} answers`,
+                primary: true,
+                onPress: () => actions.sendAnswers(),
+              })}
+            </Box>
+          )}
+        </Box>
+      )}
       {older.length > 0 && (
         <Text color="warning" wrap="wrap">{olderText(older)}</Text>
       )}
@@ -708,8 +736,8 @@ const answerParts = (
           ? 'Waiting for you'
           : null
         : chosen.option === undefined
-          ? `Answer: ${chosen.token.slice(question.id.length + 1)}`
-          : `Answer ${chosen.option}${title === undefined ? '' : `: ${title}`}`,
+          ? chosen.token.slice(question.id.length + 1)
+          : `${chosen.option}${title === undefined ? '' : `: ${title}`}`,
     stateLine:
       state === null ? null : (
         <Box key={`state:${question.id}${suffix}`} minWidth={0}>
@@ -755,23 +783,22 @@ const optionTile = (
   const isChosen = parts.chosen?.option === option.letter
   const keyName = `answer:${question.id}:${option.letter}${suffix}`
   const onPress = () => actions.chooseAnswer(question.id, option.letter)
-  const letter = Avatar(ui, { letter: option.letter, hue: isRecommended ? TONE.success : TONE.muted })
-  const text = (
-    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-      <Text weight="semibold" wrap="wrap">{option.title}</Text>
-      {option.effect !== '' && <Text dimColor wrap="wrap">{option.effect}</Text>}
-      {isRecommended && (
-        <Box alignSelf="flex-start">{Pill(ui, { label: 'recommended', hue: TONE.success })}</Box>
-      )}
-      {isChosen && (
-        <Text color={inkOf(ui, STATE.progress)} weight="semibold">Chosen</Text>
-      )}
+  const marks = (
+    <Box flexDirection="row" flexShrink={0} gap={1}>
+      {isRecommended && Pill(ui, { label: 'Recommended', hue: TONE.success })}
+      {isChosen && Pill(ui, { label: 'Chosen', hue: STATE.progress })}
     </Box>
   )
-  const row = (lead: ReturnType<typeof Avatar>) => (
-    <Box flexDirection="row" gap={1} minWidth={0}>
-      <Box flexShrink={0}>{lead}</Box>
-      {text}
+  const letter = <Text {...roleProps(ui, 'secondary')}>{option.letter}</Text>
+  const text = (
+    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+      <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1} minWidth={0}>
+        <Box flexShrink={1} minWidth={0}>
+          <Text weight="semibold" wrap="wrap">{option.title}</Text>
+        </Box>
+        {(isRecommended || isChosen) && marks}
+      </Box>
+      {option.effect !== '' && <Text {...roleProps(ui, 'secondary')} wrap="wrap">{option.effect}</Text>}
     </Box>
   )
   if (!look.hasCard) {
@@ -794,13 +821,46 @@ const optionTile = (
   }
   const card = Card(ui, {
     inner: true,
-    box: isChosen ? stateBox(ui, 'progress') : {},
-    children: row(letter),
+    box: { flexGrow: 1, ...(isChosen ? stateBox(ui, 'progress') : {}) },
+    children: (
+      <Box flexDirection="row" gap={1} minWidth={0}>
+        <Box flexShrink={0}>{letter}</Box>
+        {text}
+      </Box>
+    ),
   })
 
   return (
-    <Box key={`option:${option.letter}${suffix}`} flexDirection="column" minWidth={0}>
+    <Box
+      key={`option:${option.letter}${suffix}`}
+      flexDirection="column"
+      minWidth={0}
+      {...(isPaired(context, block) ? { width: '50%' as const, flexShrink: 1 } : {})}
+    >
       {parts.isSent ? card : <Button key={keyName} plain onPress={onPress}>{card}</Button>}
+    </Box>
+  )
+}
+
+const isPaired = ({ ui, columns }: BoardContext, block: QuestionBlock) =>
+  isDesktop(ui) && columns >= PAIR_COLUMNS && block.options.length === 2
+
+const optionList = (
+  context: BoardContext,
+  question: PendingQuestion,
+  block: QuestionBlock,
+  parts: ReturnType<typeof answerParts>,
+  suffix: '' | ':detail',
+) => {
+  const { Box } = context.ui
+
+  return (
+    <Box
+      flexDirection={isPaired(context, block) ? 'row' : 'column'}
+      gap={air(context.ui, isPaired(context, block) ? 1 : 0.7)}
+      minWidth={0}
+    >
+      {block.options.map(option => optionTile(context, question, block, option, parts, suffix))}
     </Box>
   )
 }
@@ -813,9 +873,9 @@ const freeInput = (context: BoardContext, question: PendingQuestion, suffix: '' 
   return Input === undefined ? null : (
     <Input
       key={`free:${question.id}${suffix}`}
-      label="Your answer"
-      placeholder="in your own words"
-      submitLabel="add"
+      {...(isDesktop(ui) ? {} : { label: 'Your answer' })}
+      placeholder="Or write your own answer"
+      submitLabel="Use this"
       onSubmit={(text: string) => actions.addFreeAnswer(question.id, text)}
     />
   )
@@ -848,34 +908,30 @@ const openCard = (context: BoardContext, question: PendingQuestion, block: Quest
     box: stateBox(ui, parts.chosen !== undefined || parts.isSent ? 'progress' : 'waiting'),
     children: (
       <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
-        <Box flexDirection="column" minWidth={0}>
-          <Box flexDirection="row" gap={1} minWidth={0}>
-            <Box flexShrink={0}>
-              <Text {...roleProps(ui, 'id')} color="warning" weight="semibold">{question.id}</Text>
-            </Box>
-            <Box flexGrow={1} flexShrink={1} minWidth={0}>
-              <Text weight="semibold" wrap="wrap">{question.title}</Text>
-            </Box>
-            <Box flexShrink={0} alignSelf="flex-start">
-              {pillOf(ui, parts.state)}
-            </Box>
+        <Box flexDirection="column" gap={air(ui, 0.3)} minWidth={0}>
+          <Box flexDirection="row" justifyContent="space-between" gap={1} minWidth={0}>
+            <Text {...roleProps(ui, 'caption')}>{question.id}</Text>
+            {parts.stateLine}
           </Box>
-          {parts.stateLine}
-          {parts.words !== null && <Text wrap="wrap">{parts.words}</Text>}
+          <Text {...roleProps(ui, 'heading')} wrap="wrap">{question.title}</Text>
+          {block === null ? (
+            <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+              No block found for this question: answer in your own words.
+            </Text>
+          ) : (
+            first !== '' && <Text {...roleProps(ui, 'secondary')} wrap="wrap">{printable(first)}</Text>
+          )}
         </Box>
-        {block === null ? (
-          <Text dimColor wrap="wrap">No block found for this question: answer in your own words.</Text>
-        ) : (
-          first !== '' && <Text wrap="wrap">{printable(first)}</Text>
-        )}
-        {block !== null && block.options.length > 0 && (
-          <Box flexDirection="column" minWidth={0}>
-            {block.options.map(option => optionTile(context, question, block, option, parts, ''))}
-          </Box>
-        )}
-        {!parts.isSent && freeInput(context, question, '')}
+        {block !== null && block.options.length > 0 && optionList(context, question, block, parts, '')}
         {parts.own}
-        <Box flexDirection="row" minWidth={0}>
+        <Box
+          flexDirection={isDesktop(ui) ? 'row' : 'column'}
+          flexWrap="wrap"
+          justifyContent="space-between"
+          gap={air(ui, 1)}
+          minWidth={0}
+        >
+          {!parts.isSent && freeInput(context, question, '')}
           {Action(ui, {
             keyName: `open:question:${question.id}`,
             label: 'More context',
@@ -894,29 +950,53 @@ const questionRow = (context: BoardContext, question: PendingQuestion, block: Qu
   const parts = answerParts(context, question, block, '')
   const keyName = `focus:${question.id}`
   const onPress = () => actions.focusQuestion(question.id)
-  const id = <Text {...roleProps(ui, 'id')} color="warning" weight="semibold">{question.id}</Text>
+  const id = <Text {...roleProps(ui, 'caption')}>{question.id}</Text>
   const text = (
-    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-      <Text weight="semibold" wrap="wrap">{question.title}</Text>
+    <Box
+      flexDirection="row"
+      flexWrap="wrap"
+      justifyContent="space-between"
+      columnGap={2}
+      flexGrow={1}
+      flexShrink={1}
+      minWidth={0}
+    >
+      <Box flexShrink={1} minWidth={0}>
+        <Text wrap="wrap">{question.title}</Text>
+      </Box>
       {parts.stateLine}
-      {parts.words !== null && <Text dimColor wrap="wrap">{parts.words}</Text>}
+      {parts.words !== null && <Text {...roleProps(ui, 'caption')} wrap="wrap">{parts.words}</Text>}
     </Box>
   )
-
-  return lookOf(ui).hasCard ? (
-    <Button key={keyName} plain onPress={onPress}>
-      <Box flexDirection="row" gap={1} minWidth={0}>
-        <Box flexShrink={0}>{id}</Box>
-        {text}
-      </Box>
-    </Button>
-  ) : (
+  const row = (
     <Box flexDirection="row" gap={1} minWidth={0}>
-      <Box flexShrink={0}>
-        <Button key={keyName} plain onPress={onPress}>{id}</Button>
-      </Box>
+      <Box flexShrink={0}>{id}</Box>
       {text}
     </Box>
+  )
+  if (!lookOf(ui).hasCard) {
+    return (
+      <Box flexDirection="row" gap={1} minWidth={0}>
+        <Box flexShrink={0}>
+          <Button key={keyName} plain onPress={onPress}>{id}</Button>
+        </Box>
+        {text}
+      </Box>
+    )
+  }
+
+  return (
+    <Button key={keyName} plain onPress={onPress}>
+      {isDesktop(ui)
+        ? Card(ui, {
+            box: {
+              ...stateBox(ui, parts.chosen !== undefined || parts.isSent ? 'progress' : 'waiting'),
+              paddingY: 0.7,
+            },
+            children: row,
+          })
+        : row}
+    </Button>
   )
 }
 
@@ -946,19 +1026,14 @@ export const renderQuestions = (context: BoardContext) => {
 
   return (
     <Box flexDirection="column" gap={SPACE.section}>
-      <Box flexDirection="column" minWidth={0}>
-        <Text weight="semibold">{`Needs your decision (${total})`}</Text>
-        {total === 0 && <Text dimColor>Nothing waits on you.</Text>}
-        {total >= 2 && (
-          <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-            <Text {...roleProps(ui, 'caption')}>{`${done} of ${total} answered`}</Text>
-            {Gauge(ui, {
-              percent: (done / total) * 100,
-              cells: cellsFor(columns),
-              state: done === total ? 'progress' : 'waiting',
-            })}
-          </Box>
-        )}
+      <Box flexDirection="column" gap={air(ui, 0.7)} minWidth={0}>
+        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2} minWidth={0}>
+          <Text {...roleProps(ui, 'heading')}>
+            {total === 0 ? 'No question for you' : `${total} ${total === 1 ? 'question' : 'questions'} for you`}
+          </Text>
+          {total >= 2 && <Text {...roleProps(ui, 'caption')}>{`${done} of ${total} answered`}</Text>}
+        </Box>
+        {total >= 2 && Gauge(ui, { percent: (done / total) * 100, ...widthOf(columns), state: 'progress' })}
       </Box>
       {total > 0 && (
         <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
@@ -978,15 +1053,17 @@ export const renderQuestions = (context: BoardContext) => {
       )}
       <Box flexDirection="column" minWidth={0}>
         {waiting > 0 && <Text color="success" wrap="wrap">{counterText(waiting)}</Text>}
-        {sendFoot(context, '', pending.map(one => one.id))}
-        {recommended >= 2 && (
-          <Box flexDirection="row" minWidth={0}>
-            {Action(ui, {
-              keyName: 'choose:recommended',
-              label: 'Choose all recommended',
-              onPress: () => actions.chooseRecommended(),
-            })}
-          </Box>
+        {sendFoot(
+          context,
+          '',
+          pending.map(one => one.id),
+          recommended >= 2
+            ? Action(ui, {
+                keyName: 'choose:recommended',
+                label: 'Choose all recommended',
+                onPress: () => actions.chooseRecommended(),
+              })
+            : null,
         )}
       </Box>
       {questions.answered.length > 0 && (
@@ -1103,11 +1180,7 @@ export const renderQuestionDetail = (context: BoardContext) => {
                 </Box>
               ),
             })}
-          {block.options.length > 0 && (
-            <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
-              {block.options.map(option => optionTile(context, question, block, option, parts, ':detail'))}
-            </Box>
-          )}
+          {block.options.length > 0 && optionList(context, question, block, parts, ':detail')}
           {reasons.length > 0 && (
             <Box flexDirection="column" minWidth={0}>
               <Text weight="semibold">Why this recommendation</Text>

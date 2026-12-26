@@ -44,17 +44,22 @@ export const carried = (answers: AnswerPick[], text: string) =>
 
 // A line with no answer matches nothing, although `every` would say it does.
 const isWhole = (line: OutboxItem, text: string) =>
-  line.answers.length > 0 && carried(line.answers, text).length === line.answers.length
+  line.kind === 'gesture'
+    ? text.includes(line.text)
+    : line.answers.length > 0 && carried(line.answers, text).length === line.answers.length
 
 const isLive = (line: OutboxItem) => line.stage === 'queued' || line.stage === 'sent'
 
-const sameAnswers = (one: AnswerPick[], two: AnswerPick[]) =>
-  one.length === two.length && one.every(item => two.some(other => other.token === item.token))
+const isSame = (one: OutboxItem, two: OutboxItem) =>
+  one.kind === 'gesture' || two.kind === 'gesture'
+    ? one.kind === two.kind && one.text === two.text
+    : one.answers.length === two.answers.length &&
+      one.answers.every(item => two.answers.some(other => other.token === item.token))
 
-// Adds a line unless a live one already carries the same answers. Past the
+// Adds a line unless a live one already carries the same message. Past the
 // limit the lines already read go first; the box's line never goes.
 export const append = (items: OutboxItem[], line: OutboxItem): OutboxItem[] => {
-  if (items.some(one => isLive(one) && sameAnswers(one.answers, line.answers))) {
+  if (items.some(one => isLive(one) && isSame(one, line))) {
     return items
   }
   const out = [...items, line]
@@ -65,6 +70,10 @@ export const append = (items: OutboxItem[], line: OutboxItem): OutboxItem[] => {
 
   return out
 }
+
+// The latest send of a button, or of an instruction about `mission`.
+export const gestureSend = (items: OutboxItem[], gesture: OutboxItem['gesture'], mission?: string) =>
+  items.filter(one => one.gesture === gesture && one.mission === mission).at(-1)
 
 export const remove = (items: OutboxItem[], id: string) => items.filter(one => one.id !== id)
 

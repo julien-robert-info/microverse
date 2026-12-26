@@ -3,17 +3,19 @@
 
 export const PALETTE = {
   page: '#151513',
-  card: '#1e1e1b',
-  inner: '#262622',
-  border: '#33322d',
+  // Under the tints: darker than a neutral card, so that a hue stays saturated.
+  base: '#1e1e1b',
+  card: '#2b2b29',
+  inner: '#232322',
+  border: '#434341',
   borderStrong: '#3d3c36',
-  track: '#2d2c28',
+  track: '#3a3a38',
   text: '#ece9e0',
   text2: '#b4b0a4',
   text3: '#8f8b80',
   accent: '#e0825c',
   onAccent: '#1b0f0a',
-  green: '#7cc99a',
+  green: '#4fc24f',
   yellow: '#e8b657',
   blue: '#86aefc',
   violet: '#b9a2ff',
@@ -25,18 +27,11 @@ export const PALETTE = {
 // Surfaces of a light theme. Hues stay the same: they are painted as bars and
 // tinted backgrounds, never as the only carrier of a text.
 export const LIGHT_SURFACES = {
+  base: '#ffffff',
   card: '#ffffff',
   inner: '#f1efe8',
   track: '#e2dfd5',
-}
-
-export const COLUMN_HUE: Record<string, string> = {
-  design: PALETTE.violet,
-  brief: PALETTE.yellow,
-  building: PALETTE.teal,
-  review: PALETTE.yellow,
-  ready: PALETTE.blue,
-  merged: PALETTE.green,
+  border: '#d9d6cc',
 }
 
 export const AGENT_HUE: Record<string, string> = {
@@ -77,7 +72,7 @@ export type State = keyof typeof STATE
 
 // Gauge fills: an image gets no theme colours, so one set reads on both themes.
 export const GAUGE_HUE: Record<State, string> = {
-  well: '#2f9e6b',
+  well: '#3a9a3e',
   waiting: '#b7791f',
   progress: '#4f86ec',
   blocked: '#d9534f',
@@ -116,7 +111,7 @@ const channels = (hex: string) =>
   [1, 3, 5].map(at => Number.parseInt(hex.slice(at, at + 2), 16))
 
 // `hex` laid over `over` at `alpha`, as an opaque hex: no rgba() reaches the engine.
-export const tint = (hex: string, alpha = 0.15, over = PALETTE.card) => {
+export const tint = (hex: string, alpha = 0.15, over = PALETTE.base) => {
   const [top, below] = [channels(hex), channels(over)]
 
   return `#${top

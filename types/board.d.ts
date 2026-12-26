@@ -39,6 +39,8 @@ export type LightState = {
   // `Q<n>` of the state file's Questions section still waiting (rule D-2).
   pending: string[]
   isAudioOn: boolean
+  // A `Launches: paused` line: the orchestrator starts no agent.
+  isPaused?: boolean
 }
 
 // Missions (hooks/board/notes.ts, missions.tsx).
@@ -71,6 +73,8 @@ export type MissionRow = {
   hashes: string[]
   // `NOTES.local.md` sections the line cites, as numbers.
   sections: string[]
+  // Work branches the whole line cites, in order.
+  cited?: string[]
 }
 
 export type MissionsLight = {
@@ -319,7 +323,7 @@ export type Heavy = {
 export type DetailKind = 'mission' | 'question' | 'agent'
 
 export type View = {
-  tab: 'cockpit' | 'usage' | 'settings'
+  tab: 'cockpit' | 'missions' | 'usage' | 'settings'
   detail: { kind: DetailKind; id: string } | null
   // Keys of the folds flipped from their default.
   toggled: string[]
@@ -430,9 +434,13 @@ export type OutboxStage = 'boxed' | 'queued' | 'sent' | 'read' | 'unconfirmed'
 // One message the Board sent, or put in the box, and how far it got.
 export type OutboxItem = {
   id: string
-  kind: 'answers'
+  kind: 'answers' | 'gesture'
   text: string
+  // Empty for a gesture.
   answers: AnswerPick[]
+  gesture?: GestureName | 'instruct'
+  // The mission an instruction is about.
+  mission?: string
   at: number
   stage: OutboxStage
   // The turn that carries it; absent when none was recognised.
@@ -585,6 +593,8 @@ export type BoardUi = {
   [component: string]: UiComponent
 }
 
+export type GestureName = 'launch' | 'pause' | 'resume' | 'report'
+
 export type BoardActions = {
   refresh: () => unknown
   setTab: (tab: View['tab']) => unknown
@@ -610,6 +620,10 @@ export type BoardActions = {
   sendAnswers: () => unknown
   // Puts an unconfirmed message in the prompt box instead.
   putInBox: (id: string) => unknown
+  // A button of the Cockpit: asks the conversation for a fixed request, by name.
+  sendGesture: (name: GestureName) => unknown
+  // The user's own words about one mission.
+  instruct: (id: string, text: string) => unknown
   // Forgets a tracked message, which gives its questions back.
   dismissSend: (id: string) => unknown
   // E33g: opens an agent's detail and reads its brief and branch; runs

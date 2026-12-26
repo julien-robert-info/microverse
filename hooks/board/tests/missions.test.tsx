@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { stateOfMission } from '../mission-list'
+import { titleOf } from '../missions'
+
 type Kit = Parameters<TestBody>
 
 const pane = (surface: 'terminal' | 'desktop', bodyColumns: number) =>
@@ -226,10 +229,25 @@ type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
 
-// A column header is sibling `Text`s: the label, then its count in brackets.
-const heading = async (ui: Mounted, label: string, count: number) =>
-  (await ui.find({ type: 'Text', text: new RegExp(`^${label}$`) })) !== undefined &&
-  (await ui.find({ type: 'Text', text: new RegExp(`^\\(${count}\\)$`) })) !== undefined
+// The open tab is the only one whose name is not dimmed, on every surface.
+const isTabOn = async (ui: Mounted, name: string) => {
+  const text = await ui.find({ type: 'Text', text: new RegExp(`^(▸ )?${name}$`) })
+
+  return text !== undefined && text.props.dimColor !== true
+}
+
+// The Missions tab, where every mission has its line.
+const missions = async ($: Kit[0], surface: Parameters<typeof pane>[0], columns = WIDE) => {
+  const ui = await $.ui.mount(pane(surface, columns))
+  await ui.press({ key: 'tab:missions' })
+  await settle()
+
+  return ui
+}
+
+// A mission's line is one button; its label says the title, the state and the facts.
+const lineOf = async (ui: Mounted, id: string) =>
+  String((await ui.find({ key: `open:${id}` }))?.props?.label ?? '')
 
 const TABLE = (...rows: string[]) => ['| Id | Branche | État |', '|---|---|---|', ...rows].join('\n')
 
@@ -249,13 +267,12 @@ for (const surface of SURFACES) {
       notes: { 'E13.md': '# E13\n\n## Mesures\n\nthree things.\n' },
       ancestors: ['aaaaaaa', 'bbbbbbb', 'ccccccc'],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
-    expect(await heading(ui, 'Merged', 3)).toBe(true)
-    expect(await heading(ui, 'Design', 1)).toBe(true)
-    expect(await shows(ui, /^Other/)).toBe(false)
-    expect(await ui.find({ key: 'open:E13' })).toBeDefined()
-    expect(await ui.find({ key: 'open:E12' })).toBeDefined()
+    for (const id of ['E1-E9', 'E10-E11', 'E12']) {
+      expect(await lineOf(ui, id)).toMatch(/ · Merged/)
+    }
+    expect(await lineOf(ui, 'E13')).toMatch(/ · Design/)
     await ui.unmount()
   })
 
@@ -276,13 +293,13 @@ for (const surface of SURFACES) {
         },
       ],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
-    expect(await heading(ui, 'Building', 1)).toBe(true)
-    expect(await heading(ui, 'To merge', 0)).toBe(true)
+    expect(await lineOf(ui, 'E7')).toMatch(/ · Building/)
+    expect(await lineOf(ui, 'E8')).not.toMatch(/ · Building/)
     await ui.press({ key: 'open:E7' })
     await settle()
-    expect(await shows(ui, /^\$1\.50$/)).toBe(true)
+    expect(await shows(ui, /\$1\.50/)).toBe(true)
     await ui.press({ key: 'mission:tab:runs:E7' })
     await settle()
     expect(await shows(ui, /morty · claude-sonnet-5 · 10 min/)).toBe(true)
@@ -295,10 +312,9 @@ for (const surface of SURFACES) {
       trees: [{ branch: 'feat/seven', id: 'm1' }],
       agents: [{ id: 'c1', type: 'microverse:council', description: 'E7 review' }],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
-    expect(await heading(ui, 'Review', 1)).toBe(true)
-    expect(await heading(ui, 'To merge', 0)).toBe(true)
+    expect(await lineOf(ui, 'E7')).toMatch(/ · In review/)
     await ui.unmount()
   })
 
@@ -307,11 +323,31 @@ for (const surface of SURFACES) {
       state: TABLE('| E7 | `feat/seven` | rendu |'),
       trees: [{ branch: 'feat/seven', id: 'm1' }],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
-    expect(await heading(ui, 'To merge', 1)).toBe(true)
-    expect(await heading(ui, 'Building', 0)).toBe(true)
-    expect(await ui.find({ type: 'Button', text: /Merge|Launch|diff/i })).toBeUndefined()
+    expect(await lineOf(ui, 'E7')).toMatch(/ · To merge/)
+    expect(await ui.find({ type: 'Button', text: /^Merge|Launch|diff/i })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`T4 a mission merged once goes on with the unmerged branch its line cites (${surface})`, async ($, on) => {
+    await start($, on, {
+      state: TABLE(
+        '| E7 | `feat/seven` | mergé (`aaaaaaa`) ; suite sur `feat/seven-next` |',
+        '| E8 | `feat/eight` | mergé (`aaaaaaa`) ; voir `feat/nine` |',
+        '| E9 | `feat/nine` | en cours |',
+      ),
+      trees: [
+        { branch: 'feat/seven-next', id: 'm1' },
+        { branch: 'feat/nine', id: 'm2' },
+      ],
+      ancestors: ['aaaaaaa'],
+    })
+    const ui = await missions($, surface)
+
+    expect(await lineOf(ui, 'E7')).toMatch(/ · To merge/)
+    expect(await lineOf(ui, 'E8')).toMatch(/ · Merged/)
+    expect(await lineOf(ui, 'E9')).toMatch(/ · To merge/)
     await ui.unmount()
   })
 
@@ -323,10 +359,10 @@ for (const surface of SURFACES) {
         'E10.md': '# E10\n\n## Mesures\n\nunits.\n',
       },
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
-    expect(await heading(ui, 'Brief', 1)).toBe(true)
-    expect(await heading(ui, 'Design', 1)).toBe(true)
+    expect(await lineOf(ui, 'E9')).toMatch(/ · Brief ready/)
+    expect(await lineOf(ui, 'E10')).toMatch(/ · Design/)
     await ui.unmount()
   })
 }
@@ -362,8 +398,10 @@ for (const surface of SURFACES) {
       state: TABLE('| E14 | `notes/E14.md` | conçue |'),
       notes: { 'E14.md': CLASSES },
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E14' })
+    await settle()
+    await ui.press({ key: 'mission:tab:notes:E14' })
     await settle()
 
     for (const line of [
@@ -385,8 +423,10 @@ for (const surface of SURFACES) {
       state: TABLE('| E14 | `notes/E14.md` | conçue |'),
       notes: { 'E14.md': CLASSES },
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E14' })
+    await settle()
+    await ui.press({ key: 'mission:tab:notes:E14' })
     await settle()
     expect(await shows(ui, /^## Mesures$/)).toBe(false)
 
@@ -416,7 +456,7 @@ for (const surface of SURFACES) {
       notes: { 'E7.md': '# E7\n\n## Mesures\n\nunits.\n' },
       runs: [runOf('r1', 'E7 design'), runOf('r2', 'explore the cache')],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
     expect(await shows(ui, /1 run not attributed to a mission/)).toBe(true)
     await ui.press({ key: 'open:E7' })
@@ -444,7 +484,7 @@ for (const surface of SURFACES) {
         },
       ],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
     expect(await shows(ui, /1 run not attributed to a mission/)).toBe(true)
     await ui.unmount()
@@ -459,10 +499,10 @@ for (const surface of SURFACES) {
         { id: 'm2', type: 'microverse:morty', description: 'quota work' },
       ],
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
 
-    expect(await heading(ui, 'Building', 2)).toBe(true)
-    expect(await heading(ui, 'Design', 0)).toBe(true)
+    expect(await lineOf(ui, 'E33')).toMatch(/ · Building/)
+    expect(await lineOf(ui, 'E34')).toMatch(/ · Building/)
     await ui.press({ key: 'open:E33' })
     await settle()
     await ui.press({ key: 'mission:tab:runs:E33' })
@@ -481,7 +521,7 @@ for (const surface of SURFACES) {
   })
 }
 
-test('a narrow pane lists one folded line per column and Merged shows the three latest', async ($, on) => {
+test('a narrow pane lists the finished missions, the latest merge first', async ($, on) => {
   const dated = ['aaaaaaa', 'bbbbbbb', 'ccccccc', 'ddddddd']
   await start($, on, {
     state: TABLE(
@@ -490,21 +530,33 @@ test('a narrow pane lists one folded line per column and Merged shows the three 
     ),
     ancestors: dated,
   })
-  const ui = await $.ui.mount(pane('terminal', NARROW))
+  const ui = await missions($, 'terminal', NARROW)
 
-  expect(await shows(ui, /Merged · 4/)).toBe(true)
-  expect(await ui.find({ key: 'open:E20' })).toBeUndefined()
-  await ui.press({ key: 'fold:merged' })
+  const order = (await ui.findAll({ type: 'Button' }))
+    .map(one => String(one.props?.key ?? ''))
+    .filter(key => key.startsWith('open:E2'))
+  // DATES has no entry for the fourth hash: it sorts last.
+  expect(order).toEqual(['open:E22', 'open:E21', 'open:E20', 'open:E23'])
+  expect(await lineOf(ui, 'E30')).toMatch(/ · No step read/)
+  await ui.unmount()
+})
+
+test('the finished missions come by pages of twenty', async ($, on) => {
+  await start($, on, {
+    state: TABLE(
+      ...Array.from({ length: 23 }, (_, index) => `| E${20 + index} | \`feat/old-${index}\` | mergé (\`ccccccc\`) |`),
+    ),
+    ancestors: ['ccccccc'],
+  })
+  const ui = await missions($, 'desktop')
+  const lines = async () =>
+    (await ui.findAll({ type: 'Button' })).filter(one => String(one.props?.key ?? '').startsWith('open:E')).length
+
+  expect(await lines()).toBe(20)
+  await ui.press({ key: 'finished:more' })
   await settle()
-  // DATES has no entry for the fourth hash: it sorts last and is cut.
-  expect(await ui.find({ key: 'open:E22' })).toBeDefined()
-  expect(await ui.find({ key: 'open:E23' })).toBeUndefined()
-  expect(await shows(ui, /\+1 more/)).toBe(true)
-  expect(await shows(ui, /Other · 1/)).toBe(true)
-  expect(await ui.find({ key: 'open:E30' })).toBeUndefined()
-  await ui.press({ key: 'fold:other' })
-  await settle()
-  expect(await ui.find({ key: 'open:E30' })).toBeDefined()
+  expect(await lines()).toBe(23)
+  expect(await ui.find({ key: 'finished:more' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -515,7 +567,7 @@ test('NOTES.local.md is read again only when its stamp changes, one merge-base p
     journal: '## 1. Start\n\nfirst.\n\n## 2. Plan\n\nThe plan reads like this.\n',
     ancestors: [],
   })
-  const ui = await $.ui.mount(pane('desktop', WIDE))
+  const ui = await missions($, 'desktop')
   expect(await shows(ui, /E40 · § 2 Plan/)).toBe(false)
   await ui.press({ key: 'fold:notes:E40' })
   await settle()
@@ -532,64 +584,7 @@ test('NOTES.local.md is read again only when its stamp changes, one merge-base p
   await ui.unmount()
 })
 
-const SIX = ['design', 'brief', 'building', 'review', 'merge', 'merged']
-const MERGED_BAR = '#3f6350'
-
-type Node = { props?: Record<string, unknown>; children?: Node[] }
-
-// `find` does not filter on props: walk the first Box (the whole tree) for a fill.
-const hasFill = async (ui: Mounted, hex: string) => {
-  const walk = (node: Node | undefined): boolean =>
-    node !== undefined &&
-    (node.props?.backgroundColor === hex || (node.children ?? []).some(child => walk(child)))
-
-  return walk((await ui.find({ type: 'Box' })) as Node | undefined)
-}
-
 for (const surface of SURFACES) {
-  test(`J1 at 120 columns the six columns share the row with width 0 and grow 1 (${surface})`, async ($, on) => {
-    await start($, on, { state: TABLE('| E7 | `feat/seven` | rendu |') })
-    const ui = await $.ui.mount(pane(surface, 120))
-
-    for (const name of SIX) {
-      expect((await ui.find({ key: `column:${name}` }))?.props).toMatchObject({
-        width: 0,
-        flexGrow: 1,
-        flexShrink: 1,
-        minWidth: 0,
-      })
-      expect(await ui.find({ key: `fold:${name}` })).toBeUndefined()
-    }
-    await ui.unmount()
-  })
-
-  test(`J1b the table starts at 89 columns, one less folds (${surface})`, async ($, on) => {
-    await start($, on, { state: TABLE('| E7 | `feat/seven` | rendu |') })
-    const wide = await $.ui.mount(pane(surface, 89))
-    expect(await wide.find({ key: 'fold:merged' })).toBeUndefined()
-    expect((await wide.find({ key: 'column:merged' }))?.props).toMatchObject({ width: 0 })
-    await wide.unmount()
-
-    const folded = await $.ui.mount(pane(surface, 88))
-    expect(await folded.find({ key: 'fold:merged' })).toBeDefined()
-    await folded.unmount()
-  })
-
-  test(`J2 at 80 columns the columns fold and a list counts them (${surface})`, async ($, on) => {
-    await start($, on, {
-      state: TABLE('| E13 | `notes/E13.md` | conçue |'),
-      notes: { 'E13.md': '# E13\n\n## Mesures\n\nthree things.\n' },
-    })
-    const ui = await $.ui.mount(pane(surface, 80))
-
-    for (const name of SIX) {
-      expect(await ui.find({ key: `fold:${name}` })).toBeDefined()
-    }
-    expect(await shows(ui, /Design 1/)).toBe(true)
-    expect(await shows(ui, /^· 1$/)).toBe(true)
-    await ui.unmount()
-  })
-
   test(`J3 the title is the H1 without its id; no file or no id keeps the state cell (${surface})`, async ($, on) => {
     await start($, on, {
       state: TABLE(
@@ -605,40 +600,20 @@ for (const surface of SURFACES) {
       },
       trees: [{ branch: 'feat/36', id: 'm36' }],
     })
-    const ui = await $.ui.mount(pane(surface, 120))
+    const ui = await missions($, surface, 120)
 
     const seen = {
-      title: await shows(ui, /^passe de fidélité$/),
+      title: (await lineOf(ui, 'E33j')).startsWith('E33j passe de fidélité · '),
       lead: await shows(ui, /E33j —/),
-      noId: await shows(ui, /^état trente-quatre$/),
-      noH1: await shows(ui, /^état trente-cinq$/),
-      noFile: await shows(ui, /^état trente-six$/),
+      noId: (await lineOf(ui, 'E34')).startsWith('E34 état trente-quatre · '),
+      noH1: (await lineOf(ui, 'E35')).startsWith('E35 état trente-cinq · '),
+      noFile: (await lineOf(ui, 'E36')).startsWith('E36 état trente-six · '),
     }
     expect(seen).toEqual({ title: true, lead: false, noId: true, noH1: true, noFile: true })
     await ui.unmount()
   })
 
-  test(`E33k-T4 in list mode a blank row separates an open group from the next header (${surface})`, async ($, on) => {
-    await start($, on, {
-      state: TABLE('| E9 | `notes/E9.md` | conçue |', '| E13 | `notes/E13.md` | conçue |'),
-      notes: {
-        'E9.md': '# E9\n\n## Brouillon de brief\n\n1. Branche.\n',
-        'E13.md': '# E13\n\n## Mesures\n\nthree things.\n',
-      },
-    })
-    const ui = await $.ui.mount(pane(surface, 80))
-    const top = async (name: string) => (await ui.find({ key: `column:${name}` }))?.props?.paddingTop
-
-    // Design and Brief are open with a card each; Building follows Brief.
-    expect(await top('design')).toBe(0)
-    expect(await top('brief')).toBe(1)
-    expect(await top('building')).toBe(1)
-    // Nothing is open before Review: no gap above a header that follows a folded one.
-    expect(await top('review')).toBe(0)
-    await ui.unmount()
-  })
-
-  test(`E33k-T7 a Merged card without a notes H1 shows no state sentence, other columns keep it (${surface})`, async ($, on) => {
+  test(`E33k-T7 a merged mission without a notes H1 shows no state sentence, the others keep it (${surface})`, async ($, on) => {
     const scene = {
       state: TABLE(
         '| E12 | `feat/gone-branch` | mergé (`ccccccc`) et poussé le jour J |',
@@ -649,18 +624,21 @@ for (const surface of SURFACES) {
       agents: [{ id: 'm1', type: 'microverse:morty', description: 'implement the thing' }],
     }
     const bare = await start($, on, { ...scene, notes: {} })
-    const ui = await $.ui.mount(pane(surface, 120))
+    const ui = await missions($, surface, 120)
 
-    expect(await heading(ui, 'Merged', 1)).toBe(true)
     expect(await shows(ui, /et poussé/)).toBe(false)
-    expect(await shows(ui, /^en cours de route$/)).toBe(true)
-    expect(await shows(ui, /^E12$/)).toBe(true)
-    expect(await shows(ui, /^feat\/gone-branch$/)).toBe(true)
+    expect(await lineOf(ui, 'E12')).toMatch(/^E12 · Merged/)
+    expect(await lineOf(ui, 'E7')).toMatch(/^E7 en cours de route · Building/)
     expect(bare.reads.state).toBeGreaterThan(0)
+
+    // The line stays short; the branch is in the mission's detail.
+    await ui.press({ key: 'open:E12' })
+    await settle()
+    expect(await shows(ui, /feat\/gone-branch/)).toBe(true)
     await ui.unmount()
   })
 
-  test(`E33k-T7b with a notes H1 the Merged card and the Building card both show it (${surface})`, async ($, on) => {
+  test(`E33k-T7b with a notes H1 a merged mission and one in progress both show it (${surface})`, async ($, on) => {
     await start($, on, {
       state: TABLE('| E12 | `feat/gone-branch` | mergé (`ccccccc`) et poussé le jour J |', '| E7 | `feat/seven` | en cours de route |'),
       ancestors: ['ccccccc'],
@@ -668,48 +646,12 @@ for (const surface of SURFACES) {
       trees: [{ branch: 'feat/seven', id: 'm1' }],
       agents: [{ id: 'm1', type: 'microverse:morty', description: 'implement the thing' }],
     })
-    const ui = await $.ui.mount(pane(surface, 120))
+    const ui = await missions($, surface, 120)
 
-    expect(await shows(ui, /^titre fusionné$/)).toBe(true)
-    expect(await shows(ui, /^titre en cours$/)).toBe(true)
+    expect(await lineOf(ui, 'E12')).toMatch(/^E12 titre fusionné · Merged/)
+    expect(await lineOf(ui, 'E7')).toMatch(/^E7 titre en cours · Building/)
     expect(await shows(ui, /et poussé|en cours de route/)).toBe(false)
     await ui.unmount()
-  })
-
-  test(`J4 a column header is one level of truncated sibling Text (${surface})`, async ($, on) => {
-    await start($, on, { state: TABLE('| E7 | `feat/seven` | rendu |') })
-    const ui = await $.ui.mount(pane(surface, 120))
-
-    expect(await shows(ui, /^To merge \(0\)$/)).toBe(false)
-    expect((await ui.find({ type: 'Text', text: /^To merge$/ }))?.props).toMatchObject({ wrap: 'truncate' })
-    expect((await ui.find({ type: 'Text', text: /^\(0\)$/ }))?.props).toMatchObject({
-      wrap: 'truncate',
-      dimColor: true,
-    })
-    expect((await ui.find({ type: 'Text', text: /^●$/ }))?.props).toMatchObject({ wrap: 'truncate' })
-    await ui.unmount()
-  })
-
-  test(`J5 a Merged card has the merged bar for its edge, other cards do not (${surface})`, async ($, on) => {
-    await start($, on, {
-      state: TABLE('| E12 | `feat/gone-branch` | mergé (`ccccccc`) : première mission |'),
-      ancestors: ['ccccccc'],
-    })
-    const merged = await $.ui.mount(pane(surface, 120))
-    expect(await merged.find({ key: 'open:E12' })).toBeDefined()
-    expect(await hasFill(merged, MERGED_BAR)).toBe(true)
-    await merged.unmount()
-  })
-
-  test(`J5b a card in another column does not carry the merged bar (${surface})`, async ($, on) => {
-    await start($, on, {
-      state: TABLE('| E7 | `feat/seven` | rendu |'),
-      trees: [{ branch: 'feat/seven', id: 'm1' }],
-    })
-    const other = await $.ui.mount(pane(surface, 120))
-    expect(await other.find({ key: 'open:E7' })).toBeDefined()
-    expect(await hasFill(other, MERGED_BAR)).toBe(false)
-    await other.unmount()
   })
 
   test(`J7 Since the last report lists five merges, then the rest (${surface})`, async ($, on) => {
@@ -719,7 +661,7 @@ for (const surface of SURFACES) {
       at: START - (7 - index) * 3_600_000,
     }))
     await start($, on, { state: TABLE('| E7 | `feat/seven` | rendu |'), merged })
-    const ui = await $.ui.mount(pane(surface, 120))
+    const ui = await missions($, surface, 120)
 
     expect(await shows(ui, /Since the last report/)).toBe(true)
     // The newest five; the two oldest fall into the count.
@@ -735,7 +677,7 @@ for (const surface of SURFACES) {
 
   test(`J7b without a report nothing is listed (${surface})`, async ($, on) => {
     await start($, on, { state: TABLE('| E7 | `feat/seven` | rendu |') })
-    const ui = await $.ui.mount(pane(surface, 120))
+    const ui = await missions($, surface, 120)
 
     expect(await shows(ui, /Since the last report/)).toBe(false)
     await ui.unmount()
@@ -752,17 +694,17 @@ for (const surface of SURFACES) {
       journal: '## 1. Start\n\nfirst.\n\n## 2. Plan\n\nThe plan reads like this.\n',
       ancestors: ['ccccccc'],
     })
-    const wide = await $.ui.mount(pane(surface, 120))
+    const wide = await missions($, surface, 120)
     expect(await wide.find({ key: 'open:E40' })).toBeDefined()
     expect(await wide.find({ key: 'open:E12' })).toBeDefined()
-    expect(await wide.find({ key: 'fold:other' })).toBeDefined()
+    expect(await wide.find({ key: 'open:E30' })).toBeDefined()
     expect(await wide.find({ key: 'fold:notes:E40' })).toBeDefined()
     expect(await shows(wide, /^The plan reads like this\.$/)).toBe(true)
     await wide.unmount()
 
-    const narrow = await $.ui.mount(pane(surface, 60))
-    expect(await narrow.find({ key: 'fold:merged' })).toBeDefined()
-    expect(await narrow.find({ key: 'fold:other' })).toBeDefined()
+    const narrow = await missions($, surface, 60)
+    expect(await narrow.find({ key: 'open:E12' })).toBeDefined()
+    expect(await narrow.find({ key: 'open:E30' })).toBeDefined()
     await narrow.press({ key: 'fold:notes:E40' })
     await settle()
     expect(await shows(narrow, /E40 · § 2 Plan/)).toBe(true)
@@ -829,7 +771,7 @@ const textOf = (node: Shown): string =>
 for (const surface of SURFACES) {
   test(`D1 the six steps share one wrapping row (${surface})`, async ($, on) => {
     await start($, on, DETAIL_SCENE)
-    const ui = await $.ui.mount(pane(surface, NARROW))
+    const ui = await missions($, surface, NARROW)
     await ui.press({ key: 'open:E50' })
     await settle()
 
@@ -849,56 +791,55 @@ for (const surface of SURFACES) {
       'Ready',
       'Merged',
     ])
-    // Brief and Ready have no time; Design, Build and Review have one.
-    expect(labels[1]).not.toMatch(/\d{4}-/)
-    expect(labels[4]).not.toMatch(/\d{4}-/)
-    expect(labels[0]).toMatch(/\d{4}-\d\d-\d\d/)
-    expect(labels[2]).toMatch(/\d{4}-\d\d-\d\d/)
-    expect(labels[3]).toMatch(/\d{4}-\d\d-\d\d/)
+    // The dates are in the sentence under the row, only for the steps that have one.
+    expect(await shows(ui, /Designed Dec \d+, coded Dec \d+, \d+ reviews?/)).toBe(true)
     await ui.unmount()
   })
 
-  test(`D2 the Cost tile is the sum of the runs, the other tiles follow (${surface})`, async ($, on) => {
+  test(`D2 the cost is the sum of the runs, the minutes and the count follow (${surface})`, async ($, on) => {
     await start($, on, DETAIL_SCENE)
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E50' })
     await settle()
 
     // 1.25 + 2.5 + 0.75; 10 + 15 + 10 minutes; 3 runs.
-    expect(await shows(ui, /^\$4\.50$/)).toBe(true)
-    expect(await shows(ui, /^35 min$/)).toBe(true)
-    expect(await shows(ui, /^3$/)).toBe(true)
+    expect(await shows(ui, /\$4\.50/)).toBe(true)
+    expect(await shows(ui, /35 min/)).toBe(true)
+    expect(await shows(ui, /3 runs/)).toBe(true)
     await ui.unmount()
   })
 
   test(`D3 going from Overview to Runs leaves a single active tab (${surface})`, async ($, on) => {
     await start($, on, DETAIL_SCENE)
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E50' })
     await settle()
-    expect(await shows(ui, /^▸ Overview$/)).toBe(true)
+    expect(await isTabOn(ui, 'Overview')).toBe(true)
 
     await ui.press({ key: 'mission:tab:review:E50' })
     await settle()
-    expect(await shows(ui, /^▸ Review$/)).toBe(true)
+    expect(await isTabOn(ui, 'Review')).toBe(true)
     await ui.press({ key: 'mission:tab:runs:E50' })
     await settle()
-    expect(await shows(ui, /^▸ Runs$/)).toBe(true)
-    expect(await shows(ui, /^▸ Review$/)).toBe(false)
-    expect(await shows(ui, /^▸ Overview$/)).toBe(false)
+    expect(await isTabOn(ui, 'Runs')).toBe(true)
+    expect(await isTabOn(ui, 'Review')).toBe(false)
+    expect(await isTabOn(ui, 'Overview')).toBe(false)
     expect(await shows(ui, /rick · claude-opus-4 · 10 min/)).toBe(true)
 
     await ui.press({ key: 'mission:tab:overview:E50' })
     await settle()
-    expect(await shows(ui, /^▸ Overview$/)).toBe(true)
-    expect(await shows(ui, /^▸ Runs$/)).toBe(false)
+    expect(await isTabOn(ui, 'Overview')).toBe(true)
+    expect(await isTabOn(ui, 'Runs')).toBe(false)
     await ui.unmount()
   })
 
-  test(`D4 Structured and Raw are present by default, with the cards by type (${surface})`, async ($, on) => {
+  test(`D4 the Design notes tab offers Structured and Raw, with the cards by type (${surface})`, async ($, on) => {
     await start($, on, DETAIL_SCENE)
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E50' })
+    await settle()
+
+    await ui.press({ key: 'mission:tab:notes:E50' })
     await settle()
 
     expect(await ui.find({ key: 'mission:structured' })).toBeDefined()
@@ -915,14 +856,14 @@ for (const surface of SURFACES) {
       ...DETAIL_SCENE,
       agents: [{ id: 'm9', type: 'microverse:morty', description: 'E50 a live agent with a long description' }],
     })
-    const ui = await $.ui.mount(pane(surface, 40))
+    const ui = await missions($, surface, 40)
     await ui.press({ key: 'open:E50' })
     await settle()
 
-    for (const tab of ['runs', 'review', 'overview']) {
+    for (const tab of ['runs', 'review', 'overview', 'notes']) {
       await ui.press({ key: `mission:tab:${tab}:E50` })
       await settle()
-      if (tab === 'overview') {
+      if (tab === 'notes') {
         await ui.press({ key: 'mission:raw' })
         await settle()
       }
@@ -939,7 +880,7 @@ for (const surface of SURFACES) {
 
   test(`D6 the Review tab exists only with a review file (${surface})`, async ($, on) => {
     await start($, on, DETAIL_SCENE)
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E50' })
     await settle()
     expect(await ui.find({ key: 'mission:tab:review:E50' })).toBeDefined()
@@ -954,7 +895,7 @@ for (const surface of SURFACES) {
       ...DETAIL_SCENE,
       notes: { 'E50.md': DETAIL_SCENE.notes?.['E50.md'] ?? '' },
     })
-    const ui = await $.ui.mount(pane(surface, WIDE))
+    const ui = await missions($, surface)
     await ui.press({ key: 'open:E50' })
     await settle()
     expect(await ui.find({ key: 'mission:tab:runs:E50' })).toBeDefined()
@@ -963,3 +904,104 @@ for (const surface of SURFACES) {
   })
 }
 
+// ---- Mission cards and the detail (E33m-M20) -------------------------------
+
+const HELD: Scene = {
+  state: [
+    TABLE('| E50 | `feat/detail-style` | en cours |', '| E51 | `notes/E51.md` | attend Q42 |'),
+    '',
+    '## Questions',
+    '',
+    '- Q41 (notes/E50.md) : Which border?',
+    '- Q42 : Which name?',
+  ].join('\n'),
+  notes: {
+    'E50.md': '# E50 Restyle the detail\n\n### Q41. Which border?\n\n- **a.** Thin : one\n- **b.** Thick : two\n',
+    'E51.md': '# E51 — Rename the panel\n\nText.\n',
+  },
+}
+
+const viewOf = (shape: object) => ({ id: 'E50', kind: 'design', agents: [], ...shape }) as never
+
+test('M1 the state of a mission, in one word and one colour', () => {
+  const question = { id: 'Q1', file: null, title: 'x' }
+  const word = (column: string, questions: (typeof question)[] = []) => {
+    const { word, state } = stateOfMission(viewOf({ column }), questions)
+
+    return [word, state]
+  }
+
+  expect(word('merged', [question])).toEqual(['Merged', 'well'])
+  expect(word('building', [question])).toEqual(['Waits for you', 'waiting'])
+  expect(word('merge')).toEqual(['To merge', 'progress'])
+  expect(word('review')).toEqual(['In review', 'progress'])
+  expect(word('building')).toEqual(['Building', 'progress'])
+  expect(word('design')).toEqual(['Design', undefined])
+  expect(word('brief')).toEqual(['Brief ready', undefined])
+  expect(word('other')).toEqual(['No step read', undefined])
+})
+
+test('M2 a title is read with or without a separator after the Id', () => {
+  expect(titleOf('E50', '# E50 Restyle')).toBe('Restyle')
+  expect(titleOf('E50', '# E50 — Restyle')).toBe('Restyle')
+  expect(titleOf('E50', '# E501 Other')).toBe(null)
+  expect(titleOf('E50', '# E50')).toBe(null)
+  expect(titleOf('E50', undefined)).toBe(null)
+})
+
+for (const surface of SURFACES) {
+  test(`M3 a mission held by a question says so, by its file or by its row (${surface})`, async ($, on) => {
+    await start($, on, HELD)
+    const ui = await missions($, surface)
+
+    expect(await lineOf(ui, 'E50')).toMatch(/^E50 Restyle the detail · Waits for you.*Q41/)
+    expect(await lineOf(ui, 'E51')).toMatch(/^E51 Rename the panel · Waits for you.*Q42/)
+    await ui.press({ key: 'open:E50' })
+    await settle()
+    expect((await ui.find({ key: 'mission:answer:Q41' })) !== undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`M4 the detail lists the agent at work and opens it (${surface})`, async ($, on) => {
+    await start($, on, {
+      ...DETAIL_SCENE,
+      trees: [{ branch: 'feat/detail-style', id: 'b1' }],
+      agents: [{ id: 'b1', type: 'microverse:morty', description: 'E50 build' }],
+    })
+    const ui = await missions($, surface)
+    await ui.press({ key: 'open:E50' })
+    await settle()
+
+    expect(await shows(ui, /^At work$/)).toBe(true)
+    await ui.press({ key: 'agent:open:b1' })
+    await settle()
+    // The description already names the mission: its Id is not put in front.
+    expect(await shows(ui, /^E50 build$/)).toBe(true)
+    expect(await shows(ui, /E50 · E50/)).toBe(false)
+    expect((await ui.find({ key: 'check:run:feat/detail-style' })) !== undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`M5 the timeline of a merged mission ends with the merge, dated or not (${surface})`, async ($, on) => {
+    await start($, on, {
+      ...DETAIL_SCENE,
+      state: TABLE('| E50 | `feat/detail-style` | mergé |'),
+      trees: [{ branch: 'feat/detail-style', id: 'agent-e50', isMerged: true }],
+    })
+    const ui = await missions($, surface)
+    await ui.press({ key: 'open:E50' })
+    await settle()
+
+    expect(await shows(ui, /1 review, merged/)).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`M6 a finished line shows no text of its row (${surface})`, async ($, on) => {
+    await start($, on, { state: FOUR, ancestors: ['aaaaaaa', 'bbbbbbb', 'ccccccc'] })
+    const ui = await missions($, surface)
+
+    expect(await lineOf(ui, 'E12')).toMatch(/^E12 · Merged · Dec \d+/)
+    expect(await lineOf(ui, 'E12')).not.toMatch(/première|gone-branch/)
+    await ui.unmount()
+  })
+}

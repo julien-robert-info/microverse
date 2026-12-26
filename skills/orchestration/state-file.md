@@ -72,6 +72,13 @@ The `## Resume` heading holds free text to restart from. `orch-status` shows the
 sections whose title starts with missions, questions, resume or reprise. Keep
 the whole state file under 80 lines and 6 KB: `context-guard` warns past either.
 
+## Paused launches
+
+A line `Launches: paused since <date>`, anywhere in the file, means the user
+paused launches (the Board's `Pause` button, or in any words): start no agent,
+let the running ones finish and handle their reports. Remove the line when the
+user resumes. The Board shows `Resume` while it is there.
+
 ## Open items
 
 Leftovers are boxes in the notes (`orch-open --syntax`). Cite each followed

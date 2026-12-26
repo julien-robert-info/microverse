@@ -1,5 +1,15 @@
 import type { BoardContext, EngineRow, OrchConfig, OrchOption } from '../../types/board'
-import { Action, Card, Pill, lookFor, roleProps, withLook, type Look } from './kit'
+import {
+  Action,
+  Card,
+  Pill,
+  SplitLine,
+  air,
+  lookFor,
+  roleProps,
+  withLook,
+  type Look,
+} from './kit'
 import { PALETTE, SPACE, TONE } from './tokens'
 
 export type SettingsContext = BoardContext & { look?: Look }
@@ -25,6 +35,19 @@ const TITLES: Record<string, string> = {
   context: 'Context',
   board: 'Board',
   trace: 'Traces',
+}
+
+// What each option is, in plain words. An option absent here shows its own name.
+const WORDS: Record<string, { title: string; about: string; unit?: string }> = {
+  week_target: { title: 'Weekly target', about: 'share of the week to have used at its reset', unit: ' %' },
+  end_reserve: { title: 'Reserve', about: 'kept aside for the last days of the week', unit: ' %' },
+  end_reserve_days: { title: 'Days the reserve covers', about: 'at the end of the week' },
+  five_hour_limit: { title: '5-hour limit', about: 'no new agent past it', unit: ' %' },
+  quota_mode: { title: 'Pacing', about: 'off launches without looking at the quota' },
+  quota_file: { title: 'Quota file', about: 'where the readings come from' },
+  max_agents: { title: 'Agents at once', about: 'never more, even with room left' },
+  compact_window: { title: 'Compaction', about: 'tokens before the conversation is compacted' },
+  board_autoopen: { title: 'Open the Board', about: 'by itself when a session starts' },
 }
 
 const QUOTA_MOMENT = 'on the Board now, in hooks at their next pass, in scripts at their next call'
@@ -154,21 +177,27 @@ export const renderSettings = (context: SettingsContext) => {
     const hasControl =
       canEdit && (choices !== undefined ? Select !== undefined : Input !== undefined)
 
+    const words = WORDS[name] ?? { title: name, about: '' }
+    const about = [name === words.title ? '' : name, words.about].filter(Boolean).join(' · ')
+
     return (
-      <Box key={`setting:${name}`} flexDirection="column" minWidth={0}>
-        <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-          <Text weight="semibold">{name}</Text>
-          <Text>{shown}</Text>
+      <Box key={`setting:${name}`} flexDirection="column" rowGap={air(ui, 0.5)} minWidth={0}>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center" minWidth={0}>
+          <Box flexGrow={1} minWidth={0}>
+            <Text weight="semibold">{words.title}</Text>
+          </Box>
+          <Text weight="semibold">{option.value === null ? shown : `${shown}${words.unit ?? ''}`}</Text>
           {Pill(ui, { label: sourceLabel(option), hue: sourceHue(option.source) })}
           {mark !== undefined && Pill(ui, { label: mark, hue: TONE.error })}
         </Box>
+        {about !== '' && <Text {...roleProps(ui, 'caption')}>{about}</Text>}
         {!canEdit && EDITABLE.includes(name) && (
           <Text {...roleProps(ui, 'caption')}>change it with /config</Text>
         )}
         {hasControl && choices !== undefined && (
           <Select
             key={`settings:select:${name}`}
-            label={`${name}:`}
+            label="Change to"
             options={choices.map(one => ({ value: one, label: one }))}
             value={String(draft?.value ?? option.value ?? '')}
             onSelect={(value: string) => actions.settingsDraft(name, value)}
@@ -177,7 +206,7 @@ export const renderSettings = (context: SettingsContext) => {
         {hasControl && choices === undefined && (
           <Input
             key={`settings:input:${name}`}
-            label={`${name}:`}
+            label="Change to"
             placeholder={shown}
             submitLabel="check"
             onSubmit={(text: string) => actions.settingsDraft(name, text)}
@@ -194,6 +223,16 @@ export const renderSettings = (context: SettingsContext) => {
     )
   }
 
+  // A value the tab only shows.
+  const fact = (title: string, name: string, value: string | number | null) => (
+    <Box key={`fact:${name}`} flexDirection="row" flexWrap="wrap" columnGap={1} minWidth={0}>
+      <Box flexGrow={1} minWidth={0}>
+        <Text>{title}</Text>
+      </Box>
+      <Text>{`${name} ${value ?? '(not set)'}`}</Text>
+    </Box>
+  )
+
   const card = (group: string, names: string[], config_: OrchConfig) =>
     Card(ui, {
       children: (
@@ -205,7 +244,10 @@ export const renderSettings = (context: SettingsContext) => {
           {names
             // The old reserve name has no line of its own.
             .filter(name => name !== 'weekday_reserve' && config_.options[name] !== undefined)
-            .map(name => line(name, config_.options[name]))}
+            .flatMap((name, index) => [
+              index === 0 ? null : SplitLine(ui, `split:${name}`),
+              line(name, config_.options[name]),
+            ])}
         </Box>
       ),
     })
@@ -224,7 +266,9 @@ export const renderSettings = (context: SettingsContext) => {
           children: (
             <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
               {heading('Project')}
-              <Text>{`model ${project.model ?? '(not set)'} · advisorModel ${project.advisorModel ?? '(not set)'} · autoCompactWindow ${project.autoCompactWindow ?? '(not set)'}`}</Text>
+              {fact('Model', 'model', project.model)}
+              {fact('Advisor', 'advisorModel', project.advisorModel)}
+              {fact('Compaction', 'autoCompactWindow', project.autoCompactWindow)}
               {project.compactMismatch && (
                 <Text color={TONE.warning}>
                   autoCompactWindow does not match compact_window: run /microverse:init
