@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: the quota is read on its own, so it shows without waiting for `orch-status` and stays on screen when that script is slow or fails. The quota tiles say `Loading…` until a read answers, `Read failed` with its reason when it does not, and a failed read keeps the last value with its age.
+
 - Board: the Cockpit opens on three tiles (5-hour window, week, missions) tinted and worded by their state, with rounded gauges, and puts the questions before the missions; a running agent is now blue, and a promotion badge is neutral until its last 24 hours.
 
 - Orchestration skill: each merge adds a line `Merged: <hash>, <date>` to the mission's notes file, so a script can tell which commit delivered the mission.

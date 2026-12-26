@@ -347,6 +347,7 @@ for (const surface of SURFACES) {
     expect(seen.commands).toBe(1)
     expect(seen.gitRuns).toBe(0)
     expect(seen.heavy).toHaveLength(0)
+    expect(seen.quota).toHaveLength(0)
     expect(seen.every).toBe(0)
     expect(seen.opens).toBe(0)
   })
