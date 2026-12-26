@@ -206,6 +206,29 @@ const REDRAW_MS = 60
 // again. It folds the moves made while an answer is pending, so a late one means fewer answers.
 const SCROLL_ANSWER_MS = 100
 
+// The desktop app replaces the whole panel at each answer to `ui.render`, even an equal one,
+// and keeps the panel on screen until then. While only the scroll moves, the answer waits for
+// this long without a move, at most SCROLL_HOLD_ROUNDS times.
+const SCROLL_REST_MS = 120
+const SCROLL_HOLD_ROUNDS = 25
+
+// The person's scroll: moves received or answered, and those still waiting for their answer.
+type Scroll = { moves: number; pending: number }
+
+const scrollRest = async ($: EngineInterface, scroll: Scroll, signal: AbortSignal) => {
+  for (let round = 0; round < SCROLL_HOLD_ROUNDS; round += 1) {
+    const seen = scroll.moves
+    try {
+      await $.clock.sleep(SCROLL_REST_MS, { signal })
+    } catch {
+      return
+    }
+    if (scroll.pending === 0 && scroll.moves === seen) {
+      return
+    }
+  }
+}
+
 // The pane scrolls as a whole on a desktop, so what a press opens or gives back
 // may be out of sight. Nothing waits for it, and a surface or a Claude Code that
 // cannot scroll leaves the pane where it is.
@@ -1587,18 +1610,31 @@ export const register: Register = (on, options) => {
   // one that shows the Board rules the wait out for all of them.
   const drawnOn = new Set<string>()
 
+  const scroll: Scroll = { moves: 0, pending: 0 }
+  let shownOffset: number | undefined
+
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
-    if (drawnOn.has('desktop') && !drawnOn.has('terminal') && e.origin.kind === 'person') {
-      try {
-        await $.clock.sleep(SCROLL_ANSWER_MS, { signal: next.signal })
-      } catch {
-        // The move itself is never dropped for want of the wait.
-      }
+    if (e.origin.kind !== 'person') {
+      return next(e)
     }
-    return next(e)
+    scroll.moves += 1
+    scroll.pending += 1
+    try {
+      if (drawnOn.has('desktop') && !drawnOn.has('terminal')) {
+        try {
+          await $.clock.sleep(SCROLL_ANSWER_MS, { signal: next.signal })
+        } catch {
+          // The move itself is never dropped for want of the wait.
+        }
+      }
+      return await next(e)
+    } finally {
+      scroll.pending -= 1
+      scroll.moves += 1
+    }
   })
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     drawnOn.add(e.surface)
     const ui = $.ui.resolve(e)
     if ((run.mode ?? (await modeOf($, await $.session.root()))) === 'hub') {
@@ -1618,8 +1654,19 @@ export const register: Register = (on, options) => {
     const engineRows = tab === 'settings' ? await engineRowsOf($) : undefined
     const key = JSON.stringify([versions, engineRows, theme, columns, e.surface])
     const kept = lastDraw.find(key)
+    const offset = e.surface === 'desktop' ? e.props.scroll?.offset : undefined
     if (kept !== undefined) {
+      if (offset !== undefined && offset !== shownOffset) {
+        await scrollRest($, scroll, next.signal)
+        // An answer given up on was never shown.
+        if (!next.signal.aborted) {
+          shownOffset = offset
+        }
+      }
       return kept
+    }
+    if (offset !== undefined) {
+      shownOffset = offset
     }
     const [light, heavy, view, checks, answer, outbox, activity, settings] = [
       await read($, lightAtom),
