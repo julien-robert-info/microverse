@@ -161,29 +161,39 @@ control is `fix`.
 of Claude Desktop, and in a project with no orchestration profile it says so
 and points to `/microverse:init` instead. With a profile, the pane also opens
 at the start of a session on Desktop, on a terminal only `/board` opens it
-(the `board_autoopen` option changes this). The Cockpit tab shows three tiles (5-hour window,
-week, missions), each saying its state in a word and a colour, then the launch
-pace, the questions waiting on you, the missions, the running agents, the
-context and the series cost; the Usage tab shows the week's quota
-curve against the expected pace, the cost per mission and model, and recent
-agent runs. The header announces a quota promotion from 7 days before its start
-and shows it while it runs; the Usage curve then marks the part of the week it
-covers. The Settings tab lists the plugin options with the file each value
-comes from (`orch-config`), and edits the common ones in two steps: pick or type
-a value, then press `Apply`. The write goes through the same setting as
-`/config`, so it applies to every project; a value another file overrides, or a
-line the engine will not write, is shown read-only. Missions, questions and
-agents have their own lists and detail views. Pending questions are answered one
-after the other: one is open with its context and its options, the others take a
-row each, and picking an answer opens the next. `More context` shows the whole
-explanation, with the reason for the recommendation when the question's block
-gives one. On a question you pick an option or type your own words, and nothing
-leaves until you press `Send N answers`: the message then goes to this
-conversation, and each question shows how far it got (waiting, sent, read).
+(the `board_autoopen` option changes this).
+
+| Tab | Shows |
+|---|---|
+| Cockpit | three tiles (5-hour window, week, missions), the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents |
+| Missions | missions in progress and finished ones, latest first; what was merged since the last report |
+| Quota | the week's curve against the expected pace, how many agents fit, the context, the cost per mission and model |
+| Settings | the plugin options, each with its value and the file it comes from |
+
+A mission opens on a plain summary, its running agents, the decisions taken and
+a timeline; its design notes, agent runs and reviews have their own tabs. A
+tile's colour always comes with words saying the same thing.
+
+`Launch next`, `Pause`, `Report`, and `Instruct` on a mission card, send a
+message to this conversation; the button is replaced by the state of that
+message until it is read. While launches are paused, running agents finish and
+`Resume` takes the place of `Launch next` and `Pause`.
+
+Pending questions are answered one after the other: one is open with its context
+and its options, the others take a row each, and picking an answer opens the
+next. `More context` shows the whole explanation. You pick an option or type
+your own words, and nothing leaves until you press `Send N answers`: the message
+then goes to this conversation, and each question shows how far it got.
 Before Claude Code 2.1.354, or when a send is dropped, the
 answers are written in your input box for you to send. A send that cannot be
 confirmed is never repeated by itself: the Board offers to put it in the input
-box or to dismiss it. The mod is
+box or to dismiss it.
+
+The Settings tab edits the common options in two steps: pick or type a value,
+then press `Apply`. The write goes through the same setting as `/config`, so it
+applies to every project; a value another file overrides, or a line the engine
+will not write, is shown read-only. A quota promotion is announced from 7 days
+before its start and marked on the week's curve while it runs. The mod is
 inert in a project without `.claude/orchestration/profile.json`, except that it
 records the quota counters for `orch-quota` where no status line runs.
 
