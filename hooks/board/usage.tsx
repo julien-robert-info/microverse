@@ -41,6 +41,9 @@ import {
   ageNote,
   asOf,
   counterOf,
+  expectedOf,
+  gapOf,
+  gapWords,
   readingOf,
   runningOf,
   shownQuota,
@@ -483,8 +486,12 @@ export const renderUsage = (context: BoardContext) => {
         })
   const usedKnown = weekReading?.percent ?? history.at(-1)?.used
   const usedNow = usedKnown ?? 0
-  const expectedKnown = quota?.pace?.expected ?? pace?.expected
+  const expectedKnown = expectedOf(quota, weekReading) ?? pace?.expected
   const expected = Math.round(expectedKnown ?? 0)
+  const gapNote =
+    usedKnown === undefined || expectedKnown === undefined
+      ? undefined
+      : gapWords(gapOf(usedKnown, expectedKnown))
   // Without Svg the drawn curve is a sentence that already holds both figures.
   const isSentence = quota !== undefined && pace !== null && !hasSvg(ui)
   const weekFigures =
@@ -493,6 +500,7 @@ export const renderUsage = (context: BoardContext) => {
       : [
           `${Math.round(usedNow)} % used`,
           ...(expectedKnown === undefined ? [] : [`${expected} % expected`]),
+          ...(gapNote === undefined ? [] : [gapNote]),
         ].join(', ')
   const curve = (() => {
     if (quota === undefined || pace === null) {
@@ -503,7 +511,7 @@ export const renderUsage = (context: BoardContext) => {
     const promo = inForce?.counters.includes('seven-day') ? inForce : undefined
     const promoNote =
       promo === undefined ? '' : `, quota ${promoFactor(promo.factor)} until ${promoDate(promo.end)}`
-    const sentence = `${Math.round(usedNow)} % used, expected ${expected} %, target ${target} % at reset${promoNote}`
+    const sentence = `${Math.round(usedNow)} % used, expected ${expected} %${gapNote === undefined ? '' : ` (${gapNote})`}, target ${target} % at reset${promoNote}`
     const parts: Part[] = [
       { label: 'Used', value: 1, hue: PALETTE.accent },
       { label: 'Expected pace', value: 1, hue: PALETTE.text2 },

@@ -165,7 +165,7 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 
 | Tab | Shows |
 |---|---|
-| Cockpit | three tiles (5-hour window, week, missions), the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents |
+| Cockpit | three tiles (5-hour window, week with its points ahead of or behind the pace, missions), the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents |
 | Missions | missions in progress and finished ones, latest first; what was merged since the last report |
 | Quota | the week's curve against the expected pace, how many agents fit, the context, the cost per mission and model |
 | Settings | the plugin options, each with its value and the file it comes from |

@@ -366,7 +366,7 @@ for (const surface of SURFACES) {
   test(`T3 an empty history keeps the figures of the week and says there is no curve (${surface})`, async () => {
     const tree = draw(surface, { history: [] })
 
-    expect(texts(tree)).toContain('17 % used, 23 % expected')
+    expect(texts(tree)).toContain('17 % used, 23 % expected, 6 points behind pace')
     expect(texts(tree)).toContain('no curve yet: too few readings')
     expect(all(byKey(tree, 'curve')!).some(one => one.type === 'Svg')).toBe(false)
   })
@@ -374,7 +374,7 @@ for (const surface of SURFACES) {
   test(`T4 the week curve is an Svg with an alt on the desktop, a sentence in the terminal (${surface})`, async () => {
     const tree = draw(surface)
     const svg = all(tree).find(one => one.type === 'Svg')
-    const sentence = '17 % used, expected 23 %, target 98 % at reset'
+    const sentence = '17 % used, expected 23 % (6 points behind pace), target 98 % at reset'
 
     if (surface === 'desktop') {
       expect(svg).toBeDefined()
@@ -542,7 +542,7 @@ test('T8 the Usage tab has one refresh button and keeps the tab keys; the Cockpi
 
 // E33l-B: one live reading for the Cockpit and Usage, and the age of a stale one.
 const LIVE_FIVE = { kind: 'five_hour', percentUsed: 7, resetsAt: '2026-01-01T22:40:00Z' }
-const LIVE_WEEK = { kind: 'seven_day', percentUsed: 41, resetsAt: '2026-01-04T09:00:00Z' }
+const LIVE_WEEK = { kind: 'seven_day', percentUsed: 41, resetsAt: '2026-01-02T09:20:00Z' }
 const hhmm = (ms: number) =>
   `${String(new Date(ms).getHours()).padStart(2, '0')}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`
 
@@ -600,8 +600,8 @@ for (const surface of SURFACES) {
   test(`E33l-B-T6 the week sentence uses the live 41 %, the points stay the history (${surface})`, async () => {
     const [live, history] =
       surface === 'desktop'
-        ? [/This week 41 % used, 23 % expected/, /This week 17 % used, 23 % expected/]
-        : [/41 % used, expected/, /17 % used, expected/]
+        ? [/This week 41 % used, 23 % expected, 18 points ahead of pace/, /This week 17 % used, 23 % expected, 6 points behind pace/]
+        : [/41 % used, expected 23 % \(18 points ahead of pace\)/, /17 % used, expected 23 % \(6 points behind pace\)/]
 
     expect(texts(draw(surface, { live: [LIVE_WEEK] })).join(' ')).toMatch(live)
     expect(texts(draw(surface)).join(' ')).toMatch(history)
@@ -786,7 +786,7 @@ for (const surface of SURFACES) {
   })
 
   test(`E49d2-T7 the curve sentence says the promotion, with the full date beyond a week (${surface})`, async () => {
-    const sentence = `17 % used, expected 23 %, target 98 % at reset, quota x2 until ${DATE}`
+    const sentence = `17 % used, expected 23 % (6 points behind pace), target 98 % at reset, quota x2 until ${DATE}`
     const tree = draw(surface, promoScene({ at: PROMO_END - 10 * DAY }))
 
     if (surface === 'desktop') {

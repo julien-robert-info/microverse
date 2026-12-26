@@ -7,6 +7,7 @@ import type {
   LightRateLimit,
   QuotaCounter,
   QuotaJson,
+  QuotaMetered,
   QuotaRead,
   QuotaSent,
 } from '../../types/board'
@@ -156,6 +157,34 @@ export const ageNote = (reading: Reading, isKept = false): string | null =>
   reading.source === 'counter' && (isKept || reading.age > STALE_READING_MS)
     ? `reading ${ageOf(Math.max(0, reading.age))} old`
     : null
+
+const DAY_MS = 24 * 3_600_000
+
+// The usage expected by now, unless a live reading is already in the window
+// after the one it was computed for.
+export const expectedOf = (
+  quota: QuotaMetered | undefined,
+  reading: Reading | undefined,
+): number | undefined => {
+  const expected = quota?.pace?.expected
+  const computedFor = quota?.counters.week?.resetsAt
+  const isPast =
+    reading?.resetsAt !== undefined &&
+    computedFor !== undefined &&
+    reading.resetsAt - computedFor > DAY_MS
+
+  return expected === undefined || !Number.isFinite(expected) || isPast ? undefined : expected
+}
+
+// Points of the week ahead of (positive) or behind the expected usage, from the
+// rounded figures, so that the gap is the difference the reader sees.
+export const gapOf = (used: number, expected: number): number =>
+  Math.round(used) - Math.round(expected)
+
+export const gapWords = (gap: number): string =>
+  gap === 0
+    ? 'on pace'
+    : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'point' : 'points'} ${gap > 0 ? 'ahead of' : 'behind'} pace`
 
 export type Running = { total: number; isStale: boolean; at: number | undefined }
 
