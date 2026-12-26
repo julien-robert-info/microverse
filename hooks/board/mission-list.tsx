@@ -59,13 +59,17 @@ export const stateOfMission = (view: MissionView, questions: string[]): MissionS
   }
 }
 
-// The mission a question belongs to is the one its notes file is named after.
+// The mission a question belongs to is the one its notes file is named after,
+// or the ones whose line names the question.
 const questionsOf = (pending: PendingQuestion[], view: MissionView, views: MissionView[]) =>
   pending
     .filter(one => {
       const file = one.file?.split(/[\\/]/).pop() ?? ''
 
-      return file !== '' && rowOfText(file, views.map(each => each.row)) === view.row.id
+      return (
+        (file !== '' && rowOfText(file, views.map(each => each.row)) === view.row.id) ||
+        new RegExp(`\\b${one.id}\\b`).test(view.row.title)
+      )
     })
     .map(one => one.id)
 
@@ -73,7 +77,7 @@ export type Standing = { view: MissionView; standing: MissionState }
 
 export const standingsOf = (board: BoardData): { all: Standing[]; loose: number } => {
   const { views, loose } = viewsOf(board)
-  const pending = board.light?.state?.value?.pending ?? []
+  const pending = board.light?.questions?.pending ?? []
 
   return {
     all: views.map(view => ({ view, standing: stateOfMission(view, questionsOf(pending, view, views)) })),
@@ -190,16 +194,24 @@ export const renderMissionButtons = (context: BoardContext, id: string, isDetail
 export const progressOf = (view: MissionView) =>
   Math.round(((Math.max(0, STEP_AT[view.column]) + 1) * 100) / STEPS.length)
 
+// Where a mission stands, in words: its state and for how long, the questions
+// that hold it, its checks.
+export const captionOf = (context: BoardContext, { view, standing }: Standing) => {
+  const since = agentFor(context, view)
+
+  return [
+    since === null ? standing.word : `${standing.word}, ${since}`,
+    standing.waitsFor.length > 0 ? standing.waitsFor.join(', ') : null,
+    checkOf(context, view),
+  ]
+    .filter(part => part !== null)
+    .join(' · ')
+}
+
 const missionCard = (context: BoardContext, one: Standing, width: number) => {
   const { ui } = context
   const { Box, Text } = ui
   const { view, standing } = one
-  const since = agentFor(context, view)
-  const caption = [
-    since === null ? standing.word : `${standing.word}, ${since}`,
-    standing.waitsFor.length > 0 ? standing.waitsFor.join(', ') : null,
-    checkOf(context, view),
-  ].filter(part => part !== null)
   const inner = innerOf(ui, width)
   // The gauge takes a little under half of the row, the words the rest.
   const cells = Math.max(6, Math.floor(inner.cells * 0.42))
@@ -219,7 +231,7 @@ const missionCard = (context: BoardContext, one: Standing, width: number) => {
               </Box>
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text {...roleProps(ui, 'caption')} wrap="truncate">
-                  {caption.join(' · ')}
+                  {captionOf(context, one)}
                 </Text>
               </Box>
             </Box>

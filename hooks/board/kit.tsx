@@ -88,7 +88,7 @@ const surfaces = (look: Look) =>
 
 // A background that follows the theme: absent when the theme is unknown.
 const paint = (look: Look, hex: string) => (look.theme === null ? {} : { backgroundColor: hex })
-const tinted = (look: Look, hue: string) => paint(look, tint(hue, 0.15, surfaces(look).card))
+const tinted = (look: Look, hue: string) => paint(look, tint(hue, 0.15, surfaces(look).base))
 
 export const isDesktop = (ui: BoardUi) => lookOf(ui).surface === 'desktop'
 
@@ -105,7 +105,7 @@ export const cardPad = (ui: BoardUi) => ({
 const edgeOf = (ui: BoardUi, hue: string) => {
   const look = lookOf(ui)
 
-  return isDesktop(ui) && look.theme !== null ? tint(hue, 0.4, surfaces(look).card) : hue
+  return isDesktop(ui) && look.theme !== null ? tint(hue, 0.4, surfaces(look).base) : hue
 }
 
 // A neutral card on a desktop: the host's own border is brighter than a tinted one.

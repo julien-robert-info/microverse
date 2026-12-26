@@ -23,7 +23,7 @@ import {
   type Look,
 } from './kit'
 import { readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
-import { renderMissionDetail } from './missions'
+import { renderMissionDetail } from './mission-detail'
 import { renderGestures } from './gestures'
 import { renderQuestionDetail, renderQuestions } from './questions'
 import {
@@ -361,7 +361,7 @@ export const renderCockpit = (context: CockpitContext) => {
   })
 
   const tiles = (
-    <Box flexDirection={inRow && !isOff ? 'row' : 'column'} gap={inRow && !isOff ? gap : 0} minWidth={0}>
+    <Box flexDirection={inRow && !isOff ? 'row' : 'column'} gap={inRow && !isOff ? gap : air(ui, 0.8)} minWidth={0}>
       {isOff ? (
         <Text dimColor>{`Quota off: ${quota.reason}`}</Text>
       ) : (
@@ -503,7 +503,7 @@ export const renderCockpit = (context: CockpitContext) => {
   )
 
   const cockpit = (
-    <Box flexDirection="column" gap={1}>
+    <Box flexDirection="column" gap={1 + air(ui, 0.3)}>
       {tiles}
       {gestures}
       {renderQuestions(mainContext)}
@@ -526,9 +526,17 @@ export const renderCockpit = (context: CockpitContext) => {
       cockpit
     )
 
+  const close =
+    detail === null
+      ? null
+      : Action(ui, {
+          keyName: isWide ? 'detail:close' : 'detail:back',
+          label: isWide ? 'Close' : 'Back',
+          onPress: () => actions.closeDetail(),
+        })
   const drawer =
     detail === null ? null : detail.kind === 'mission' ? (
-      renderMissionDetail(drawerContext)
+      renderMissionDetail(drawerContext, close)
     ) : detail.kind === 'question' ? (
       renderQuestionDetail(drawerContext)
     ) : detail.kind === 'agent' ? (
@@ -563,7 +571,7 @@ export const renderCockpit = (context: CockpitContext) => {
               width={drawerColumns}
               flexShrink={0}
             >
-              {Action(ui, { keyName: 'detail:close', label: 'Close', onPress: () => actions.closeDetail() })}
+              {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
               {drawer}
             </Box>
           )}
@@ -574,7 +582,7 @@ export const renderCockpit = (context: CockpitContext) => {
         </Box>
       ) : (
         <Box key="layout:detail" flexDirection="column" gap={1}>
-          {Action(ui, { keyName: 'detail:back', label: 'Back', onPress: () => actions.closeDetail() })}
+          {detail.kind !== 'mission' && <Box flexDirection="row">{close}</Box>}
           {drawer}
         </Box>
       )}
