@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: pending questions are answered one after the other. One question is open with its context and options, the others take a row each, and an answer opens the next one. On Desktop and terminal the whole option tile and the whole row can be pressed. `More context` opens the full explanation, now with the reason for the recommendation.
+
 - Board: the quota is read on its own, so it shows without waiting for `orch-status` and stays on screen when that script is slow or fails. The quota tiles say `Loading…` until a read answers, `Read failed` with its reason when it does not, and a failed read keeps the last value with its age.
 
 - Quota: the readings, history and `--none` marker of the quoca plugin (`~/.claude/quoca/`) count too; nothing is written or deleted there. The installed status line is now version 3, so a command replaces the previous copy.
