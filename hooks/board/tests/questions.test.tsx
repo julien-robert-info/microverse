@@ -63,6 +63,7 @@ const status = () =>
   })
 
 type Fill = { text: string; mode: string | undefined }
+type Sent = { text: string; asUser?: boolean; consent?: string; origin?: unknown; turnId?: string }
 
 // The engine resolves a path against the host (a drive letter and backslashes
 // on Windows): files are keyed by their POSIX spelling.
@@ -74,10 +75,35 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   const files: Record<string, string> = Object.fromEntries(
     Object.entries(initial).map(([name, text]) => [`${ROOT}/${name}`, text]),
   )
-  const box = { draft: '', isBroken: false, fills: [] as Fill[], result: { isFilled: true } as { isFilled: boolean; refusal?: string } }
+  const box = {
+    draft: '',
+    isBroken: false,
+    fills: [] as Fill[],
+    result: { isFilled: true } as { isFilled: boolean; refusal?: string },
+    reads: 0,
+    // A release that only fills, unless a test says otherwise; `null` cannot
+    // be read.
+    version: '2.1.306' as string | null,
+    // Every message that reached the engine, and how it answers.
+    sends: [] as Sent[],
+    submit: undefined as ((e: Sent) => Promise<unknown> | unknown) | undefined,
+    // What happens in the session while the box is read or written, once.
+    onRead: undefined as (() => Promise<void>) | undefined,
+    onFill: undefined as (() => Promise<void>) | undefined,
+    status: 'busy' as 'busy' | 'idle',
+  }
 
+  on('session.version', () => {
+    if (box.version === null) {
+      throw new Error('no version')
+    }
+
+    return { value: { version: box.version } }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('classic.SessionStart', () => ({}) as never)
   on('session.root', () => ({ value: ROOT }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('fs.exists', (_, e) => ({ value: e.path.endsWith('profile.json') || norm(e.path) in files }))
@@ -117,8 +143,19 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
         ? run('')
         : run(status()),
   )
-  on('prompt.read', () => ({ value: { text: box.draft, cursor: box.draft.length } }))
-  on('prompt.fill', (_, e) => {
+  on('session.info', () => ({ value: { state: { status: box.status } } }) as never)
+  on('prompt.read', async () => {
+    box.reads += 1
+    const meanwhile = box.onRead
+    box.onRead = undefined
+    await meanwhile?.()
+
+    return { value: { text: box.draft, cursor: box.draft.length } }
+  })
+  on('prompt.fill', async (_, e) => {
+    const meanwhile = box.onFill
+    box.onFill = undefined
+    await meanwhile?.()
     box.fills.push({ text: e.text, mode: e.mode })
     if (box.result.isFilled) {
       box.draft = e.text
@@ -128,13 +165,18 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   })
   // The box is emptied by the send, after the hooks ran.
   on('prompt.submit', (_, e) => {
+    const sent = e as unknown as Sent
+    box.sends.push(sent)
+    if (box.submit !== undefined) {
+      return box.submit(sent) as never
+    }
     box.draft = ''
 
     return e
   })
-  mock.clock(on, { now: START })
+  const clock = mock.clock(on, { now: START })
 
-  return { files, box }
+  return { files, box, clock }
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 30))
@@ -159,6 +201,9 @@ const press = async (ui: Mounted, key: string) => {
   await ui.press({ key })
   await settle()
 }
+
+// Where a question's answer stands, as its card says it; absent when not sent.
+const stateShown = async (ui: Mounted, id: string) => (await ui.find({ key: `state:${id}` }))?.text
 
 const STATE = (...bullets: string[]) =>
   ['# État', '', '## Questions à Alex', '', ...bullets, '', '## Suite', '', '- Q99 hors section', ''].join('\n')
@@ -271,14 +316,14 @@ for (const surface of SURFACES) {
     const { box } = await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
     const ui = await $.ui.mount(pane(surface, WIDE))
 
-    expect(await has(ui, 'fill:answers')).toBe(false)
+    expect(await has(ui, 'send:answers')).toBe(false)
     await press(ui, 'answer:Q37:a')
     expect(box.fills).toEqual([])
-    expect((await ui.find({ key: 'fill:answers' }))?.text).toBe('Fill 1 answer')
-    await press(ui, 'fill:answers')
+    expect((await ui.find({ key: 'send:answers' }))?.text).toBe('Send 1 answer')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([{ text: 'Q37 a', mode: 'replace' }])
     expect(await shows(ui, /^1 answer waits in your input box: press Enter there to send it.$/)).toBe(true)
-    expect(await has(ui, 'fill:answers')).toBe(false)
+    expect(await has(ui, 'send:answers')).toBe(false)
     expect(await has(ui, 'answer:Q37:a')).toBe(true)
     await ui.unmount()
   })
@@ -291,7 +336,7 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'free:Q37', text: `oui\u0007 mais\nplus tard​${'x'.repeat(600)}` })
     await settle()
     expect(box.fills).toEqual([])
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toHaveLength(1)
     const text = box.fills[0].text
     expect(text.startsWith('Q37 oui mais plus tard')).toBe(true)
@@ -346,7 +391,7 @@ for (const surface of SURFACES) {
 
     await press(ui, 'answer:Q96:c')
     await press(ui, 'answer:Q97:a')
-    await Promise.all([ui.press({ key: 'fill:answers' }), ui.press({ key: 'fill:answers' })])
+    await Promise.all([ui.press({ key: 'send:answers' }), ui.press({ key: 'send:answers' })])
     await settle()
     expect(box.fills).toEqual([{ text: 'Q96 c, Q97 a', mode: 'replace' }])
     await ui.unmount()
@@ -360,12 +405,12 @@ for (const surface of SURFACES) {
     // refusals carry one), so the cause reaching the panel here is "unknown".
     box.result = { isFilled: false, refusal: 'dialog' }
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(await shows(ui, /did not take the text/)).toBe(true)
-    expect(await has(ui, 'fill:answers')).toBe(true)
+    expect(await has(ui, 'send:answers')).toBe(true)
     expect(await shows(ui, /answer waits in your input box/)).toBe(false)
     box.result = { isFilled: true }
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills.map(one => one.text)).toEqual(['Q37 a', 'Q37 a'])
     expect(await shows(ui, /^1 answer waits in your input box/)).toBe(true)
     await ui.unmount()
@@ -377,11 +422,11 @@ for (const surface of SURFACES) {
 
     box.draft = 'half typed'
     await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([])
     expect(await shows(ui, /holds a draft/)).toBe(true)
     box.draft = ''
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([{ text: 'Q37 a', mode: 'replace' }])
     await ui.unmount()
   })
@@ -394,30 +439,10 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'free:Q37', text: '\u0007​ \n' })
     await settle()
     expect(box.fills).toEqual([])
-    expect(await has(ui, 'fill:answers')).toBe(false)
+    expect(await has(ui, 'send:answers')).toBe(false)
     await ui.unmount()
   })
 
-  test(`A5 the question can be answered again once the state file changed (${surface})`, async ($, on) => {
-    const { box, files } = await start($, on, {
-      'CLAUDE.local.md': M10,
-      'notes/E9.md': BLOCK('Q37', RECOMMENDED),
-    })
-    const ui = await $.ui.mount(pane(surface, WIDE))
-
-    await press(ui, 'answer:Q37:a')
-    await press(ui, 'fill:answers')
-    expect(box.fills).toHaveLength(1)
-    await $.prompt.submit({ text: 'Q37 a' })
-    await settle()
-    expect(await shows(ui, /^Q37 was sent\.$/)).toBe(true)
-    files[`${ROOT}/CLAUDE.local.md`] = `${M10}\n- Q37 reste ouverte\n`
-    await press(ui, 'refresh')
-    await press(ui, 'answer:Q37:c')
-    await press(ui, 'fill:answers')
-    expect(box.fills.map(one => one.text)).toEqual(['Q37 a', 'Q37 c'])
-    await ui.unmount()
-  })
 }
 
 test('the state file bullets: several questions in one bullet, a word as an answer', () => {
@@ -478,7 +503,7 @@ const TWO = {
 
 const answer = async (ui: Mounted, id: string, letter: string) => {
   await press(ui, `answer:${id}:${letter}`)
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
 }
 
 const texts = (box: { fills: Fill[] }) => box.fills.map(one => one.text)
@@ -521,7 +546,7 @@ test('B3 a typed box is refused and nothing moves', async ($, on) => {
   expect(await shows(ui, /holds a draft/)).toBe(true)
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
   // The refused pick is kept.
-  expect((await ui.find({ key: 'fill:answers' }))?.text).toBe('Fill 1 answer')
+  expect((await ui.find({ key: 'send:answers' }))?.text).toBe('Send 1 answer')
   await ui.unmount()
 })
 
@@ -544,8 +569,8 @@ test('B5 sending both tokens marks both as sent and clears the list', async ($, 
   await answer(ui, 'Q97', 'b')
   await $.prompt.submit({ text: 'Q96 a, Q97 b' })
   await settle()
-  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
-  expect(await shows(ui, /^Q97 was sent\.$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
   expect(await shows(ui, /answers? waits?/)).toBe(false)
   await ui.unmount()
   expect(box.fills).toHaveLength(2)
@@ -559,7 +584,7 @@ test('B6 sending one token only leaves the other answerable once the box is empt
   await answer(ui, 'Q97', 'b')
   await $.prompt.submit({ text: 'Q96 a' })
   await settle()
-  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await has(ui, 'answer:Q97:b')).toBe(true)
   await answer(ui, 'Q97', 'a')
   expect(texts(box).at(-1)).toBe('Q97 a')
@@ -574,7 +599,7 @@ test('B7 a box emptied by hand marks nothing and the next answer starts clean', 
   box.draft = ''
   await answer(ui, 'Q97', 'b')
   expect(texts(box)).toEqual(['Q96 a', 'Q97 b'])
-  expect(await shows(ui, /was sent/)).toBe(false)
+  expect(await has(ui, 'state:Q96')).toBe(false)
   await ui.unmount()
 })
 
@@ -586,7 +611,7 @@ test('B8 a free answer with a comma and a Q id inside is one token on its own li
   await press(ui, 'open:question:Q97')
   await ui.input({ key: 'free:Q97', text: 'no, see Q96 b' })
   await settle()
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   // The box may hand its line ends back as CRLF: still ours.
   box.draft = 'Q96 a\r\nQ97 no, see Q96 b'
   await answer(ui, 'Q96', 'c')
@@ -602,7 +627,7 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
       fill: async (one: { text: string }) => (seen.push(one.text), { isFilled: true }),
     },
   }
-  const out = await fillAnswer($ as never, { sent: [] }, [
+  const out = await fillAnswer($ as never, {}, [
     { question: 'Q96', token: 'Q96 a' },
   ])
 
@@ -789,7 +814,7 @@ test('B10 prompt.submit never blocks: odd events pass, meta and commands are ign
   await $.prompt.submit({ text: 'Q96 a', command: 'board' } as never)
   await $.prompt.submit({ text: '' })
   await settle()
-  expect(await shows(ui, /was sent/)).toBe(false)
+  expect(await has(ui, 'state:Q96')).toBe(false)
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
   await ui.unmount()
 })
@@ -806,10 +831,10 @@ test('B12 the recommended picks fill at once and respect a draft', async ($, on)
 
   box.draft = 'typing'
   await press(ui, 'choose:recommended')
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   box.draft = ''
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([{ text: 'Q96 a, Q97 b', mode: 'replace' }])
   await ui.unmount()
 })
@@ -844,7 +869,7 @@ const free = async (ui: Mounted, id: string, text: string) => {
   await settle()
 }
 
-const label = async (ui: Mounted) => (await ui.find({ key: 'fill:answers' }))?.text
+const label = async (ui: Mounted) => (await ui.find({ key: 'send:answers' }))?.text
 
 for (const surface of SURFACES) {
   test(`M10a T1 picks are removed and replaced, then filled at once in the order picked (${surface})`, async ($, on) => {
@@ -856,13 +881,13 @@ for (const surface of SURFACES) {
     await free(ui, 'Q98', 'plus tard')
     expect(await shows(ui, /^● plus tard$/)).toBe(true)
     await press(ui, 'answer:Q99:a')
-    expect(await label(ui)).toBe('Fill 4 answers')
+    expect(await label(ui)).toBe('Send 4 answers')
     // The same option again removes the pick, another one replaces it.
     await press(ui, 'answer:Q99:a')
     await press(ui, 'answer:Q97:a')
-    expect(await label(ui)).toBe('Fill 3 answers')
+    expect(await label(ui)).toBe('Send 3 answers')
     expect(box.fills).toEqual([])
-    await press(ui, 'fill:answers')
+    await press(ui, 'send:answers')
     expect(box.fills).toEqual([{ text: 'Q96 a\nQ97 a\nQ98 plus tard', mode: 'replace' }])
     expect(await label(ui)).toBeUndefined()
     await ui.unmount()
@@ -875,15 +900,15 @@ test('M10a T1 words and an option replace each other, and Remove drops the words
 
   await press(ui, 'answer:Q97:b')
   await free(ui, 'Q97', 'ni l’un ni l’autre')
-  expect(await label(ui)).toBe('Fill 1 answer')
+  expect(await label(ui)).toBe('Send 1 answer')
   expect((await ui.find({ key: 'answer:Q97:b' }))?.text).toBe('b')
   await press(ui, 'answer:Q97:a')
   expect(await shows(ui, /^● ni/)).toBe(false)
   await free(ui, 'Q98', 'à voir')
-  expect(await label(ui)).toBe('Fill 2 answers')
+  expect(await label(ui)).toBe('Send 2 answers')
   await press(ui, 'remove:Q98')
   expect(await shows(ui, /^● à voir$/)).toBe(false)
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box)).toEqual(['Q97 a'])
   await ui.unmount()
 })
@@ -897,9 +922,9 @@ test('M10a T2 Choose all recommended leaves a pick made and a question already s
   await settle()
   await press(ui, 'answer:Q96:c')
   await press(ui, 'choose:recommended')
-  expect(await label(ui)).toBe('Fill 3 answers')
+  expect(await label(ui)).toBe('Send 3 answers')
   expect(texts(box)).toEqual(['Q98 b'])
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box).at(-1)).toBe('Q96 c, Q97 b, Q99 b')
   // What waits in the box is answered too: nothing is left to recommend.
   expect(await has(ui, 'choose:recommended')).toBe(false)
@@ -915,7 +940,7 @@ test('M10a T3 an option gone from the notes is left out and said, the others go'
   await press(ui, 'answer:Q96:c')
   await press(ui, 'answer:Q97:b')
   files[`${ROOT}/notes/E10.md`] = WITHOUT_B
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box)).toEqual(['Q96 c'])
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
   expect(await label(ui)).toBeUndefined()
@@ -931,14 +956,14 @@ test('M10a T3 nothing left fills nothing, whether the option or the question is 
 
   await press(ui, 'answer:Q97:b')
   files[`${ROOT}/notes/E10.md`] = WITHOUT_B
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
   expect(await label(ui)).toBeUndefined()
 
   await press(ui, 'answer:Q96:a')
   files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q97 (notes/E10.md) : deux')
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /^Q96 changed: choose again$/)).toBe(true)
   await ui.unmount()
@@ -952,11 +977,11 @@ test('M10a T3 a draft keeps the good picks while the stale one is said', async (
   await press(ui, 'answer:Q97:b')
   files[`${ROOT}/notes/E10.md`] = WITHOUT_B
   box.draft = 'half typed'
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /holds a draft/)).toBe(true)
   expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
-  expect(await label(ui)).toBe('Fill 1 answer')
+  expect(await label(ui)).toBe('Send 1 answer')
   await ui.unmount()
 })
 
@@ -977,7 +1002,7 @@ test('a one-letter free answer waiting in the box is not taken for an option', a
   const ui = await $.ui.mount(pane('desktop', WIDE))
 
   await free(ui, 'Q96', 'y')
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   await answer(ui, 'Q97', 'a')
   expect(texts(box)).toEqual(['Q96 y', 'Q96 y, Q97 a'])
   expect(await shows(ui, /changed: choose again/)).toBe(false)
@@ -990,12 +1015,12 @@ test('a state file that cannot be read again fills nothing and keeps the picks',
 
   await press(ui, 'answer:Q96:a')
   box.isBroken = true
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(box.fills).toEqual([])
   expect(await shows(ui, /could not be read again/)).toBe(true)
-  expect(await label(ui)).toBe('Fill 1 answer')
+  expect(await label(ui)).toBe('Send 1 answer')
   box.isBroken = false
-  await press(ui, 'fill:answers')
+  await press(ui, 'send:answers')
   expect(texts(box)).toEqual(['Q96 a'])
   await ui.unmount()
 })
@@ -1008,7 +1033,7 @@ test('sending a question drops the pick made for it meanwhile', async ($, on) =>
   await press(ui, 'answer:Q96:b')
   await $.prompt.submit({ text: 'Q96 a' })
   await settle()
-  expect(await shows(ui, /^Q96 was sent\.$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await label(ui)).toBeUndefined()
   await ui.unmount()
 })
@@ -1021,8 +1046,8 @@ test('on a narrow pane a pick made in the list is filled from another question�
   await press(ui, 'open:question:Q97')
   expect(await has(ui, 'answer:Q96:a')).toBe(false)
   await press(ui, 'answer:Q97:a:detail')
-  expect((await ui.find({ key: 'fill:answers:detail' }))?.text).toBe('Fill 2 answers')
-  await press(ui, 'fill:answers:detail')
+  expect((await ui.find({ key: 'send:answers:detail' }))?.text).toBe('Send 2 answers')
+  await press(ui, 'send:answers:detail')
   expect(texts(box)).toEqual(['Q96 a, Q97 a'])
   await ui.unmount()
 })
@@ -1034,7 +1059,7 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
 
     await press(ui, 'answer:Q96:a')
     await free(ui, 'Q97', 'plus tard')
-    for (const key of ['fill:answers', 'fill:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
+    for (const key of ['send:answers', 'send:answers:detail', 'remove:Q97', 'remove:Q97:detail']) {
       expect(await has(ui, key)).toBe(true)
     }
     await ui.unmount()
@@ -1059,20 +1084,56 @@ test('M10a T12 the list and the detail drawn together share no key, with or with
       ).map(one => String(one.node.props?.key)),
     )
 
-    expect(keys).toEqual(expect.arrayContaining(['fill:answers', 'fill:answers:detail', 'remove:Q38']))
+    expect(keys).toEqual(expect.arrayContaining(['send:answers', 'send:answers:detail', 'remove:Q38']))
     expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
     expect(keys.includes('free:Q37')).toBe(!('Input' in components))
   }
 })
 
-test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', () => {
-  for (const render of [renderQuestions, renderQuestionDetail]) {
-    const tree = direct('desktop', render, 40, { pending: { question: 'Q37', option: 'a' }, sent: [] })
-    const buttons = collect(tree, node => node.type === 'Button').map(one => String(one.node.props?.key))
+test('T12 sends waiting on a tap draw with no key twice, list and detail, with or without Input', () => {
+  const line = (id: string, question: string, stage: 'unconfirmed' | 'sent') => ({
+    id,
+    kind: 'answers',
+    text: `${question} a`,
+    answers: [{ question, token: `${question} a`, option: 'a' }],
+    at: 1,
+    stage,
+  })
+  const outbox = { items: [line('l1', 'Q37', 'unconfirmed'), line('l2', 'Q38', 'sent')] }
+  for (const surface of ['terminal', 'desktop'] as const) {
+    for (const components of [{}, { Input: undefined }] as Record<string, never>[]) {
+      const keys = [renderQuestions, renderQuestionDetail].flatMap(render =>
+        collect(
+          direct(surface, render, 160, { sent: [] }, { components, outbox }),
+          node => node.type === 'Button' || node.type === 'Input',
+        ).map(one => String(one.node.props?.key)),
+      )
 
-    expect(buttons.some(key => key.startsWith('answer:Q37:a'))).toBe(true)
-    expect(buttons.some(key => key.startsWith('fill:') || key.startsWith('remove:'))).toBe(false)
-    expect(collect(tree, node => node.type === 'Text' && textOf(node).startsWith('●'))).toEqual([])
+      expect(keys).toEqual(
+        expect.arrayContaining(['putinbox:l1', 'dismiss:l1', 'dismiss:l2', 'putinbox:l1:detail', 'dismiss:l1:detail']),
+      )
+      expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([])
+    }
+  }
+})
+
+test('M10a T13 a value of the answer-1 shape, without picks, draws as no pick', () => {
+  // The answer-1 and answer-2 shapes; the board carries no outbox at all.
+  const filled = [{ question: 'Q12', option: 'b', token: 'Q12 b' }]
+  const old = [
+    { pending: { question: 'Q37', option: 'a' }, sent: [] },
+    { pending: null, sent: [] },
+    { picks: [], sent: ['Q12@s'], answers: filled, filled: 'Q12 b', refusal: null },
+  ]
+  for (const answered of old) {
+    for (const render of [renderQuestions, renderQuestionDetail]) {
+      const tree = direct('desktop', render, 40, answered)
+      const buttons = collect(tree, node => node.type === 'Button').map(one => String(one.node.props?.key))
+
+      expect(buttons.some(key => key.startsWith('answer:Q37:a'))).toBe(true)
+      expect(buttons.some(key => key.startsWith('send:') || key.startsWith('remove:'))).toBe(false)
+      expect(collect(tree, node => node.type === 'Text' && textOf(node).startsWith('●'))).toEqual([])
+    }
   }
 })
 
@@ -1116,7 +1177,7 @@ const direct = (
   render: typeof renderQuestions,
   columns = 40,
   answered: Record<string, unknown> = { sent: [] },
-  extra: { components?: Record<string, string>; block?: Record<string, unknown> } = {},
+  extra: { components?: Record<string, string>; block?: Record<string, unknown>; outbox?: unknown } = {},
 ) => {
   const ui = withLook(
     { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input', ...extra.components } as never,
@@ -1155,6 +1216,7 @@ const direct = (
       },
       view: { tab: 'cockpit', detail: { kind: 'question', id: 'Q37' }, toggled: [] },
       answer: answered,
+      outbox: extra.outbox,
     },
   } as never) as Node
 }
@@ -1280,3 +1342,551 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+
+// ---- Sending from the Board (E33m-M10b) ------------------------------------
+
+const RECENT = '2.1.354'
+
+const recent = async ($: Kit[0], on: Kit[1], initial: Record<string, string> = TWO) => {
+  const seen = await start($, on, initial)
+  seen.box.version = RECENT
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  return { ...seen, ui }
+}
+
+const pickAndSend = async (ui: Mounted, id = 'Q96', letter = 'a') => {
+  await press(ui, `answer:${id}:${letter}`)
+  await press(ui, 'send:answers')
+}
+
+// A call that answers only when the test says.
+const held = (box: { submit: ((e: Sent) => unknown) | undefined }) => {
+  const call = { resolve: () => {}, reject: () => {} }
+  box.submit = e =>
+    new Promise((resolve, reject) => {
+      call.resolve = () => resolve(e)
+      call.reject = () => reject(new Error('gone'))
+    })
+
+  return call
+}
+
+const turn = async ($: Kit[0], turnId: string, text: string, extra: object = {}) => {
+  await $.turn.start({ turnId, text, ...extra } as never)
+  await settle()
+}
+
+const end = async ($: Kit[0], turnId: string) => {
+  await $.turn.complete({ ...done(), turnId })
+  await settle()
+}
+
+const buttonKey = async (ui: Mounted, text: string) =>
+  String((await ui.find({ type: 'Button', text }))?.key)
+
+test('T3 an option gone before a direct send is left out; with nothing left there is no call', async ($, on) => {
+  const { ui, box, files } = await recent($, on)
+
+  await press(ui, 'answer:Q96:c')
+  await press(ui, 'answer:Q97:b')
+  files[`${ROOT}/notes/E10.md`] = WITHOUT_B
+  await press(ui, 'send:answers')
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 c'])
+  expect(await shows(ui, /^Q97 changed: choose again$/)).toBe(true)
+
+  await press(ui, 'answer:Q97:a')
+  files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q96 (notes/E9.md) : un')
+  await press(ui, 'send:answers')
+  expect(box.sends).toHaveLength(1)
+  expect(box.fills).toEqual([])
+  await ui.unmount()
+})
+
+test('T4 a double press sends once, as the user', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await press(ui, 'answer:Q96:a')
+  await press(ui, 'answer:Q97:b')
+  await Promise.all([ui.press({ key: 'send:answers' }), ui.press({ key: 'send:answers' })])
+  await settle()
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 a, Q97 b'])
+  expect(box.sends[0].origin).toMatchObject({ kind: 'plugin', asUser: true })
+  expect(box.fills).toEqual([])
+  await ui.unmount()
+})
+
+const VERSIONS: [string | null, boolean][] = [
+  ['2.1.306', false],
+  ['2.1.353', false],
+  ['2.1.354', true],
+  ['2.2.0', true],
+  ['2.1.354-dev', true],
+  ['', false],
+  [null, false],
+]
+
+for (const [version, isDirect] of VERSIONS) {
+  test(`T5 version ${JSON.stringify(version)} ${isDirect ? 'sends' : 'fills the input box'}`, async ($, on) => {
+    const { ui, box } = await recent($, on)
+    box.version = version
+
+    await press(ui, 'answer:Q96:a')
+    expect(await shows(ui, /^Goes to this conversation$/)).toBe(true)
+    await press(ui, 'send:answers')
+    expect(box.sends.map(one => one.text)).toEqual(isDirect ? ['Q96 a'] : [])
+    expect(texts(box)).toEqual(isDirect ? [] : ['Q96 a'])
+    await ui.unmount()
+  })
+}
+
+test('T6 a dropped send goes to the input box and says why', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+
+  await pickAndSend(ui)
+  expect(box.sends).toHaveLength(1)
+  expect(box.fills).toEqual([{ text: 'Q96 a', mode: 'replace' }])
+  expect(await shows(ui, /^The send was dropped: busy$/)).toBe(true)
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('T6 a dropped send leaves a draft alone and gives the picks back', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+  box.draft = 'half typed'
+
+  await pickAndSend(ui)
+  expect(box.fills).toEqual([])
+  expect(box.draft).toBe('half typed')
+  expect(await shows(ui, /holds a draft/)).toBe(true)
+  expect(await shows(ui, /^The send was dropped: busy$/)).toBe(true)
+  expect(await label(ui)).toBe('Send 1 answer')
+  await ui.unmount()
+})
+
+test('T6 a rejected call fills nothing and sends nothing again, until the user says so', async ($, on) => {
+  const { ui, box, clock } = await recent($, on)
+  box.submit = () => {
+    throw new Error('gone')
+  }
+
+  await pickAndSend(ui)
+  await clock.advance(120_000)
+  await settle()
+  expect(box.sends).toHaveLength(1)
+  expect(box.fills).toEqual([])
+  expect(await stateShown(ui, 'Q96')).toBe('Not confirmed')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(box.sends).toHaveLength(1)
+  expect(texts(box)).toEqual(['Q96 a'])
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('T6 a rejection heard after the turn started keeps the answer sent', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  const call = held(box)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  call.reject()
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await ui.unmount()
+})
+
+test('T7 a draft does not stop a direct send, which neither reads nor fills the box', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.draft = 'half typed'
+
+  await pickAndSend(ui)
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 a'])
+  expect(box.fills).toEqual([])
+  expect(box.reads).toBe(0)
+  await ui.unmount()
+})
+
+test('T8 sent while another turn runs: that turn says nothing, ours makes it sent then read', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  const call = held(box)
+  await turn($, 'a', 'something else')
+
+  await pickAndSend(ui)
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await end($, 'a')
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await turn($, 'b', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  call.resolve()
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T9 a subagent turn with our text is ignored, and Q9 does not count for Q97', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await pickAndSend(ui, 'Q97', 'a')
+  await turn($, 's', 'Q97 a', { agentId: 'sub' })
+  expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
+  await turn($, 'm', 'Q9 a, then Q97 again')
+  expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
+  await ui.unmount()
+})
+
+test('T10 queued at a session start is unconfirmed, and our turn still makes it sent', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await pickAndSend(ui)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Not confirmed')
+  await turn($, 'b', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await ui.unmount()
+})
+
+test('T10 queued is unconfirmed after a minute without a turn, not while one runs', async ($, on) => {
+  const { ui, box, clock } = await recent($, on)
+  held(box)
+  await turn($, 'a', 'something long')
+
+  await pickAndSend(ui)
+  await clock.advance(120_000)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await end($, 'a')
+  await clock.advance(30_000)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await clock.advance(40_000)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBe('Not confirmed')
+  await ui.unmount()
+})
+
+test('T11 a changed state file reopens nothing before the answer is read', async ($, on) => {
+  const { ui, files, clock } = await recent($, on)
+
+  await pickAndSend(ui)
+  files[`${ROOT}/CLAUDE.local.md`] = `${TWO['CLAUDE.local.md']}\nMore.\n`
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await ui.unmount()
+})
+
+test('T11 read, then still pending at a later reading: the options return', async ($, on) => {
+  const { ui, clock } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Read, still open')
+  expect(await has(ui, 'answer:Q96:a')).toBe(true)
+  await ui.unmount()
+})
+
+test('T11 a question that left the pending list is done', async ($, on) => {
+  const { ui, files } = await recent($, on)
+
+  await pickAndSend(ui)
+  files[`${ROOT}/CLAUDE.local.md`] = STATE('- Q97 (notes/E10.md) : deux', '- Répondues le 2026-10-28 : Q96 a')
+  await press(ui, 'refresh')
+  await press(ui, 'fold:answered')
+  expect(await shows(ui, /^Q96 a · 2026-10-28 · Done$/)).toBe(true)
+  await ui.unmount()
+})
+
+// The box filled during turn x, then sent from it by the person.
+const sentFromBox = async ($: Kit[0], on: Kit[1], extra: object = {}) => {
+  const seen = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+  await turn($, 'x', 'something long')
+
+  await pickAndSend(ui)
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'x', ...extra } as never)
+  await settle()
+
+  return { ...seen, ui }
+}
+
+// Turn y carries the message: a reading during it gives no option back.
+const readByTurnY = async ($: Kit[0], ui: Mounted, clock: { advance: (ms: number) => Promise<unknown> }) => {
+  await turn($, 'y', 'Q96 a')
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await has(ui, 'answer:Q96:a')).toBe(false)
+  await end($, 'y')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+}
+
+test('T14 a filled answer sent by the user during a turn is read at its end', async ($, on) => {
+  const { ui, box } = await sentFromBox($, on)
+
+  expect(box.fills).toHaveLength(1)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T14 a message held for the next turn waits for it', async ($, on) => {
+  const { ui, clock } = await sentFromBox($, on, { wait: true })
+
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await readByTurnY($, ui, clock)
+  await ui.unmount()
+})
+
+test('T14 a message that misses the running turn is taken over by the next one', async ($, on) => {
+  const { ui, clock } = await sentFromBox($, on)
+
+  await end($, 'x')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await readByTurnY($, ui, clock)
+  // Bound by its own turn from here on.
+  await turn($, 'z', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T14 a line bound by its own turn is never taken over', async ($, on) => {
+  const { ui } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  await end($, 'b')
+  await turn($, 'c', 'Q96 a')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T14 a message of the user that a hook drops leaves nothing on its way', async ($, on) => {
+  const { box } = await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await pickAndSend(ui)
+  box.submit = () => ({ drop: 'refused' })
+  await $.prompt.submit({ text: 'Q96 a' })
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('T15 a call ending with no turn heard shows Dismiss, which gives the options back', async ($, on) => {
+  const { ui } = await recent($, on)
+
+  await pickAndSend(ui)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  await press(ui, await buttonKey(ui, 'Dismiss'))
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  expect(await has(ui, 'answer:Q96:a')).toBe(true)
+  await ui.unmount()
+})
+
+test('T15 the call may end before the turn is heard: the answer is still read', async ($, on) => {
+  const { ui } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  expect(await ui.find({ type: 'Button', text: 'Dismiss' })).toBeUndefined()
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('T16 our own send heard by the hook adds no line and takes no other turn', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  held(box)
+
+  await pickAndSend(ui)
+  box.submit = undefined
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'other', origin: { kind: 'plugin', name: 'microverse' } } as never)
+  await settle()
+  await end($, 'other')
+  expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
+  await ui.unmount()
+})
+
+test('T16 a plugin message is not the user sending what waits in the box', async ($, on) => {
+  await start($, on, TWO)
+  const ui = await $.ui.mount(pane('desktop', WIDE))
+
+  await pickAndSend(ui)
+  await $.prompt.submit({ text: 'Q96 a', turnId: 'x', origin: { kind: 'plugin', name: 'other' } } as never)
+  await settle()
+  expect(await stateShown(ui, 'Q96')).toBeUndefined()
+  expect(await shows(ui, /^1 answer waits/)).toBe(true)
+  await ui.unmount()
+})
+
+// A direct send never answered, then a session start: unconfirmed.
+const unconfirmed = async ($: Kit[0], on: Kit[1]) => {
+  const seen = await recent($, on)
+  held(seen.box)
+  await pickAndSend(seen.ui)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Not confirmed')
+
+  return seen
+}
+
+const OLDER = /holds an older answer to Q96: delete it before pressing Enter there/
+const WAITS = /waits? in your input box/
+
+test('D1 a turn starting while the box is read: nothing is filled', async ($, on) => {
+  const { ui, box } = await unconfirmed($, on)
+  box.onRead = () => turn($, 'b', 'Q96 a')
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(box.fills).toEqual([])
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await shows(ui, WAITS)).toBe(false)
+  await ui.unmount()
+})
+
+test('D1 a turn starting while the box is written: the line stays sent, the copy is named', async ($, on) => {
+  const { ui, box } = await unconfirmed($, on)
+  box.onFill = () => turn($, 'b', 'Q96 a')
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(box.fills).toHaveLength(1)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await shows(ui, WAITS)).toBe(false)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await ui.unmount()
+})
+
+test('D1 a turn that carries the box after the fill takes its line', async ($, on) => {
+  const { ui, box } = await unconfirmed($, on)
+
+  await press(ui, await buttonKey(ui, 'Put it in the input box'))
+  expect(await shows(ui, WAITS)).toBe(true)
+  await turn($, 'b', 'Q96 a')
+  expect(box.fills).toHaveLength(1)
+  expect(await stateShown(ui, 'Q96')).toBe('Sent')
+  expect(await shows(ui, WAITS)).toBe(false)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await end($, 'b')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})
+
+test('D2 a direct send after a dropped one warns of the old answer in the box', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+  await pickAndSend(ui)
+  expect(box.draft).toBe('Q96 a')
+
+  box.submit = undefined
+  const reads = box.reads
+  await pickAndSend(ui, 'Q96', 'b')
+  expect(box.sends.map(one => one.text)).toEqual(['Q96 a', 'Q96 b'])
+  expect(box.reads).toBe(reads)
+  expect(box.fills).toHaveLength(1)
+  expect(await shows(ui, WAITS)).toBe(false)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await ui.unmount()
+})
+
+test('D2 the box keeps announcing its other answers until the person sends it', async ($, on) => {
+  const { ui, box } = await recent($, on)
+  box.submit = () => ({ drop: 'busy' })
+  await press(ui, 'answer:Q96:a')
+  await press(ui, 'answer:Q97:b')
+  await press(ui, 'send:answers')
+
+  box.submit = undefined
+  await pickAndSend(ui, 'Q96', 'c')
+  expect(await shows(ui, /^1 answer waits in your input box/)).toBe(true)
+  expect(await shows(ui, OLDER)).toBe(true)
+  await $.prompt.submit({ text: 'done', origin: { kind: 'task-notification' } } as never)
+  await settle()
+  expect(await shows(ui, OLDER)).toBe(true)
+  await $.prompt.submit({ text: 'Q97 b' } as never)
+  await settle()
+  expect(await shows(ui, OLDER)).toBe(false)
+  await ui.unmount()
+})
+
+// A send that waits behind turn a.
+const queuedBehind = async ($: Kit[0], seen: Awaited<ReturnType<typeof recent>>) => {
+  held(seen.box)
+  await pickAndSend(seen.ui)
+  await seen.clock.advance(120_000)
+  await settle()
+}
+
+test('D4 a reload during a turn keeps the queued send waiting', async ($, on) => {
+  const seen = await recent($, on)
+  held(seen.box)
+  await turn($, 'a', 'something long')
+
+  await pickAndSend(seen.ui)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Waiting for the current turn')
+  await seen.clock.advance(120_000)
+  await settle()
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Waiting for the current turn')
+  await seen.ui.unmount()
+})
+
+for (const [source, stage] of [
+  ['resume', 'Not confirmed'],
+  ['compact', 'Waiting for the current turn'],
+] as const) {
+  test(`D4 a session start from ${source} leaves a queued send ${stage}`, async ($, on) => {
+    const seen = await recent($, on)
+    await turn($, 'a', 'something long')
+    await $.classic.SessionStart({ source } as never)
+
+    await queuedBehind($, seen)
+    expect(await stateShown(seen.ui, 'Q96')).toBe(stage)
+    await seen.ui.unmount()
+  })
+}
+
+test('D4 a turn whose end was not heard does not block once the session is idle', async ($, on) => {
+  const seen = await recent($, on)
+  await turn($, 'a', 'something long')
+  seen.box.status = 'idle'
+
+  await queuedBehind($, seen)
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Not confirmed')
+  await seen.ui.unmount()
+})
+
+test('D6 a reading that fails after the turn keeps the answer read', async ($, on) => {
+  const { ui, box, clock } = await recent($, on)
+
+  await pickAndSend(ui)
+  await turn($, 'b', 'Q96 a')
+  box.isBroken = true
+  await end($, 'b')
+  await clock.advance(1_000)
+  await press(ui, 'refresh')
+  expect(await stateShown(ui, 'Q96')).toBe('Read')
+  await ui.unmount()
+})

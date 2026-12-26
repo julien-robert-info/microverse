@@ -380,30 +380,52 @@ export type QuotaSent = {
   week: { used: number; resetsAt: number } | null
 }
 
-// The answers picked on the Board (not yet in the box), and the questions
-// whose answer was already sent.
+// The answers picked on the Board and not sent yet. What left the Board lives
+// in the outbox.
 export type AnswerState = {
   // One per question, in the order picked. Optional: absent means none.
   picks?: AnswerPick[]
-  // Questions whose pick the last fill left out because it no longer applied.
+  // Questions whose pick the last send left out because it no longer applied.
   dropped?: string[]
-  // `<Q id>@<stamp of the state file>`: a question can be answered again once
-  // the state file has changed.
-  sent: string[]
-  // Why the last fill left the box untouched. Optional: an older stored value
-  // has none.
+  // Why the answers did not leave. Optional: an older stored value has none.
   refusal?: {
     question: string
     // `unknown`: the engine refused without a cause. Never read as `no_composer`.
     // `unread`: the files could not be read again, nothing was filled.
-    cause: 'dialog' | 'no_composer' | 'draft' | 'unknown' | 'unread'
+    // `dropped`: the send was dropped, and the box was filled instead.
+    cause: 'dialog' | 'no_composer' | 'draft' | 'unknown' | 'unread' | 'dropped'
+    // What the engine or a hook said when it dropped the send.
+    reason?: string
   } | null
-  // The answers the box waits to send, in the order they were given. Optional:
-  // an older stored value has none (empty list).
-  answers?: AnswerPick[]
   // The last text the board wrote into the box; null (or absent) when the box
   // holds nothing of ours.
   filled?: string | null
+}
+
+// `boxed`: written in the prompt box, waiting for the person to send it.
+export type OutboxStage = 'boxed' | 'queued' | 'sent' | 'read' | 'unconfirmed'
+
+// One message the Board sent, or put in the box, and how far it got.
+export type OutboxItem = {
+  id: string
+  kind: 'answers'
+  text: string
+  answers: AnswerPick[]
+  at: number
+  stage: OutboxStage
+  // The turn that carries it; absent when none was recognised.
+  turnId?: string
+  // `turnId` is the turn that ran when the person sent the message, which may
+  // not be the one that carries it: a later turn with its text takes it over.
+  viaSubmit?: true
+  readAt?: number
+}
+
+export type Outbox = {
+  items: OutboxItem[]
+  // Questions of which the prompt box may still hold an answer that is not to
+  // be sent from it.
+  older?: string[]
 }
 
 // A picked answer; `option` is the letter of an option pick, absent for the
@@ -458,6 +480,8 @@ export type QuestionsLight = {
   // of every notes file once a detail was opened (rule D-3).
   files: Record<string, { stamp: string; blocks: QuestionBlock[] }>
   isScanned: boolean
+  // When the last reading that found everything started.
+  startedAt?: number
 }
 
 // Per agent id: what the board saw the agent do.
@@ -512,6 +536,8 @@ export type BoardData = {
   // By branch.
   checks: Record<string, CheckResult>
   answer: AnswerState
+  // Optional: absent means nothing was sent.
+  outbox?: Outbox
   // By agent id.
   activity: Record<string, Activity>
   // The Settings tab, absent in a render that has none to show.
@@ -549,9 +575,14 @@ export type BoardActions = {
   // The user's own words, from an `Input`; the only text a render hands over.
   addFreeAnswer: (id: string, text: string) => unknown
   removeAnswer: (id: string) => unknown
-  // Fills the prompt box with the picks. It takes no text: the text is built
-  // from the picks, checked against the files as they stand.
+  // Sends the picks to the conversation, or fills the prompt box where the app
+  // cannot send. It takes no text: the text is built from the picks, checked
+  // against the files as they stand.
   sendAnswers: () => unknown
+  // Puts an unconfirmed message in the prompt box instead.
+  putInBox: (id: string) => unknown
+  // Forgets a tracked message, which gives its questions back.
+  dismissSend: (id: string) => unknown
   // E33g: opens an agent's detail and reads its brief and branch; runs
   // agent-check on a branch.
   openAgent: (id: string) => unknown
@@ -642,6 +673,9 @@ declare module 'claude-code' {
       checks: Shaped<Record<string, CheckResult>>
       quotaSent: Shaped<QuotaSent | null>
       answer: Shaped<AnswerState>
+      outbox: Shaped<Outbox>
+      // The id of the running turn of the conversation.
+      mainTurn: Shaped<string | null>
       activity: Shaped<Record<string, Activity>>
       settings: Shaped<SettingsState>
     }
