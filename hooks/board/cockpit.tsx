@@ -12,12 +12,14 @@ import {
   Pill,
   Tabs,
   StatLine,
+  StatPair,
   StatTile,
   lookFor,
   lookOf,
   roleProps,
   withLook,
   type Look,
+  type Stat,
 } from './kit'
 import { gitReading, readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
 import { renderMissionDetail } from './mission-detail'
@@ -49,7 +51,8 @@ const GAP_COLUMNS = 2
 // Under this width the three tiles of a tab stack instead of sitting side by side.
 const TILE_MIN = 22
 export const TILES_ROW_MIN = 3 * TILE_MIN + 2
-// Four tiles sit on one row, on two rows of two, or stack: never three and one.
+// The quota card holds two figures and counts for two tiles: with the missions and the context
+// it fills one row, or sits above them, or the three stack.
 const tilesPerRow = (columns: number, gap: number, tiles: number) =>
   [4, 2].find(count => count <= tiles && columns >= count * TILE_MIN + (count - 1) * gap) ?? 1
 // Columns under which a terminal draws the tiles as lines.
@@ -228,6 +231,10 @@ export const weekVerdict = (reading: Reading | undefined, quota: QuotaMetered | 
   return { state: gap > AHEAD ? 'waiting' : 'well', word: gapWords(gap) }
 }
 
+// The card of both windows warns as soon as one of them does.
+const worstOf = (states: (State | undefined)[]): State | undefined =>
+  (['blocked', 'waiting', 'well'] as const).find(state => states.includes(state))
+
 export const renderCockpit = (context: CockpitContext) => {
   const ui = withLook(context.ui, context.look ?? lookFor('terminal', null))
   const { Box, Text } = ui
@@ -303,26 +310,26 @@ export const renderCockpit = (context: CockpitContext) => {
 
   // One caption: when all is well the reset is enough, otherwise the state word
   // opens it, so that a state is never told by its colour alone.
-  // On a narrow terminal four framed tiles would push the questions off the
-  // screen: each is then one line.
+  // On a narrow terminal framed tiles would push the questions off the screen:
+  // each figure is then one line.
   const isCompact = !isDesktop(ui) && lookOf(ui).surface === 'terminal' && mainContext.columns < COMPACT_UNDER
   // Without quota windows, the missions and the context share the row.
   const perRow = isCompact ? 1 : tilesPerRow(mainContext.columns, gap, isOff ? 2 : 4)
   const tileWidth = Math.floor((mainContext.columns - (perRow - 1) * gap) / perRow)
-  const tile = (props: Omit<Parameters<typeof StatTile>[1], 'width'>) =>
-    isCompact ? StatLine(ui, props) : StatTile(ui, { ...props, width: tileWidth })
+  const tile = (stat: Stat) =>
+    isCompact ? StatLine(ui, stat) : StatTile(ui, { ...stat, width: tileWidth })
 
-  const windowTile = (kind: 'five' | 'week', reading: Reading | undefined, verdict: Verdict) => {
+  const windowStat = (kind: 'five' | 'week', reading: Reading | undefined, verdict: Verdict): Stat => {
     const label = kind === 'five' ? '5 h' : 'Week'
 
     if (reading === undefined) {
-      return tile({
+      return {
         keyName: `tile:${kind}`,
         label,
         state: missing.verdict.state,
         value: '—',
         notes: [[missing.verdict.word, ...missing.notes].join(', ')],
-      })
+      }
     }
     const reset = reading.resetsAt === undefined ? null : resetOf(kind, reading.resetsAt)
     const age = ageNote(reading, shown.failure !== undefined)
@@ -331,14 +338,14 @@ export const renderCockpit = (context: CockpitContext) => {
       .filter(part => part !== null)
       .join(', ')
 
-    return tile({
+    return {
       keyName: `tile:${kind}`,
       label,
       state: verdict.state,
       value: `${Math.round(reading.percent)} %`,
       gauge: { percent: reading.percent },
       notes: [note.charAt(0).toUpperCase() + note.slice(1)],
-    })
+    }
   }
 
   // No state file is no count, not a count of zero.
@@ -380,19 +387,29 @@ export const renderCockpit = (context: CockpitContext) => {
     ],
   })
 
-  const figures = [
-    ...(isOff
-      ? []
-      : [
-          windowTile('five', five, fiveVerdict(five, settings)),
-          windowTile('week', week, weekVerdict(week, settings)),
-        ]),
-    missionsTile,
-    contextTile,
+  const windows: [Stat, Stat] = [
+    windowStat('five', five, fiveVerdict(five, settings)),
+    windowStat('week', week, weekVerdict(week, settings)),
   ]
-  const rows = Array.from({ length: Math.ceil(figures.length / perRow) }, (_, index) =>
-    figures.slice(index * perRow, (index + 1) * perRow),
-  )
+  const quotaTiles = isOff
+    ? []
+    : isCompact
+      ? windows.map(tile)
+      : [
+          StatPair(ui, {
+            keyName: 'tile:quota',
+            width: perRow === 1 ? tileWidth : 2 * tileWidth + gap,
+            state: worstOf(windows.map(stat => stat.state)),
+            stats: windows,
+          }),
+        ]
+  const workTiles = [missionsTile, contextTile]
+  const rows =
+    perRow === 4
+      ? [[...quotaTiles, ...workTiles]]
+      : perRow === 2
+        ? [quotaTiles, workTiles].filter(row => row.length > 0)
+        : [...quotaTiles, ...workTiles].map(one => [one])
   const tiles = (
     <Box flexDirection="column" gap={perRow > 1 ? gap : air(ui, 0.8)} minWidth={0}>
       {isOff && <Text dimColor>{`Quota off: ${quota.reason}`}</Text>}

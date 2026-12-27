@@ -426,39 +426,86 @@ export const SplitLine = (ui: BoardUi, keyName: string) => {
 // that the row ends where the full-width cards do. A terminal draws whole cells.
 export const fillRow = (ui: BoardUi) => (isDesktop(ui) ? { flexGrow: 1 } : {})
 
+export type Stat = {
+  keyName: string
+  label: string
+  state?: State
+  value: string
+  gauge?: { percent: number; markers?: Marker[] }
+  notes?: string[]
+}
+
 // A figure of an overview: label, big number, gauge, then short captions.
-export const StatTile = (
-  ui: BoardUi,
-  props: {
-    keyName: string
-    width: number
-    label: string
-    state?: State
-    value: string
-    gauge?: { percent: number; markers?: Marker[] }
-    notes?: string[]
-  },
-) => {
+const statBody = (ui: BoardUi, stat: Stat, room: { cells: number; pixels: number }) => {
   const { Box, Text } = ui
-  const { keyName, width, label, state, value, gauge, notes = [] } = props
+  const { keyName, label, state, value, gauge, notes = [] } = stat
+
+  return (
+    <Box flexDirection="column" minWidth={0}>
+      <Text {...roleProps(ui, 'caption')}>{label}</Text>
+      <Text {...roleProps(ui, 'figure')}>{value}</Text>
+      {gauge !== undefined && state !== undefined && (
+        <Box paddingY={air(ui, 0.5)}>{Gauge(ui, { ...gauge, ...room, state })}</Box>
+      )}
+      {notes.map((note, index) => (
+        <Text key={`${keyName}:note:${index}`} {...roleProps(ui, 'caption')} wrap="wrap">
+          {note}
+        </Text>
+      ))}
+    </Box>
+  )
+}
+
+export const StatTile = (ui: BoardUi, props: Stat & { width: number }) => {
+  const { Box } = ui
+  const { keyName, width, state } = props
+
+  return (
+    <Box key={keyName} flexDirection="column" width={width} flexShrink={0} {...fillRow(ui)}>
+      {Card(ui, {
+        box: { ...(state === undefined ? {} : stateBox(ui, state)), flexGrow: 1 },
+        children: statBody(ui, props, innerOf(ui, width)),
+      })}
+    </Box>
+  )
+}
+
+// Columns under which the two figures of a pair stack.
+const PAIR_HALF_MIN = 18
+const PAIR_GAP = 2
+
+// Two figures that are read together, in one card: it takes the colour of its `state`, each
+// gauge that of its own figure.
+export const StatPair = (
+  ui: BoardUi,
+  props: { keyName: string; width: number; state?: State; stats: [Stat, Stat] },
+) => {
+  const { Box } = ui
+  const { keyName, width, state, stats } = props
+  const inner = innerOf(ui, width)
+  const isBeside = inner.cells >= 2 * PAIR_HALF_MIN + PAIR_GAP
+  const room = isBeside
+    ? {
+        cells: Math.floor((inner.cells - PAIR_GAP) / 2),
+        pixels: Math.floor((inner.pixels - PAIR_GAP * CELL_PIXELS) / 2),
+      }
+    : inner
 
   return (
     <Box key={keyName} flexDirection="column" width={width} flexShrink={0} {...fillRow(ui)}>
       {Card(ui, {
         box: { ...(state === undefined ? {} : stateBox(ui, state)), flexGrow: 1 },
         children: (
-          <Box flexDirection="column" minWidth={0}>
-            <Text {...roleProps(ui, 'caption')}>{label}</Text>
-            <Text {...roleProps(ui, 'figure')}>{value}</Text>
-            {gauge !== undefined && state !== undefined && (
-              <Box paddingY={air(ui, 0.5)}>
-                {Gauge(ui, { ...gauge, ...innerOf(ui, width), state })}
+          <Box flexDirection={isBeside ? 'row' : 'column'} gap={isBeside ? PAIR_GAP : 1} minWidth={0}>
+            {stats.map(stat => (
+              <Box
+                key={stat.keyName}
+                flexDirection="column"
+                minWidth={0}
+                {...(isBeside ? { width: room.cells, ...fillRow(ui) } : {})}
+              >
+                {statBody(ui, stat, room)}
               </Box>
-            )}
-            {notes.map((note, index) => (
-              <Text key={`${keyName}:note:${index}`} {...roleProps(ui, 'caption')} wrap="wrap">
-                {note}
-              </Text>
             ))}
           </Box>
         ),
