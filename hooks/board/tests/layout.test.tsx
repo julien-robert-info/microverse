@@ -292,19 +292,21 @@ const CROWD: Scene = {
 }
 
 const widths = async (ui: Mounted) => {
-  const found = await Promise.all(['tile:five', 'tile:week', 'tile:missions', 'tile:context'].map(key => ui.find({ key })))
+  const found = await Promise.all(['tile:quota', 'tile:missions', 'tile:context'].map(key => ui.find({ key })))
 
   return found.map(one => one?.props?.width)
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  // Columns, then the width of one tile: two abreast, then four when each keeps 22 columns.
+  // Columns, then the width of one tile: the quota card takes two of them and the gap.
+  const gap = surface === 'desktop' ? 2 : 1
+
   for (const [columns, width] of [[60, 29], [77, surface === 'desktop' ? 37 : 38], [160, surface === 'desktop' ? 38 : 39]]) {
-    test(`T6 the four tiles at ${columns} columns are ${width} wide (${surface})`, async ($, on) => {
+    test(`T6 the tiles at ${columns} columns are ${width} wide, the quota card twice that (${surface})`, async ($, on) => {
       await start($, on, CROWD)
       const ui = await $.ui.mount(pane(surface, columns))
 
-      expect(await widths(ui)).toEqual([width, width, width, width])
+      expect(await widths(ui)).toEqual([2 * Number(width) + gap, width, width])
       expect((await ui.find({ type: 'Text', text: /^12 agents at work$/ }))?.props?.wrap).toBe('wrap')
       await ui.unmount()
     })
@@ -317,10 +319,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await settle()
 
     expect(await ui.find({ key: 'drawer' })).toBeDefined()
-    const [five, ...others] = await widths(ui)
-    expect(five).toBeGreaterThanOrEqual(22)
-    expect(five).toBeLessThan(38)
-    expect(others).toEqual([five, five, five])
+    const [quota, missions, context] = await widths(ui)
+    expect(missions).toBeGreaterThanOrEqual(22)
+    expect(missions).toBeLessThan(38)
+    expect(context).toBe(missions)
+    expect(quota).toBe(2 * Number(missions) + gap)
     await ui.unmount()
   })
 }

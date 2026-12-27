@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import { WIDE_AT, adviceState, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
-import { PALETTE, STATE, tint, type State } from '../tokens'
+import { GAUGE_HUE, PALETTE, STATE, tint, type State } from '../tokens'
 import type { MissionRow } from '../../../types/board'
 
 type Kit = Parameters<TestBody>
@@ -558,10 +558,13 @@ const direct = (scene: Direct = {}): Node => {
 // Label, figure, then the captions.
 const tileOf = (tree: Node, key: string) => texts(byKey(tree, `tile:${key}`)!)
 
-// The word, and the colour of the card around it; null is a card of no state.
+// The word, and the colour of the card around it; null is a card of no state. Both windows
+// share the quota card.
 const expectTile = (scene: Direct, key: string, word: string, state: State | null) => {
-  const tile = byKey(direct(scene), `tile:${key}`)!
-  const border = all(tile).find(one => one.props?.borderColor !== undefined)?.props?.borderColor
+  const tree = direct(scene)
+  const tile = byKey(tree, `tile:${key}`)!
+  const card = key === 'five' || key === 'week' ? byKey(tree, 'tile:quota')! : tile
+  const border = all(card).find(one => one.props?.borderColor !== undefined)?.props?.borderColor
 
   expect(texts(tile)[2]).toMatch(new RegExp(`^${word}(,|$)`))
   if (state === null) {
@@ -580,10 +583,10 @@ test('T1 the 5 h word follows the limit, and the raw value without a setting', (
     [{ five: 90 }, 'Limit reached', 'blocked'],
     [{ five: 79, fiveLimit: 95 }, 'Resets .*', 'well'],
     [{ five: 80, fiveLimit: 95 }, 'Near the limit', 'waiting'],
-    [{ five: 69, failed: true }, 'Resets .*', 'well'],
-    [{ five: 70, failed: true }, 'High', 'waiting'],
-    [{ five: 89, failed: true }, 'High', 'waiting'],
-    [{ five: 90, failed: true }, 'Very high', 'blocked'],
+    [{ five: 69, week: 20, failed: true }, 'Resets .*', 'well'],
+    [{ five: 70, week: 20, failed: true }, 'High', 'waiting'],
+    [{ five: 89, week: 20, failed: true }, 'High', 'waiting'],
+    [{ five: 90, week: 20, failed: true }, 'Very high', 'blocked'],
   ]
 
   for (const [scene, word, state] of cases) {
@@ -749,27 +752,50 @@ const repeatedKeys = (tree: Node) => {
   return keys.filter((key, index) => keys.indexOf(key) !== index)
 }
 
-// The box that holds the first tiles.
-const rowOf = (tree: Node) =>
-  all(tree).find(one => kids(one).some(child => String(child.key ?? child.props?.key) === 'tile:five'))!
+// The tiles of each row, top to bottom.
+const rowsOf = (tree: Node) =>
+  all(tree)
+    .filter(one => /^tiles:\d+$/.test(String(one.key ?? one.props?.key)))
+    .map(row => kids(row).map(one => String(one.key ?? one.props?.key).replace('tile:', '')))
 
-test('T6 four tiles abreast, then two by two, then stacked, with no key twice', () => {
-  const drawer = { kind: 'agent', id: 'a0' }
-  const scenes: [number, number, Direct['detail']][] = [
-    [40, 1, null],
-    [60, 2, null],
-    [77, 2, null],
-    [100, 4, null],
-    [160, 4, null],
-    [160, 4, drawer],
+test('the quota card takes the colour of its worse window, each gauge its own', () => {
+  const cases: [Direct, State, State, State][] = [
+    [{ five: 20, week: 40 }, 'well', 'well', 'well'],
+    [{ five: 80, week: 40 }, 'waiting', 'waiting', 'well'],
+    [{ five: 95, week: 40 }, 'blocked', 'blocked', 'well'],
   ]
 
-  for (const [columns, abreast, detail] of scenes) {
+  for (const [scene, card, five, week] of cases) {
+    const quota = byKey(direct(scene), 'tile:quota')!
+    const gauge = (key: string) => all(byKey(quota, `tile:${key}`)!).find(one => one.type === 'Svg')?.props?.source
+
+    expect(all(quota).find(one => one.props?.borderColor !== undefined)?.props?.borderColor).toBe(
+      tint(STATE[card], 0.4, PALETTE.base),
+    )
+    expect(gauge('five')).toContain(GAUGE_HUE[five])
+    expect(gauge('week')).toContain(GAUGE_HUE[week])
+  }
+})
+
+test('T6 the tiles on one row, then the quota card above, then stacked, with no key twice', () => {
+  const drawer = { kind: 'agent', id: 'a0' }
+  const stacked = [['quota'], ['missions'], ['context']]
+  const above = [['quota'], ['missions', 'context']]
+  const oneRow = [['quota', 'missions', 'context']]
+  const scenes: [number, string[][], Direct['detail']][] = [
+    [40, stacked, null],
+    [60, above, null],
+    [77, above, null],
+    [100, oneRow, null],
+    [160, oneRow, null],
+    [160, oneRow, drawer],
+  ]
+
+  for (const [columns, rows, detail] of scenes) {
     const tree = direct({ surface: 'desktop', columns, detail, five: 40, week: 40, agents: 12 })
 
     expect(byKey(tree, 'drawer') !== undefined).toBe(detail !== null)
-    expect(rowOf(tree).props?.flexDirection).toBe('row')
-    expect(kids(rowOf(tree)).filter(one => String(one.key ?? one.props?.key).startsWith('tile:')).length).toBe(abreast)
+    expect(rowsOf(tree)).toEqual(rows)
     expect(repeatedKeys(tree)).toEqual([])
   }
 })
