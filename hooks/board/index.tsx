@@ -24,7 +24,7 @@ import { safeBranch } from './brief'
 import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
 import { readFacts, readMissions } from './notes'
-import { echoGuard, keepLast } from './redraw'
+import { keepLast } from './redraw'
 import {
   captureBrief,
   readActivity,
@@ -1612,7 +1612,6 @@ export const register: Register = (on, options) => {
   const drawnOn = new Set<string>()
 
   const scroll: Scroll = { moves: 0, pending: 0 }
-  const echoes = echoGuard()
   let shownOffset: number | undefined
 
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
@@ -1620,10 +1619,6 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     const isDesktopOnly = drawnOn.has('desktop') && !drawnOn.has('terminal')
-    if (isDesktopOnly && echoes.isEcho(e.by, await $.clock.now())) {
-      // The answer is where the panel already stood: the app goes back to it, without a redraw.
-      return next({ ...e, offset: e.offset - e.by })
-    }
     scroll.moves += 1
     scroll.pending += 1
     try {
@@ -1670,9 +1665,6 @@ export const register: Register = (on, options) => {
         if (!next.signal.aborted) {
           shownOffset = offset
         }
-      }
-      if (offset !== undefined) {
-        echoes.drawn(await $.clock.now())
       }
       return kept
     }
@@ -1773,10 +1765,6 @@ export const register: Register = (on, options) => {
     if (run.columns !== columns) {
       run.columns = columns
       $.ui.log(`board: bodyColumns ${columns}`, { to: 'debug' })
-    }
-
-    if (offset !== undefined) {
-      echoes.drawn(await $.clock.now())
     }
 
     return lastDraw.keep(

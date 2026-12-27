@@ -23,12 +23,14 @@ import {
   Bar,
   Card,
   Legend,
+  Picture,
   Pill,
   SplitLine,
   StackedBar,
   StatTile,
   air,
   cellsFor,
+  fitted,
   hasSvg,
   innerOf,
   isDesktop,
@@ -429,7 +431,7 @@ const quotaOf = ({ value }: ShownQuota): QuotaMetered | undefined =>
 
 export const renderUsage = (context: BoardContext) => {
   const { ui, board, columns, actions } = context
-  const { Box, Button, Svg, Text } = ui
+  const { Box, Button, Text } = ui
   const status = board.heavy?.status?.value
   const now = board.light?.at ?? Date.now()
   const series = seriesOf(status)
@@ -522,11 +524,15 @@ export const renderUsage = (context: BoardContext) => {
 
     return hasSvg(ui) ? (
       <Box flexDirection="column" gap={1} minWidth={0}>
-        <Svg
-          key="curve"
-          source={curveSvg({ history, pace, target, now, event: promo })}
-          alt={`Week usage: ${sentence}`}
-        />
+        {Picture(
+          ui,
+          {
+            source: curveSvg({ history, pace, target, now, event: promo }),
+            alt: `Week usage: ${sentence}`,
+            ...fitted(WIDTH, HEIGHT, innerOf(ui, columns).pixels),
+          },
+          'curve',
+        )}
         {Legend(ui, { parts })}
         <Text {...roleProps(ui, 'caption')} wrap="wrap">{`Target ${target} % at reset, ${DAYS[new Date(pace.resetsAt).getDay()]} ${clock(pace.resetsAt)}${promoNote}`}</Text>
       </Box>

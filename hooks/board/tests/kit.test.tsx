@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { Action, Bar, Gauge, StackedBar, StateCard, barRuns, inkOf, markerOf, splitCells, withLook, lookFor } from '../kit'
+import { Action, Bar, Gauge, Picture, StackedBar, StateCard, barRuns, fitted, inkOf, markerOf, splitCells, withLook, lookFor } from '../kit'
 import { GAUGE_HUE, LIGHT_SURFACES, PALETTE, STATE, TONE, tint } from '../tokens'
 
 // Components as plain strings: an element is then `{ type, props }` to walk.
@@ -100,7 +100,8 @@ const nodes = (node: Node): Node[] => [
 ]
 
 const rects = (percent: number, markers: { at: number; hue: string }[] = []) => {
-  const image = Gauge(drawn('desktop'), { percent, cells: 20, state: 'well', markers }) as Node
+  const box = Gauge(drawn('desktop'), { percent, cells: 20, state: 'well', markers }) as Node
+  const image = nodes(box).find(one => one.type === 'Svg') as Node
   const source = String(image.props?.source)
 
   return {
@@ -242,4 +243,29 @@ test('an action is a drawn box on Desktop and a native button elsewhere', async 
   const native = Action(fake('terminal'), props) as unknown as Node
   expect(native.props?.plain).toBe(undefined)
   expect([native.children].flat(2).filter(Boolean).length).toBe(0)
+})
+
+test('an image sits in a box as high as it is, with its own size stated', async () => {
+  const ui = withLook(
+    { Box: 'Box', Text: 'Text', Button: 'Button', Svg: 'Svg' } as never,
+    lookFor('desktop', 'dark'),
+  )
+  const images = [
+    Gauge(ui, { percent: 40, cells: 20, state: 'well' }),
+    Picture(ui, { source: '<svg/>', alt: 'figure', width: 300, height: 130 }),
+  ] as unknown as Node[]
+
+  for (const box of images) {
+    const image = [box.children].flat(2)[0] as Node
+    expect(box.type).toBe('Box')
+    expect(image.type).toBe('Svg')
+    expect((image.props?.width as number) > 0).toBe(true)
+    expect((box.props?.height as number) * 20).toBe(image.props?.height)
+    expect(box.props?.flexShrink).toBe(0)
+  }
+})
+
+test('fitted scales an image down to the room, never up', async () => {
+  expect(fitted(600, 240, 300)).toEqual({ width: 300, height: 120 })
+  expect(fitted(200, 100, 300)).toEqual({ width: 200, height: 100 })
 })
