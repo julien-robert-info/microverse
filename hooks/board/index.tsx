@@ -204,6 +204,7 @@ const REDRAW_MS = 60
 
 // The desktop app moves its own scroller at once, and each answer to `ui.scroll` may set it
 // again. It folds the moves made while an answer is pending, so a late one means fewer answers.
+// The move itself lands before the wait: the engine counts the next one from where it stands.
 const SCROLL_ANSWER_MS = 100
 
 // The desktop app replaces the whole panel at each answer to `ui.render`, even an equal one,
@@ -1620,14 +1621,15 @@ export const register: Register = (on, options) => {
     scroll.moves += 1
     scroll.pending += 1
     try {
+      const landed = await next(e)
       if (drawnOn.has('desktop') && !drawnOn.has('terminal')) {
         try {
           await $.clock.sleep(SCROLL_ANSWER_MS, { signal: next.signal })
         } catch {
-          // The move itself is never dropped for want of the wait.
+          // The answer is given without the wait.
         }
       }
-      return await next(e)
+      return landed
     } finally {
       scroll.pending -= 1
       scroll.moves += 1
