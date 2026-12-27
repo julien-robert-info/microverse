@@ -181,6 +181,10 @@ test("T7 the settings taken from microverse's options are not passed, typed flag
   run("orch-quota", ["--target", "71", "--running", "1", "--live-session", "s2", "--live-count", "3", "--launch", "rick"], acc, { env: { MICROVERSE_OPTION_FLAGS: "1" } });
   assert.deepEqual(acc.calls().at(-1).args, ["--running", "1", "--live-session", "s2", "--live-count", "3", "--launch", "rick"]);
 
+  // A counter of `record`, not the setting of the same name.
+  run("orch-reading", ["--five-hour", "41"], acc, { env: { MICROVERSE_OPTION_FLAGS: "1" } });
+  assert.deepEqual(acc.calls().at(-1).args, ["--five-hour", "41"]);
+
   run("orch-status", ["--target", "72", "--launch", "morty"], acc, { cwd: repo });
   assert.deepEqual(acc.calls().at(-1).args, ["--no-write", "--target", "72", "--launch", "morty", "--json"]);
 

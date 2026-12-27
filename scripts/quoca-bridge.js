@@ -71,10 +71,11 @@ function masterOptions({ project, home = homedir() }) {
 
 // Without the settings the caller took from microverse's options: as flags, and
 // as the variables a hook gets, which quoca would rank above its settings.
-function relayedRequest(argv, env) {
+// Only `advice` takes settings: `record` has a counter named --five-hour.
+function relayedRequest(command, argv, env) {
   const args = [];
   for (let i = 0; i < argv.length; i++) {
-    if (env[OPTION_FLAGS] && SETTING_FLAGS.includes(argv[i])) i++;
+    if (command === "advice" && env[OPTION_FLAGS] && SETTING_FLAGS.includes(argv[i])) i++;
     else args.push(argv[i]);
   }
   const child = { ...env, [RELAYED]: "1" };
@@ -114,7 +115,7 @@ function relay(command, argv = process.argv.slice(2), env = process.env) {
     return false;
   }
   const replayable = command === "advice";
-  const request = relayedRequest(argv, env);
+  const request = relayedRequest(command, argv, env);
   const r = spawnSync(process.execPath, [join(found.root, "bin", "quoca"), command, ...request.args], {
     env: request.env,
     stdio: replayable ? ["inherit", "pipe", "pipe"] : "inherit",
