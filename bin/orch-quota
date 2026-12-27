@@ -74,6 +74,9 @@
 // on`, the text says when a check for new promotions is due.
 "use strict";
 
+// quoca, when active, computes the quota in place of this script.
+if (require("../scripts/quoca-bridge.js").relay("advice")) return;
+
 const { existsSync, readFileSync } = require("node:fs");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");

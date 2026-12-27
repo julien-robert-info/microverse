@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
+// quoca, when active, holds the declarations in place of this script.
+if (require("../scripts/quoca-bridge.js").relay("event")) return;
+
 // Declares, stops or refuses a quota promotion by hand, in
 // ~/.claude/microverse/quota-events.json (the whole account). orch-quota and the
 // quota guard read it with the list shipped with the plugin.

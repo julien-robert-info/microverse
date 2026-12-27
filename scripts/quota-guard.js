@@ -27,6 +27,7 @@ const { join } = require("node:path");
 const lib = require("./orch-lib.js");
 const statusline = require("./statusline.js");
 const { readQuotaOptions, resolveQuotaOption, guardedAgents, guardRequires } = require("./quota/options.js");
+const { quoca, masterOptions } = require("./quoca-bridge.js");
 
 const AT_LIMIT = ["stop", "week-limit", "paused", "no-resume", "five-hour", "no-room"];
 
@@ -42,11 +43,14 @@ function main() {
 
   // Environment, then the settings files, then the default, as bin/orch-quota
   // reads them. Files that cannot be read leave the environment and defaults.
+  // With quoca master the settings are its own: the hook's option variables are
+  // microverse's and are not read.
+  const master = quoca({ project: projectDir }).state === "master";
   let read = { options: {}, notes: [] };
   try {
-    read = readQuotaOptions({ project: projectDir });
+    read = (master ? masterOptions : readQuotaOptions)({ project: projectDir });
   } catch {}
-  const get = (name) => resolveQuotaOption(name, { read }).value;
+  const get = (name) => resolveQuotaOption(name, { read, env: master ? {} : process.env }).value;
 
   // quota_mode=off settles it: no source is read. Same reading of the value as
   // lib.quotaMode.
