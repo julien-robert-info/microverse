@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- With the `quoca` plugin installed and enabled, the quota is computed and set in one place: `orch-quota`, `orch-reading` and `orch-event` run `quoca advice`, `record` and `event`, the quota settings are the ones of quoca (the Settings tab shows them read-only), and `/microverse:doctor` says which plugin computes the quota. Without quoca nothing changes.
+
+- `orch-quota`, `orch-reading` and `orch-event` will be removed in a later version, in favour of the `quoca` command.
+
 - Board: scrolling is less jerky. The app asks for the whole panel again at each scroll step, and the Board now gives back its last drawing while nothing changed; the Missions and Quota tabs are also drawn much faster when there are many missions and long notes. On Desktop the Board answers a scroll a tenth of a second late, so that a long panel is set back in place less often while the wheel turns, and it gives an unchanged panel back only once the scroll rests, for at most three seconds. On Desktop the buttons and the active tab have square corners instead of a pill shape.
 
 - Board: a tab pressed while a mission, a question or an agent is open closes it and shows the tab. On a narrow panel the detail used to stay in front.

@@ -192,7 +192,8 @@ box or to dismiss it.
 The Settings tab edits the common options in two steps: pick or type a value,
 then press `Apply`. The write goes through the same setting as `/config`, so it
 applies to every project; a value another file overrides, or a line the engine
-will not write, is shown read-only. A quota promotion is announced from 7 days
+will not write, is shown read-only. With the `quoca` plugin enabled, the quota
+settings are quoca's and are changed in its plugin settings. A quota promotion is announced from 7 days
 before its start and marked on the week's curve while it runs. The mod is
 inert in a project without `.claude/orchestration/profile.json`, except that it
 records the quota counters for `orch-quota` where no status line runs.
@@ -254,6 +255,14 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `microverse:hub` skill | loaded in the hub folder (the one `orch-hub init` marked): follows the registered projects, opens and wakes their conversations, applies the user's priorities and the hub's inbox |
 | `agent-check <branch>` | commits, merge with the base, clean worktree, profile checks (once approved), suspicious patterns in the diff; one run per worktree at a time; `--json` |
 | `agent-cleanup [--keep-branch] <branch>` | removes an agent's worktree (only under `.claude/worktrees`) and merged branch |
+
+When the `quoca` plugin is installed and enabled, `orch-quota`, `orch-reading`
+and `orch-event` run `quoca advice`, `record` and `event` with the same
+arguments, and the quota settings are read from quoca's plugin settings, then
+from microverse's. The built-in code answers when quoca is missing, disabled or
+fails to start (a `record` or `event` it started is never run a second time).
+`/microverse:doctor` says which one computes the quota. These three commands
+will be removed in a later version.
 
 `agent-check` and `agent-cleanup` refuse (exit 2) a branch name that git
 accepts but that is unsafe in a shell. On Windows outside Git Bash, run a script
