@@ -46,7 +46,7 @@ const number = (value: number, source: string, min: number, max?: number, file?:
   group: 'quota',
 })
 
-type Shape = { target?: number; source?: string; file?: string; reserveSource?: string; mismatch?: boolean }
+type Shape = { target?: number; source?: string; file?: string; reserveSource?: string; mismatch?: boolean; quoca?: boolean }
 
 // An `orch-config --json` answer with the parts the tests vary.
 const config = (shape: Shape = {}) => {
@@ -107,6 +107,7 @@ const config = (shape: Shape = {}) => {
       compactMismatch: shape.mismatch === true,
     },
     notes: [],
+    ...(shape.quoca === true ? { quoca: { root: '/plugins/quoca' } } : {}),
   }
 }
 
@@ -126,7 +127,12 @@ const rowsOf = (extra: Row[] = []): Row[] => [
   ...extra,
 ]
 
-type Seen = { sets: { key: string; value: unknown }[]; reads: number }
+type Seen = {
+  sets: { key: string; value: unknown }[]
+  reads: number
+  // The scripts run, with what marks their flags as taken from the options.
+  runs: { script: string; marked: boolean }[]
+}
 
 type World = {
   shape: Shape
@@ -136,7 +142,7 @@ type World = {
 }
 
 const world = (on: Kit[1], setup: Partial<World> = {}) => {
-  const seen: Seen = { sets: [], reads: 0 }
+  const seen: Seen = { sets: [], reads: 0, runs: [] }
   const state: World = {
     shape: {},
     rows: rowsOf(),
@@ -155,6 +161,8 @@ const world = (on: Kit[1], setup: Partial<World> = {}) => {
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('process.run', (_, e) => {
+    const script = e.argv[1]?.split('/').pop() ?? ''
+    seen.runs.push({ script, marked: e.init?.env?.MICROVERSE_OPTION_FLAGS === '1' })
     if (e.argv[0] === 'git') {
       return run(`worktree ${ROOT}\nHEAD 1111111aaaa\nbranch refs/heads/main\n`)
     }
@@ -416,3 +424,35 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+for (const surface of SURFACES) {
+  test(`T8 with quoca the quota group is read-only and names where to change it (${surface})`, async ($, on) => {
+    const rows = rowsOf().map(row => (row.key === 'microverse.week_target' ? { ...row, value: 70 } : row))
+    const { ui, seen } = await opened($, on, surface, { shape: { quoca: true }, rows })
+
+    expect(await shows(ui, 'change it in the plugin settings of quoca')).toBe(true)
+    expect(await shows(ui, 'moves to the quota plugin later')).toBe(false)
+    expect(await shows(ui, 'change it with /config')).toBe(false)
+    expect(await shows(ui, /engine sees/)).toBe(false)
+    expect(await has(ui, 'settings:input:week_target')).toBe(false)
+    expect(await has(ui, 'settings:select:quota_mode')).toBe(false)
+    expect(await has(ui, 'settings:input:max_agents')).toBe(false)
+    // The other groups are microverse's still.
+    expect(await has(ui, 'settings:input:compact_window')).toBe(true)
+    expect(await has(ui, 'settings:select:board_autoopen')).toBe(true)
+    expect(seen.sets).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test('T7 the Board marks the flags it takes from the options', async ($, on) => {
+  const { ui, seen } = await opened($, on, 'desktop')
+
+  const quota = seen.runs.filter(run => run.script === 'orch-quota')
+  expect(quota.length > 0).toBe(true)
+  expect(quota.every(run => run.marked)).toBe(true)
+  expect(seen.runs.find(run => run.script === 'orch-status')?.marked).toBe(true)
+  // Only the runs given the options' flags.
+  expect(seen.runs.find(run => run.script === 'orch-config')?.marked).toBe(false)
+  await ui.unmount()
+})
