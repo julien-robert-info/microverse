@@ -607,10 +607,26 @@ for (const surface of SURFACES) {
     expect(texts(draw(surface)).join(' ')).toMatch(history)
   })
 
+  test(`the week tile follows the live reading, then the history (${surface})`, async () => {
+    const live = texts(byKey(draw(surface, { live: [LIVE_WEEK] }), 'tile:week')!)
+    const history = texts(byKey(draw(surface), 'tile:week')!)
+
+    expect(live.slice(0, 2)).toEqual(['Week', '41 %'])
+    expect(live.join(' ')).toMatch(/resets /)
+    expect(live).toContain('Target 98 %')
+    expect(history.slice(0, 2)).toEqual(['Week', '17 %'])
+  })
+
+  test(`the context is a tile of the Cockpit, not of the Quota tab (${surface})`, async () => {
+    expect(byKey(draw(surface), 'tile:context')).toBeUndefined()
+    expect(byKey(drawCockpit(surface), 'tile:context')).toBeDefined()
+  })
+
   test(`E33l-B-T7 quota off gives a dash on the tiles and keeps the Cockpit line (${surface})`, async () => {
     const scene = { live: [LIVE_FIVE, LIVE_WEEK], quota: 'off' as const }
 
     expect(texts(byKey(draw(surface, scene), 'tile:five')!)).toContain('–')
+    expect(texts(byKey(draw(surface, scene), 'tile:week')!)).toContain('–')
     expect(texts(byKey(draw(surface, scene), 'tile:room')!)).toContain('–')
     expect(texts(drawCockpit(surface, scene)).join(' ')).toContain('Quota off: no quota file')
   })

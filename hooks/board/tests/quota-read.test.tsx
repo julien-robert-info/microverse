@@ -171,7 +171,7 @@ const texts = (node: unknown): string[] => {
 }
 
 // What the pane shows now: the texts of the Cockpit's two quota tiles, its
-// failure lines, and what the Quota tab says of the context and the agents.
+// failure lines and its context, and what the Quota tab says of the agents.
 const shownBy = async ($: Kit[0]) => {
   const ui = await $.ui.mount(PANE)
   const five = texts(await ui.find({ key: 'tile:five' }))
@@ -179,11 +179,12 @@ const shownBy = async ($: Kit[0]) => {
   const has = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
   const statusFailed = await has(/! orch-status: .*timed out/)
   const quotaFailed = await has(/! orch-quota: Counters not found/)
+  const context = await has(/65k left before auto-compaction/)
   await ui.press({ key: 'tab:usage' })
   const result = {
     five,
     week,
-    context: await has(/85k of 150k/),
+    context,
     statusFailed,
     quotaFailed,
     running: await has(/3 running on the account/),

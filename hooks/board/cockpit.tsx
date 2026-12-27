@@ -46,9 +46,12 @@ export const WIDE_AT = 130
 // The drawer takes 40 % of the row; the gap between the two zones is 2 columns.
 const DRAWER_SHARE = 0.4
 const GAP_COLUMNS = 2
-// Under this width the three tiles stack instead of sitting side by side.
+// Under this width the three tiles of a tab stack instead of sitting side by side.
 const TILE_MIN = 22
 export const TILES_ROW_MIN = 3 * TILE_MIN + 2
+// Four tiles sit on one row, on two rows of two, or stack: never three and one.
+const tilesPerRow = (columns: number, gap: number, tiles: number) =>
+  [4, 2].find(count => count <= tiles && columns >= count * TILE_MIN + (count - 1) * gap) ?? 1
 // Columns under which a terminal draws the tiles as lines.
 const COMPACT_UNDER = 60
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -206,7 +209,7 @@ export const fiveVerdict = (reading: Reading | undefined, quota: QuotaMetered | 
       : { state: 'well', word: 'OK' }
 }
 
-const weekVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
+export const weekVerdict = (reading: Reading | undefined, quota: QuotaMetered | undefined): Verdict => {
   if (reading === undefined) {
     return NO_READING
   }
@@ -297,16 +300,15 @@ export const renderCockpit = (context: CockpitContext) => {
   const settings = hasQuota ? quota : undefined
 
   const gap = isDesktop(ui) ? 2 : 1
-  const inRow = mainContext.columns >= TILES_ROW_MIN
-  const tileWidth = inRow
-    ? Math.floor((mainContext.columns - 2 * gap) / 3)
-    : mainContext.columns
 
   // One caption: when all is well the reset is enough, otherwise the state word
   // opens it, so that a state is never told by its colour alone.
-  // On a narrow terminal three framed tiles would push the questions off the
+  // On a narrow terminal four framed tiles would push the questions off the
   // screen: each is then one line.
   const isCompact = !isDesktop(ui) && lookOf(ui).surface === 'terminal' && mainContext.columns < COMPACT_UNDER
+  // Without quota windows, the missions and the context share the row.
+  const perRow = isCompact ? 1 : tilesPerRow(mainContext.columns, gap, isOff ? 2 : 4)
+  const tileWidth = Math.floor((mainContext.columns - (perRow - 1) * gap) / perRow)
   const tile = (props: Omit<Parameters<typeof StatTile>[1], 'width'>) =>
     isCompact ? StatLine(ui, props) : StatTile(ui, { ...props, width: tileWidth })
 
@@ -361,15 +363,44 @@ export const renderCockpit = (context: CockpitContext) => {
     ],
   })
 
+  // What this conversation can still hold before it is compacted.
+  const used = status === undefined || isFailed(status.context) ? undefined : status.context
+  const contextTile = tile({
+    keyName: 'tile:context',
+    label: 'Context',
+    state: used === undefined ? undefined : contextState(used.percent),
+    value: used === undefined ? '—' : `${used.percent} %`,
+    ...(used === undefined ? {} : { gauge: { percent: used.percent } }),
+    notes: [
+      used !== undefined
+        ? contextSentence(used.tokens, used.threshold)
+        : status !== undefined && isFailed(status.context)
+          ? `Unavailable: ${status.context.error}`
+          : 'Loading…',
+    ],
+  })
+
+  const figures = [
+    ...(isOff
+      ? []
+      : [
+          windowTile('five', five, fiveVerdict(five, settings)),
+          windowTile('week', week, weekVerdict(week, settings)),
+        ]),
+    missionsTile,
+    contextTile,
+  ]
+  const rows = Array.from({ length: Math.ceil(figures.length / perRow) }, (_, index) =>
+    figures.slice(index * perRow, (index + 1) * perRow),
+  )
   const tiles = (
-    <Box flexDirection={inRow && !isOff ? 'row' : 'column'} gap={inRow && !isOff ? gap : air(ui, 0.8)} minWidth={0}>
-      {isOff ? (
-        <Text dimColor>{`Quota off: ${quota.reason}`}</Text>
-      ) : (
-        windowTile('five', five, fiveVerdict(five, settings))
-      )}
-      {!isOff && windowTile('week', week, weekVerdict(week, settings))}
-      {missionsTile}
+    <Box flexDirection="column" gap={perRow > 1 ? gap : air(ui, 0.8)} minWidth={0}>
+      {isOff && <Text dimColor>{`Quota off: ${quota.reason}`}</Text>}
+      {rows.map((row, index) => (
+        <Box key={`tiles:${index}`} flexDirection="row" gap={gap} minWidth={0}>
+          {row}
+        </Box>
+      ))}
     </Box>
   )
 
