@@ -8,7 +8,7 @@
 
 - Board: the week says how many points it is ahead of or behind the expected pace, on the Cockpit tile and in the Quota tab.
 
-- Board redesign. The Cockpit keeps what you act on: three tiles, the questions, a card per mission in progress and the other running agents. The Usage tab becomes Quota and takes the launch pace, the context and the costs; the Missions tab takes the finished missions and what was merged since the last report. A mission opens on a plain summary with its agents, decisions and timeline, its design notes apart. The Settings tab names each option in plain words. A terminal under 60 columns draws each tile as one line. A mission merged once and continued on another branch cited in its line stays in progress.
+- Board redesign. The Cockpit keeps what you act on: four tiles, the questions, a card per mission in progress and the other running agents. The Usage tab becomes Quota and takes the 5-hour and weekly windows, the launch pace and the costs; the Missions tab takes the finished missions and what was merged since the last report. A mission opens on a plain summary with its agents, decisions and timeline, its design notes apart. The Settings tab names each option in plain words. A terminal under 60 columns draws each tile as one line. A mission merged once and continued on another branch cited in its line stays in progress.
 
 - Board: `Launch next`, `Pause` / `Resume` and `Report` buttons on the Cockpit and `Instruct` on a mission card send a message to the conversation. A pause is a `Launches: paused since <date>` line in the state file, during which the orchestrator starts no agent.
 
@@ -20,7 +20,7 @@
 
 - Quota: the readings, history and `--none` marker of the quoca plugin (`~/.claude/quoca/`) count too; nothing is written or deleted there. The installed status line is now version 3, so a command replaces the previous copy.
 
-- Board: the Cockpit opens on three tiles (5-hour window, week, missions) tinted and worded by their state, with rounded gauges, and puts the questions before the missions; a running agent is now blue, and a promotion badge is neutral until its last 24 hours.
+- Board: the Cockpit opens on four tiles (5-hour window, week, missions, context), side by side, two by two or stacked with the width, tinted and worded by their state, with rounded gauges, and puts the questions before the missions; a running agent is now blue, and a promotion badge is neutral until its last 24 hours.
 
 - Orchestration skill: each merge adds a line `Merged: <hash>, <date>` to the mission's notes file, so a script can tell which commit delivered the mission.
 

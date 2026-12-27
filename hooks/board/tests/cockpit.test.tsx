@@ -314,7 +314,6 @@ for (const surface of SURFACES) {
 
   test(`T8 the context says what is left before auto-compaction (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { tokens: 123_000 })
-    await onQuota(ui)
 
     expect(await ui.find({ type: 'Text', text: /27k left before auto-compaction/ })).toBeDefined()
     await ui.unmount()
@@ -322,7 +321,6 @@ for (const surface of SURFACES) {
 
   test(`T8 past the threshold it says by how much (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { tokens: 155_000 })
-    await onQuota(ui)
 
     expect(await ui.find({ type: 'Text', text: /over the threshold by 5k/ })).toBeDefined()
     await ui.unmount()
@@ -385,7 +383,7 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
   test(`T10 the Cockpit mounts without a validation error (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface, { report: true })
 
-    for (const key of ['tile:five', 'tile:week', 'tile:missions']) {
+    for (const key of ['tile:five', 'tile:week', 'tile:context', 'tile:missions']) {
       expect(await ui.find({ key })).toBeDefined()
     }
     expect(await ui.find({ type: 'Text', text: 'Nothing in progress.' })).toBeDefined()
@@ -670,16 +668,16 @@ test('T2 the Missions tab lists nothing before git is read', () => {
 test('T6 under 60 columns a terminal draws each tile as one line without a frame', () => {
   const scene: Direct = { five: 40, week: 40, questions: 1 }
   const isLine = (surface: Direct['surface'], columns: number) =>
-    ['five', 'week', 'missions'].map(key => {
+    ['five', 'week', 'context', 'missions'].map(key => {
       const tile = byKey(direct({ ...scene, surface, columns }), `tile:${key}`)!
 
       return tile.props?.flexDirection === 'row' && all(tile).every(one => one.props?.borderStyle === undefined)
     })
 
-  expect(isLine('terminal', 50)).toEqual([true, true, true])
-  expect(isLine('terminal', 59)).toEqual([true, true, true])
-  expect(isLine('terminal', 60)).toEqual([false, false, false])
-  expect(isLine('desktop', 50)).toEqual([false, false, false])
+  expect(isLine('terminal', 50)).toEqual([true, true, true, true])
+  expect(isLine('terminal', 59)).toEqual([true, true, true, true])
+  expect(isLine('terminal', 60)).toEqual([false, false, false, false])
+  expect(isLine('desktop', 50)).toEqual([false, false, false, false])
   expect(tileOf(direct({ ...scene, surface: 'terminal', columns: 50 }), 'five').slice(0, 2)).toEqual(['5 h', '40 %'])
 })
 
@@ -728,7 +726,7 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
   test(`T9 the tiles mount and keep a bold figure (${surface})`, async ($, on) => {
     const ui = await mounted($, on, surface)
 
-    for (const key of ['tile:five', 'tile:week', 'tile:missions']) {
+    for (const key of ['tile:five', 'tile:week', 'tile:context', 'tile:missions']) {
       expect(await ui.find({ key })).toBeDefined()
     }
     const figure = await ui.find({ type: 'Text', text: /^78 %$/ })
@@ -751,25 +749,27 @@ const repeatedKeys = (tree: Node) => {
   return keys.filter((key, index) => keys.indexOf(key) !== index)
 }
 
-// The box that holds the three tiles.
+// The box that holds the first tiles.
 const rowOf = (tree: Node) =>
   all(tree).find(one => kids(one).some(child => String(child.key ?? child.props?.key) === 'tile:five'))!
 
-test('T6 three tiles abreast from 68 columns, stacked under, with no key twice', () => {
+test('T6 four tiles abreast, then two by two, then stacked, with no key twice', () => {
   const drawer = { kind: 'agent', id: 'a0' }
-  const scenes: [number, string, Direct['detail']][] = [
-    [60, 'column', null],
-    [70, 'row', null],
-    [77, 'row', null],
-    [160, 'row', null],
-    [160, 'row', drawer],
+  const scenes: [number, number, Direct['detail']][] = [
+    [40, 1, null],
+    [60, 2, null],
+    [77, 2, null],
+    [100, 4, null],
+    [160, 4, null],
+    [160, 4, drawer],
   ]
 
-  for (const [columns, direction, detail] of scenes) {
-    const tree = direct({ columns, detail, five: 40, week: 40, agents: 12 })
+  for (const [columns, abreast, detail] of scenes) {
+    const tree = direct({ surface: 'desktop', columns, detail, five: 40, week: 40, agents: 12 })
 
     expect(byKey(tree, 'drawer') !== undefined).toBe(detail !== null)
-    expect(rowOf(tree).props?.flexDirection).toBe(direction)
+    expect(rowOf(tree).props?.flexDirection).toBe('row')
+    expect(kids(rowOf(tree)).filter(one => String(one.key ?? one.props?.key).startsWith('tile:')).length).toBe(abreast)
     expect(repeatedKeys(tree)).toEqual([])
   }
 })
@@ -788,7 +788,7 @@ test('T6 every word of a tile wraps instead of being cut', () => {
   for (const scene of scenes) {
     const tree = direct({ ...scene, columns: 70 })
 
-    for (const key of ['five', 'week', 'missions']) {
+    for (const key of ['five', 'week', 'context', 'missions']) {
       const tile = byKey(tree, `tile:${key}`)!
       const word = texts(tile)[2]
 

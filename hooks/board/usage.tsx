@@ -11,15 +11,13 @@ import {
   FAMILY_HUE,
   TILES_ROW_MIN,
   adviceOf, adviceState,
-  contextSentence,
-  contextState,
   family,
   fiveVerdict,
   promoDate,
   promoFactor,
   promoOf,
   resetOf,
-  thousands,
+  weekVerdict,
 } from './cockpit'
 import {
   Bar,
@@ -551,32 +549,39 @@ export const renderUsage = (context: BoardContext) => {
 
   // What the account and this conversation can still take.
   const five = isOff ? undefined : readingOf(limits, 'five', counterOf(shown, 'five', now), now)
-  const fiveNote = five === undefined ? null : ageNote(five, shown.failure !== undefined)
-  const fiveState = fiveVerdict(five, quota)
   const running = runningOf(board)
   const gap = isDesktop(ui) ? 2 : 1
   const inRow = columns >= TILES_ROW_MIN
   const tileWidth = inRow ? Math.floor((columns - 2 * gap) / 3) : columns
-  const isContextFailed = status !== undefined && isFailed(status.context)
-  const used = status === undefined || isFailed(status.context) ? undefined : status.context
+  const windowTile = (
+    kind: 'five' | 'week',
+    reading: typeof five,
+    verdict: ReturnType<typeof fiveVerdict>,
+    bound: string | undefined,
+  ) => {
+    const age = reading === undefined ? null : ageNote(reading, shown.failure !== undefined)
+
+    return StatTile(ui, {
+      keyName: `tile:${kind}`,
+      width: tileWidth,
+      label: kind === 'five' ? '5 hours' : 'Week',
+      state: verdict.state,
+      value: reading === undefined ? '–' : `${Math.round(reading.percent)} %`,
+      ...(reading === undefined ? {} : { gauge: { percent: reading.percent } }),
+      notes: [
+        [
+          verdict.word,
+          ...(reading?.resetsAt === undefined ? [] : [`resets ${resetOf(kind, reading.resetsAt)}`]),
+          ...(age === null ? [] : [age]),
+        ].join(', '),
+        ...(bound === undefined ? [] : [bound]),
+      ],
+    })
+  }
   const tiles = (
     <Box key="account" flexDirection={inRow ? 'row' : 'column'} gap={inRow ? gap : air(ui, 0.8)} minWidth={0}>
-      {StatTile(ui, {
-        keyName: 'tile:five',
-        width: tileWidth,
-        label: '5 hours',
-        state: fiveState.state,
-        value: five === undefined ? '–' : `${Math.round(five.percent)} %`,
-        ...(five === undefined ? {} : { gauge: { percent: five.percent } }),
-        notes: [
-          [
-            fiveState.word,
-            ...(five?.resetsAt === undefined ? [] : [`resets ${resetOf('five', five.resetsAt)}`]),
-            ...(fiveNote === null ? [] : [fiveNote]),
-          ].join(', '),
-          ...(quota === undefined ? [] : [`Limit ${quota.limits.fiveHour} %`]),
-        ],
-      })}
+      {windowTile('five', five, fiveVerdict(five, quota), quota && `Limit ${quota.limits.fiveHour} %`)}
+      {windowTile('week', weekReading, weekVerdict(weekReading, quota), quota && `Target ${quota.limits.target} %`)}
       {StatTile(ui, {
         keyName: 'tile:room',
         width: tileWidth,
@@ -587,21 +592,6 @@ export const renderUsage = (context: BoardContext) => {
           ...(quota === undefined ? [] : [adviceOf(quota).replace(/ \(.*\)$/, '')]),
           ...(running === undefined ? [] : [`${running.total} running on the account${asOf(running)}`]),
         ],
-      })}
-      {StatTile(ui, {
-        keyName: 'tile:context',
-        width: tileWidth,
-        label: 'Context',
-        state: used === undefined ? undefined : contextState(used.percent),
-        value: used === undefined ? '–' : `${used.percent} %`,
-        ...(used === undefined ? {} : { gauge: { percent: used.percent } }),
-        notes:
-          used !== undefined
-            ? [
-                `${thousands(used.tokens)} of ${thousands(used.threshold)} tokens`,
-                contextSentence(used.tokens, used.threshold),
-              ]
-            : [isContextFailed ? `Unavailable: ${(status.context as ErrorJson).error}` : 'Loading…'],
       })}
     </Box>
   )
