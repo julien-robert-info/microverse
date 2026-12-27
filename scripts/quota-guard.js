@@ -23,6 +23,7 @@
 delete process.env.CLAUDE_PLUGIN_DATA;
 
 const { existsSync, readFileSync } = require("node:fs");
+const { homedir } = require("node:os");
 const { join } = require("node:path");
 const lib = require("./orch-lib.js");
 const statusline = require("./statusline.js");
@@ -30,6 +31,14 @@ const { readQuotaOptions, resolveQuotaOption, guardedAgents, guardRequires } = r
 const { quoca, masterOptions } = require("./quoca-bridge.js");
 
 const AT_LIMIT = ["stop", "week-limit", "paused", "no-resume", "five-hour", "no-room"];
+
+// quoca's commands write in its folder, so microverse's copies go stale: each
+// file quoca has replaces ours. A file the caller named stays.
+function followQuoca() {
+  const theirs = (name) => join(homedir(), ".claude", "quoca", name);
+  if (existsSync(theirs("calibration.json"))) process.env.CLAUDE_PLUGIN_DATA = join(homedir(), ".claude", "quoca");
+  if (!process.env.MICROVERSE_USER_EVENTS_FILE && existsSync(theirs("quota-events.json"))) process.env.MICROVERSE_USER_EVENTS_FILE = theirs("quota-events.json");
+}
 
 function main() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
@@ -46,6 +55,7 @@ function main() {
   // With quoca master the settings are its own: the hook's option variables are
   // microverse's and are not read.
   const master = quoca({ project: projectDir }).state === "master";
+  if (master) followQuoca();
   let read = { options: {}, notes: [] };
   try {
     read = (master ? masterOptions : readQuotaOptions)({ project: projectDir });

@@ -112,7 +112,7 @@ Also check:
     their own script can pass its stdin on to that command, or that they can
     replace it by hand;
 - explain the four quota settings, unless
-  `orch-quota --no-write --mode '${user_config.quota_mode}'`
+  `orch-quota --no-write`
   says `Quota: off` (nothing is paced then). Say it in the user's language,
   then ask whether they want to change the values; never change them yourself:
   `week_target` (98): the share of the weekly limit the orchestrator aims to

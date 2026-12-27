@@ -16,7 +16,9 @@ its folder (or `MICROVERSE_QUOCA_ROOT` does), `scripts/quoca-bridge.js` has
 The built-in commands answer when quoca cannot start, and `orch-quota` also when
 `advice` crashes; a `record` or `event` that started is not run again. The three
 commands will be removed in a later version. `quota-guard` and the status line
-stay built in.
+stay built in; with quoca master the guard reads the `calibration.json` and the
+`quota-events.json` of `~/.claude/quoca/` when they exist, in place of
+microverse's (a file named by `MICROVERSE_USER_EVENTS_FILE` stays).
 
 ## Version rule
 

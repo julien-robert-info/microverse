@@ -133,8 +133,9 @@ function relay(command, argv = process.argv.slice(2), env = process.env) {
     }
     process.stdout.write(r.stdout);
     process.stderr.write(r.stderr);
-  } else if (![0, 1, 2].includes(r.status)) {
-    warn(`${command} failed (${r.signal ?? `exit ${r.status}`}): not run again, it may have written`);
+  } else if (![0, 2].includes(r.status)) {
+    // Exit 1 is quoca's failed write as much as an uncaught error.
+    warn(`${command} failed (${r.signal ?? `exit ${r.status}`}), not run again`);
   }
   process.exitCode = r.status ?? 1;
   return true;

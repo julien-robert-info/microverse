@@ -26,7 +26,7 @@ const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");
-const { quoca } = require("../scripts/quoca-bridge.js");
+const { quoca, masterOptions } = require("../scripts/quoca-bridge.js");
 const { ALLOWED_MODELS, fail, git, loadOrganisation, mainRoot, parseArgs, profileTrust, sanitize } = lib;
 
 const USAGE = "usage: orch-doctor [--json] [--project <dir>] [--transcript <file>] [--mode <quota_mode>] [--from-hook]";
@@ -227,8 +227,10 @@ let mode = null;
 // Where the quota counters come from and how old they are. Reads the three
 // sources without pruning and writes nothing.
 function checkCounters() {
-  const option = lib.setOption(opts.mode) ? opts.mode.trim().toLowerCase() : "auto";
-  if (option !== "auto" && option !== "off") return add("counters", "fix", `quota_mode ${JSON.stringify(opts.mode.trim())} unknown`, "quota_mode must be auto or off");
+  // The flag carries microverse's setting: with quoca master its own applies.
+  const set = engine.state === "master" ? masterOptions({ project }).options.quota_mode.value : opts.mode;
+  const option = lib.setOption(set) ? set.trim().toLowerCase() : "auto";
+  if (option !== "auto" && option !== "off") return add("counters", "fix", `quota_mode ${JSON.stringify(set.trim())} unknown`, "quota_mode must be auto or off");
   const env = environment();
   const now = Date.now();
 

@@ -7,6 +7,7 @@ const { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 const { tmpdir } = require("node:os");
 const { dirname, join } = require("node:path");
 const { ROOT, bin, makeRepo } = require("./helpers.js");
+const { eventsKey } = require("../scripts/quota/events.js");
 
 // Stands in for quoca: logs each call, then does what FAKE says.
 const FAKE = `
@@ -148,12 +149,19 @@ test("T5 a refused or crashed record or event is never run again", () => {
   for (const FAKE of ["refuse", "crash"]) {
     const r = run("orch-reading", RECORD, acc, { env: { FAKE } });
     assert.equal(r.code, FAKE === "refuse" ? 2 : 1);
+    // A crash shares exit 1 with a failed write: both are named. A refusal
+    // speaks for itself.
+    if (FAKE === "refuse") assert.equal(r.err, "quoca record: bad argument\n");
+    else assert.match(r.err, /^microverse: quoca record failed \(exit 1\), not run again$/m);
     assert.equal(existsSync(desktop(acc)), false, FAKE);
     const e = run("orch-event", ["watch", "on"], acc, { env: { FAKE } });
     assert.equal(e.code, r.code);
+    if (FAKE === "refuse") assert.equal(e.err, "quoca event: bad argument\n");
+    else assert.match(e.err, /^microverse: quoca event failed \(exit 1\), not run again$/m);
+    if (FAKE === "crash") assert.match(run("orch-event", ["list"], acc, { env: { FAKE } }).err, /quoca event failed \(exit 1\)/);
     assert.equal(existsSync(join(acc.home, ".claude", "microverse", "quota-events.json")), false, FAKE);
   }
-  assert.equal(acc.calls().length, 4);
+  assert.equal(acc.calls().length, 5);
   // The same record, built in, does write: the assertions above can fail.
   assert.equal(builtIn("orch-reading", RECORD, acc).code, 0);
   assert.equal(existsSync(desktop(acc)), true);
@@ -240,4 +248,78 @@ test("orch-doctor says who computes the quota, from which folder, and the marker
   assert.equal(engine(account({ source: null })).state, "warn");
   assert.match(engine(account({ marker: false })).detail, /^microverse computes the quota, from [^;]*$/);
   assert.match(engine(account({ enabled: false })).detail, /^microverse computes the quota, .*not enabled.*fake quoca/);
+});
+
+// Whether the guard asks before a morty, 10 points under the five-hour limit.
+function guardAsks(acc, env = {}) {
+  const resetsAt = Date.now() + 3 * 24 * 3600e3;
+  put(join(acc.home, ".claude", "microverse", "statusline", "s.json"), { v: 1, at: Date.now(), five: { used: 80, resetsAt: Date.now() + 3600e3 }, week: { used: 10, resetsAt } });
+  const repo = makeRepo({}).dir;
+  put(join(repo, ".claude", "orchestration", "profile.json"), {});
+  const input = JSON.stringify({ tool_name: "Agent", cwd: repo, tool_input: { subagent_type: "microverse:morty" } });
+  const r = node(join(ROOT, "scripts", "quota-guard.js"), [], acc, { input, cwd: repo, env: { CLAUDE_PROJECT_DIR: repo, ...env } });
+  assert.equal(r.code, 0, r.err);
+  return r.out.includes('"permissionDecision":"ask"');
+}
+const stored = (acc, plugin, name, value) => put(join(acc.home, ".claude", plugin, name), value);
+const calibration = (morty, extra = {}) => {
+  const cell = (median) => ({ n: 5, median });
+  return { at: Date.now(), ratio5: 1, roles: { rick: cell(morty), morty: cell(morty), council: cell(1) }, ...extra };
+};
+
+test("the guard reads quoca's calibration when quoca is master and has one", () => {
+  const asks = ({ own, theirs, ...opts }) => {
+    const acc = account(opts);
+    stored(acc, "microverse", "calibration.json", calibration(own));
+    if (theirs) stored(acc, "quoca", "calibration.json", calibration(theirs));
+    return guardAsks(acc);
+  };
+  const [cheap, dear] = [2, 30];
+  assert.equal(asks({ own: dear, theirs: cheap }), false);
+  assert.equal(asks({ own: cheap, theirs: dear }), true);
+  assert.equal(asks({ own: dear }), true, "no calibration of quoca's");
+  assert.equal(asks({ own: cheap }), false, "no calibration of quoca's");
+  assert.equal(asks({ own: cheap, theirs: dear, enabled: false }), false, "not master");
+  assert.equal(asks({ own: dear, theirs: cheap, enabled: false }), true, "not master");
+});
+
+test("the guard reads quoca's events when quoca is master and has them, unless a file is named", () => {
+  const promo = { id: "promo", start: Date.now() - 3600e3, end: Date.now() + 24 * 3600e3, factor: 4, counters: ["five-hour", "seven-day"] };
+  const declared = { ...promo, start: new Date(promo.start).toISOString(), end: new Date(promo.end).toISOString(), source: "test" };
+  const declarations = (events) => ({ v: 1, events, ends: {}, refused: [] });
+  // Computed with the promotion: a guard that knows it costs a morty a quarter
+  // and lets it pass, one that does not takes the observed ratio and asks.
+  const cal = calibration(16, { base5: 1, base7: 1, eventsKey: eventsKey([promo]) });
+  const asks = ({ own, theirs, env, ...opts }) => {
+    const acc = account(opts);
+    stored(acc, "microverse", "calibration.json", cal);
+    if (own) stored(acc, "microverse", "quota-events.json", declarations(own));
+    if (theirs) stored(acc, "quoca", "quota-events.json", declarations(theirs));
+    return guardAsks(acc, { MICROVERSE_USER_EVENTS_FILE: "", ...env });
+  };
+  assert.equal(asks({ theirs: [declared] }), false);
+  assert.equal(asks({ own: [declared], theirs: [] }), true, "quoca's file, even without the promotion");
+  assert.equal(asks({ own: [declared] }), false, "no events file of quoca's");
+  assert.equal(asks({ theirs: [declared], enabled: false }), true, "not master");
+
+  const named = join(temp("microverse-events-"), "named.json");
+  put(named, declarations([]));
+  assert.equal(asks({ theirs: [declared], env: { MICROVERSE_USER_EVENTS_FILE: named } }), true, "a named file wins");
+});
+
+test("orch-doctor takes quota_mode from quoca when it is master, whatever the flag says", () => {
+  const options = (theirs, own) => ({ "quoca@market": { options: { quota_mode: theirs } }, "microverse@m": { options: { quota_mode: own } } });
+  const counters = (acc, mode) => JSON.parse(run("orch-doctor", ["--json", "--project", acc.project, "--mode", mode], acc).out).records.find((r) => r.name === "counters").detail;
+  const off = /quota off \(quota_mode is off\)/;
+
+  assert.match(counters(account({ options: options("off", "auto") }), "auto"), off);
+  assert.doesNotMatch(counters(account({ options: options("auto", "off") }), "off"), off);
+  assert.match(counters(account({ options: options("auto", "auto"), enabled: false }), "off"), off, "not master: the flag");
+
+  const acc = account({ options: options("off", "auto") });
+  const hook = node(join(ROOT, "scripts", "doctor-command.js"), [], acc, {
+    input: JSON.stringify({ command_name: "microverse:doctor", cwd: acc.project }),
+    env: { CLAUDE_PROJECT_DIR: acc.project, CLAUDE_PLUGIN_OPTION_QUOTA_MODE: "auto" },
+  });
+  assert.match(JSON.parse(hook.out).reason, off);
 });
