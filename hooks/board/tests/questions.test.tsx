@@ -11,6 +11,7 @@ import {
   parseStateQuestions,
   renderQuestionDetail,
   renderQuestions,
+  sizeOfSvg,
 } from '../questions'
 
 type Kit = Parameters<TestBody>
@@ -2498,4 +2499,12 @@ test('an unchanged panel is given back to the desktop once the scroll rests', as
     await shown.ui
     await (await shown.ui).unmount()
   }
+})
+
+test('sizeOfSvg reads the size a figure gives itself', async () => {
+  expect(sizeOfSvg('<svg width="320" height="90px" viewBox="0 0 10 10">')).toEqual({ width: 320, height: 90 })
+  expect(sizeOfSvg('<svg viewBox="0 0 600 240">')).toEqual({ width: 600, height: 240 })
+  expect(sizeOfSvg('<svg width="300" viewBox="0 0 600 240">')).toEqual({ width: 300, height: 120 })
+  expect(sizeOfSvg('<svg height="120" viewBox="0 0 600 240">')).toEqual({ width: 300, height: 120 })
+  expect(sizeOfSvg('<svg width="100%" stroke-width="2">')).toEqual({ width: 300, height: 150 })
 })

@@ -373,25 +373,52 @@ const gaugeSvg = (percent: number, width: number, hue: string, markers: Marker[]
   ].join('')
 }
 
+// A line of the app's body text, which a Box height counts in.
+const LINE_PIXELS = 20
+
+// An image in a place of its own height. The desktop app takes the images out of the panel for an
+// instant at each redraw: a panel that gets shorter then moves the scroll up, and the move brings
+// the next redraw.
+export const Picture = (
+  ui: BoardUi,
+  props: { source: string; alt: string; width: number; height: number },
+  key?: string,
+) => {
+  const { Box, Svg } = ui
+
+  return (
+    <Box key={key} height={props.height / LINE_PIXELS} flexShrink={0} minWidth={0}>
+      <Svg {...props} />
+    </Box>
+  )
+}
+
+// The size of an image scaled down to `room` pixels, never up.
+export const fitted = (width: number, height: number, room: number) => {
+  const scale = Math.min(1, room / width)
+
+  return { width: Math.round(width * scale), height: Math.round(height * scale) }
+}
+
 // A rounded image where the host draws one, the cells of `Bar` elsewhere.
 export const Gauge = (
   ui: BoardUi,
   props: { percent: number; cells: number; state: State; markers?: Marker[]; pixels?: number },
 ) => {
-  const { Svg } = ui
   const { cells, state, markers = [] } = props
   const percent = Number.isFinite(props.percent) ? props.percent : 0
-  if (Svg === undefined) {
+  if (!hasSvg(ui)) {
     return Bar(ui, { percent, cells, hue: STATE[state], markers })
   }
   const shown = clamp(percent, 0, 100)
+  const width = props.pixels ?? cells * CELL_PIXELS
 
-  return (
-    <Svg
-      source={gaugeSvg(shown, props.pixels ?? cells * CELL_PIXELS, GAUGE_HUE[state], markers)}
-      alt={`${Math.round(shown)} %`}
-    />
-  )
+  return Picture(ui, {
+    source: gaugeSvg(shown, width, GAUGE_HUE[state], markers),
+    alt: `${Math.round(shown)} %`,
+    width,
+    height: GAUGE_HEIGHT,
+  })
 }
 
 // Room left inside a card `width` cells wide: borders are cells in a terminal,
@@ -565,18 +592,16 @@ export const StackedBar = (
   ui: BoardUi,
   props: { parts: Part[]; cells: number; pixels?: number },
 ) => {
-  const { Box, Svg } = ui
+  const { Box } = ui
   const { cells, pixels } = props
   const parts = props.parts.filter(part => part.value > 0)
   if (pixels !== undefined && parts.length > 0 && hasSvg(ui)) {
-    return (
-      <Svg
-        source={stackedSvg(parts, pixels)}
-        width={pixels}
-        height={GAUGE_HEIGHT}
-        alt={parts.map(part => part.label).join(', ')}
-      />
-    )
+    return Picture(ui, {
+      source: stackedSvg(parts, pixels),
+      alt: parts.map(part => part.label).join(', '),
+      width: pixels,
+      height: GAUGE_HEIGHT,
+    })
   }
   const shares = splitCells(
     props.parts.map(part => part.value),

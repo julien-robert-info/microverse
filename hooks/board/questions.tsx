@@ -19,9 +19,12 @@ import {
   Card,
   FoldHeader,
   Gauge,
+  Picture,
   Pill,
   air,
+  fitted,
   hasSvg,
+  innerOf,
   isDesktop,
   lookOf,
   roleProps,
@@ -904,7 +907,7 @@ const reasonsOf = (block: QuestionBlock | null) =>
 
 // The paragraphs of a block from index `from`, and all its figures. Each figure
 // comes after the paragraph of index `at - 1`.
-const contextNodes = (ui: BoardUi, block: QuestionBlock, from: number, suffix: string) => {
+const contextNodes = (ui: BoardUi, block: QuestionBlock, from: number, suffix: string, columns: number) => {
   const { Text } = ui
   const paragraphs = splitText(block.context)
 
@@ -912,7 +915,7 @@ const contextNodes = (ui: BoardUi, block: QuestionBlock, from: number, suffix: s
     // A cache entry made before figures existed has none.
     ...(block.figures ?? []).flatMap((figure, position) =>
       Math.min(figure.at, paragraphs.length) === index
-        ? [figureNode(ui, figure, `figure:${position}${suffix}`)]
+        ? [figureNode(ui, figure, `figure:${position}${suffix}`, columns)]
         : [],
     ),
     ...(paragraph === null || index < from
@@ -988,7 +991,7 @@ const moreContext = (context: BoardContext, question: PendingQuestion, block: Qu
         ) : (
           <Box flexDirection="column" gap={SPACE.section} minWidth={0}>
             <Box flexDirection="column" gap={air(ui, 0.5)} minWidth={0}>
-              {contextNodes(ui, block, 1, '')}
+              {contextNodes(ui, block, 1, '', context.columns)}
             </Box>
             {reasonNode(ui, block)}
             {sourceNode(ui, question, block)}
@@ -1187,11 +1190,34 @@ export const isSafeSvg = (source: string) =>
   source.length <= SVG_LIMIT &&
   !/<script|<foreignObject|href\s*=|data:/i.test(source)
 
-const figureNode = (ui: BoardUi, figure: QuestionFigure, key: string) => {
-  const { Box, Text, Svg, Code } = ui
+// The size the markup gives itself, or the one a browser gives an image without any.
+export const sizeOfSvg = (source: string) => {
+  const head = /<svg\b[^>]*>/.exec(source)?.[0] ?? ''
+  const own = (name: string) =>
+    Number(new RegExp(`\\s${name}\\s*=\\s*["']\\s*([\\d.]+)(?:px)?\\s*["']`).exec(head)?.[1])
+  const box = /\sviewBox\s*=\s*["']([^"']*)["']/.exec(head)?.[1].trim().split(/[\s,]+/).map(Number) ?? []
+  const [boxWidth, boxHeight] = box[2] > 0 && box[3] > 0 ? [box[2], box[3]] : [300, 150]
+  const [width, height] = [own('width'), own('height')]
+  if (width > 0) {
+    return { width, height: height > 0 ? height : (width * boxHeight) / boxWidth }
+  }
+
+  return height > 0
+    ? { width: (height * boxWidth) / boxHeight, height }
+    : { width: boxWidth, height: boxHeight }
+}
+
+const figureNode = (ui: BoardUi, figure: QuestionFigure, key: string, columns: number) => {
+  const { Box, Text, Code } = ui
   if (figure.kind === 'svg') {
+    const size = sizeOfSvg(figure.source)
+
     return hasSvg(ui) && isSafeSvg(figure.source) ? (
-      <Svg key={key} source={figure.source} alt={figure.alt} />
+      Picture(
+        ui,
+        { source: figure.source, alt: figure.alt, ...fitted(size.width, size.height, innerOf(ui, columns).pixels) },
+        key,
+      )
     ) : (
       <Text key={key} dimColor wrap="wrap">{`Figure: ${figure.alt} (not shown here)`}</Text>
     )
@@ -1257,7 +1283,7 @@ export const renderQuestionDetail = (context: BoardContext) => {
               children: (
                 <Box flexDirection="column" minWidth={0}>
                   <Text weight="semibold">Why it is asked</Text>
-                  {contextNodes(ui, block, 0, ':detail')}
+                  {contextNodes(ui, block, 0, ':detail', context.columns)}
                 </Box>
               ),
             })}
