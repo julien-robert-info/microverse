@@ -27,6 +27,9 @@ const QUOTA_TIMEOUT_MS = 30_000
 // Same variable as orch-status's own git calls: a read must not take the
 // index lock a running agent may need.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0' }
+// For the runs given `optionArgs`: it marks those flags as taken from the
+// options, so that the quoca plugin, when active, reads its own settings.
+const QUOTA_ENV = { ...GIT_ENV, MICROVERSE_OPTION_FLAGS: '1' }
 
 // Option name -> flag, as scripts/status-command.js passes them (after B3).
 const FLAGS: [string, string][] = [
@@ -419,7 +422,7 @@ export async function readHeavy(
         ...optionArgs(options),
         ...(await liveArgs($)),
       ],
-      { cwd: root, env: GIT_ENV, timeoutMs: HEAVY_TIMEOUT_MS },
+      { cwd: root, env: QUOTA_ENV, timeoutMs: HEAVY_TIMEOUT_MS },
     )
   } catch (error) {
     return fail(reasonOf(error))
@@ -484,7 +487,7 @@ export async function readQuotaAlone(
         ...optionArgs(options),
         ...(await liveArgs($)),
       ],
-      { cwd: root, env: GIT_ENV, timeoutMs: QUOTA_TIMEOUT_MS },
+      { cwd: root, env: QUOTA_ENV, timeoutMs: QUOTA_TIMEOUT_MS },
     )
   } catch (error) {
     return fail(reasonOf(error))

@@ -168,11 +168,13 @@ export const renderSettings = (context: SettingsContext) => {
   const rows = board.engineRows
   const heading = (title: string) => <Text {...roleProps(ui, 'heading')}>{title}</Text>
 
-  const line = (name: string, option: OrchOption) => {
+  // `readOnly`: the line is another plugin's setting. The engine's rows are
+  // microverse's own, so they are neither written nor compared.
+  const line = (name: string, option: OrchOption, readOnly: boolean) => {
     const draft = settings.draft?.key === name ? settings.draft : undefined
     const shown = option.value === null ? '(not set)' : String(option.value)
-    const mark = mismatchOf(name, option, rows)
-    const canEdit = isWritable(name, rows, settings.locked)
+    const mark = readOnly ? undefined : mismatchOf(name, option, rows)
+    const canEdit = !readOnly && isWritable(name, rows, settings.locked)
     const choices = option.spec.options
     const hasControl =
       canEdit && (choices !== undefined ? Select !== undefined : Input !== undefined)
@@ -191,7 +193,7 @@ export const renderSettings = (context: SettingsContext) => {
           {mark !== undefined && Pill(ui, { label: mark, hue: TONE.error })}
         </Box>
         {about !== '' && <Text {...roleProps(ui, 'caption')}>{about}</Text>}
-        {!canEdit && EDITABLE.includes(name) && (
+        {!readOnly && !canEdit && EDITABLE.includes(name) && (
           <Text {...roleProps(ui, 'caption')}>change it with /config</Text>
         )}
         {hasControl && choices !== undefined && (
@@ -233,24 +235,31 @@ export const renderSettings = (context: SettingsContext) => {
     </Box>
   )
 
-  const card = (group: string, names: string[], config_: OrchConfig) =>
-    Card(ui, {
+  const card = (group: string, names: string[], config_: OrchConfig) => {
+    const fromQuoca = group === 'quota' && config_.quoca !== undefined
+
+    return Card(ui, {
       children: (
         <Box key={`group:${group}`} flexDirection="column" gap={SPACE.section} minWidth={0}>
           {heading(TITLES[group] ?? group)}
           {group === 'quota' && (
-            <Text {...roleProps(ui, 'caption')}>moves to the quota plugin later</Text>
+            <Text {...roleProps(ui, 'caption')}>
+              {fromQuoca
+                ? 'change it in the plugin settings of quoca'
+                : 'moves to the quota plugin later'}
+            </Text>
           )}
           {names
             // The old reserve name has no line of its own.
             .filter(name => name !== 'weekday_reserve' && config_.options[name] !== undefined)
             .flatMap((name, index) => [
               index === 0 ? null : SplitLine(ui, `split:${name}`),
-              line(name, config_.options[name]),
+              line(name, config_.options[name], fromQuoca),
             ])}
         </Box>
       ),
     })
+  }
 
   const project = config?.project
 

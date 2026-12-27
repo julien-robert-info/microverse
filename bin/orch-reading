@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
+// quoca, when active, records the reading in place of this script.
+if (require("../scripts/quoca-bridge.js").relay("record")) return;
+
 // Records the quota counters read by the model in Claude Desktop, where neither
 // the VS Code extension nor the status line runs, as the reading of the fixed
 // session `desktop`. orch-quota and the quota guard read it like any status

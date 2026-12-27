@@ -27,6 +27,13 @@ process.env.MICROVERSE_EVENTS_FILE = join(emptyHome, "no-events.json");
 // Under Windows the VS Code extension file is searched in APPDATA, which a
 // temporary HOME does not move.
 process.env.APPDATA = join(emptyHome, "AppData", "Roaming");
+// Nor the quoca plugin installed on the machine: neither its marker nor the
+// settings that enable it, also for the tests that call `sh` directly.
+process.env.HOME = emptyHome;
+process.env.USERPROFILE = emptyHome;
+delete process.env.MICROVERSE_QUOCA_ROOT;
+delete process.env.MICROVERSE_QUOCA_RELAYED;
+delete process.env.MICROVERSE_OPTION_FLAGS;
 // Nor the declarations of whoever runs them.
 process.env.MICROVERSE_USER_EVENTS_FILE = join(emptyHome, "no-declarations.json");
 const script = (name, args, cwd, env) =>

@@ -9,6 +9,17 @@ The component is `bin/orch-quota`, `bin/orch-reading`, `scripts/statusline.js`,
 The readings, mode, limits and pacing code lives in `scripts/quota/` (`readings.js`,
 `mode.js`, `pace.js`, and `events.js` with its `events.json`, 3.5); `orch-lib.js` re-exports it and the modules never require it.
 
+When the quoca plugin is enabled and `~/.claude/quoca/quota-plugin.json` names
+its folder (or `MICROVERSE_QUOCA_ROOT` does), `scripts/quoca-bridge.js` has
+`orch-quota`, `orch-reading` and `orch-event` run `quoca advice`, `record` and
+`event`: quoca answers under its own contract and writes under its own folder.
+The built-in commands answer when quoca cannot start, and `orch-quota` also when
+`advice` crashes; a `record` or `event` that started is not run again. The three
+commands will be removed in a later version. `quota-guard` and the status line
+stay built in; with quoca master the guard reads the `calibration.json` and the
+`quota-events.json` of `~/.claude/quoca/` when they exist, in place of
+microverse's (a file named by `MICROVERSE_USER_EVENTS_FILE` stays).
+
 ## Version rule
 
 Every JSON the component owns carries `v` (an integer, today always `1`).
@@ -197,8 +208,9 @@ current. `error` is a sanitised single-line string, for display. No other key.
 ## 2. Readings and records
 
 The quoca plugin keeps the same three records, in the same formats, under
-`~/.claude/quoca/`. microverse reads them there as well and writes, prunes,
-replaces and creates nothing in that folder.
+`~/.claude/quoca/`. microverse's own code reads them there as well and writes,
+prunes, replaces and creates nothing in that folder; only the relayed quoca
+commands write there.
 
 ### 2.1 Reading file: `~/.claude/microverse/statusline/<session>.json`
 

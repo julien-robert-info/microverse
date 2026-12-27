@@ -23,12 +23,22 @@
 delete process.env.CLAUDE_PLUGIN_DATA;
 
 const { existsSync, readFileSync } = require("node:fs");
+const { homedir } = require("node:os");
 const { join } = require("node:path");
 const lib = require("./orch-lib.js");
 const statusline = require("./statusline.js");
 const { readQuotaOptions, resolveQuotaOption, guardedAgents, guardRequires } = require("./quota/options.js");
+const { quoca, masterOptions } = require("./quoca-bridge.js");
 
 const AT_LIMIT = ["stop", "week-limit", "paused", "no-resume", "five-hour", "no-room"];
+
+// quoca's commands write in its folder, so microverse's copies go stale: each
+// file quoca has replaces ours. A file the caller named stays.
+function followQuoca() {
+  const theirs = (name) => join(homedir(), ".claude", "quoca", name);
+  if (existsSync(theirs("calibration.json"))) process.env.CLAUDE_PLUGIN_DATA = join(homedir(), ".claude", "quoca");
+  if (!process.env.MICROVERSE_USER_EVENTS_FILE && existsSync(theirs("quota-events.json"))) process.env.MICROVERSE_USER_EVENTS_FILE = theirs("quota-events.json");
+}
 
 function main() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
@@ -42,11 +52,15 @@ function main() {
 
   // Environment, then the settings files, then the default, as bin/orch-quota
   // reads them. Files that cannot be read leave the environment and defaults.
+  // With quoca master the settings are its own: the hook's option variables are
+  // microverse's and are not read.
+  const master = quoca({ project: projectDir }).state === "master";
+  if (master) followQuoca();
   let read = { options: {}, notes: [] };
   try {
-    read = readQuotaOptions({ project: projectDir });
+    read = (master ? masterOptions : readQuotaOptions)({ project: projectDir });
   } catch {}
-  const get = (name) => resolveQuotaOption(name, { read }).value;
+  const get = (name) => resolveQuotaOption(name, { read, env: master ? {} : process.env }).value;
 
   // quota_mode=off settles it: no source is read. Same reading of the value as
   // lib.quotaMode.

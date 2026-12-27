@@ -362,6 +362,9 @@ export type OrchConfig = {
     compactMismatch: boolean
   }
   notes: string[]
+  // Set when the quoca plugin computes the quota: the quota group is then its
+  // settings, not microverse's.
+  quoca?: { root: string }
 }
 
 // What the Settings tab keeps. `foot` lives here, not in the module: a

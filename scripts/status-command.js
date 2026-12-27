@@ -14,6 +14,7 @@ const { spawnSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { sanitize } = require("./orch-lib.js");
+const { OPTION_FLAGS } = require("./quoca-bridge.js");
 
 const MAX = 9000;
 const COMMAND = "microverse:status";
@@ -62,7 +63,9 @@ function main() {
     if (v && !v.includes("${")) args.push(flag, v);
   }
 
-  const env = { ...process.env };
+  // Marks the setting flags above as taken from the options: quoca, when
+  // active, reads its own.
+  const env = { ...process.env, [OPTION_FLAGS]: "1" };
   delete env.CLAUDE_PLUGIN_DATA;
   const r = spawnSync(process.execPath, [join(__dirname, "..", "bin", "orch-status"), ...args], {
     cwd,

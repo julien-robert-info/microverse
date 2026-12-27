@@ -71,9 +71,9 @@ test("T1: a tested environment, approved profile and a hook run: every control o
   const { dir, home } = approvedRepo({ servers: ["vite"] });
   const r = keep(doctor(dir, ["--from-hook", "--transcript", transcript(tested.claudeCode)], { home }));
   assert.equal(r.code, 0, r.raw);
-  assert.deepEqual(r.out.records.map((x) => x.name), ["node", "claude-code", "git", "profile", "servers", "hooks", "counters"]);
+  assert.deepEqual(r.out.records.map((x) => x.name), ["node", "claude-code", "git", "profile", "servers", "hooks", "quota-engine", "counters"]);
   for (const x of r.out.records) assert.equal(x.state, "ok", `${x.name}: ${x.detail}`);
-  assert.deepEqual(r.out.summary, { ok: 7, warn: 0, fix: 0 });
+  assert.deepEqual(r.out.summary, { ok: 8, warn: 0, fix: 0 });
   assert.equal(r.out.v, 1);
   assert.match(r.rec("servers").detail, /vite/);
 });

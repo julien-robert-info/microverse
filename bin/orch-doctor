@@ -26,6 +26,7 @@ const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
 const lib = require("../scripts/orch-lib.js");
 const statusline = require("../scripts/statusline.js");
+const { quoca, masterOptions } = require("../scripts/quoca-bridge.js");
 const { ALLOWED_MODELS, fail, git, loadOrganisation, mainRoot, parseArgs, profileTrust, sanitize } = lib;
 
 const USAGE = "usage: orch-doctor [--json] [--project <dir>] [--transcript <file>] [--mode <quota_mode>] [--from-hook]";
@@ -226,8 +227,10 @@ let mode = null;
 // Where the quota counters come from and how old they are. Reads the three
 // sources without pruning and writes nothing.
 function checkCounters() {
-  const option = lib.setOption(opts.mode) ? opts.mode.trim().toLowerCase() : "auto";
-  if (option !== "auto" && option !== "off") return add("counters", "fix", `quota_mode ${JSON.stringify(opts.mode.trim())} unknown`, "quota_mode must be auto or off");
+  // The flag carries microverse's setting: with quoca master its own applies.
+  const set = engine.state === "master" ? masterOptions({ project }).options.quota_mode.value : opts.mode;
+  const option = lib.setOption(set) ? set.trim().toLowerCase() : "auto";
+  if (option !== "auto" && option !== "off") return add("counters", "fix", `quota_mode ${JSON.stringify(set.trim())} unknown`, "quota_mode must be auto or off");
   const env = environment();
   const now = Date.now();
 
@@ -293,7 +296,20 @@ function checkAudioPlugin() {
 // others the names it replaced.
 const QUOTA_SETTINGS = [["week_target"], ["end_reserve", "weekday_reserve"], ["five_hour_limit"]];
 
-// The quota settings set in microverse's options of a settings file, or null
+// Who computes the quota, from which folder, and how old quoca's marker is.
+function checkQuotaEngine() {
+  const { state, root, at, enabled } = engine;
+  const own = resolve(__dirname, "..");
+  const age = at !== null ? `marker ${lib.fmtAge(Date.now() - at)} old` : process.env.MICROVERSE_QUOCA_ROOT ? "set by MICROVERSE_QUOCA_ROOT" : "marker without a date";
+  if (state === "master") return add("quota-engine", "ok", `quoca computes the quota, from ${root} (${age})`);
+  if (state === "broken") {
+    return add("quota-engine", "warn", `quoca should compute the quota but ${root} has no bin/quoca (${age}): microverse does, from ${own}`, "Start a new session so that quoca records its folder, or reinstall it");
+  }
+  const unused = root === null ? "" : `; quoca is not enabled, its folder ${root} (${age}) is not used`;
+  add("quota-engine", "ok", `microverse computes the quota, from ${own}${enabled === false ? unused : ""}`);
+}
+
+// The quota settings set in a plugin's options of a settings file, or null
 // when the file is absent, unreadable or not JSON.
 function setQuotaSettings(file) {
   let json;
@@ -306,7 +322,8 @@ function setQuotaSettings(file) {
   const set = new Set();
   if (configs && typeof configs === "object") {
     for (const [key, value] of Object.entries(configs)) {
-      const options = key.startsWith("microverse@") ? value?.options : null;
+      const ours = key.startsWith("microverse@") || (engine.state === "master" && key.startsWith("quoca@"));
+      const options = ours ? value?.options : null;
       if (options && typeof options === "object") for (const k of QUOTA_SETTINGS.flat()) if (k in options) set.add(k);
     }
   }
@@ -321,9 +338,10 @@ function checkSettings() {
   const union = new Set(seen.flatMap((x) => [...x.set]));
   const absent = QUOTA_SETTINGS.filter((group) => !group.some((k) => union.has(k))).map((group) => group[0]);
   if (!absent.length) return add("settings", "ok", "quota settings adjusted");
-  add("settings", "warn", `${absent.join(", ")} not set in any settings file, defaults apply`, "Change them with /plugin -> microverse -> configure; setting the values, even identical ones, silences this warning");
+  add("settings", "warn", `${absent.join(", ")} not set in any settings file, defaults apply`, `Change them with /plugin -> ${engine.state === "master" ? "quoca" : "microverse"} -> configure; setting the values, even identical ones, silences this warning`);
 }
 
+const engine = quoca({ project });
 const tested = testedWith();
 checkNode(tested);
 checkClaudeCode(tested);
@@ -331,6 +349,7 @@ checkGit();
 checkProfile();
 checkOrganisation();
 checkHooks();
+checkQuotaEngine();
 checkCounters();
 checkAudioPlugin();
 if (mode !== "off" && mode !== null) checkSettings();

@@ -14,6 +14,7 @@
 const { resolve } = require("node:path");
 const lib = require("../scripts/orch-lib.js");
 const { readOptions } = require("../scripts/options.js");
+const { quoca, masterOptions } = require("../scripts/quoca-bridge.js");
 
 const USAGE = "usage: orch-config [--json] [--project <dir>]";
 const opts = lib.parseArgs(process.argv.slice(2), { flags: ["json"] });
@@ -22,6 +23,14 @@ if (opts._.length || Object.keys(opts).some((k) => !known.has(k)) || opts.projec
 
 const project = resolve(typeof opts.project === "string" ? opts.project : process.cwd());
 const result = readOptions({ project });
+// With quoca master, the quota group shows what it reads, and `quoca` says so.
+const engine = quoca({ project });
+if (engine.state === "master") {
+  const own = masterOptions({ project });
+  for (const name of result.groups.quota) result.options[name] = own.options[name];
+  result.notes = [...new Set([...result.notes, ...own.notes])];
+  result.quoca = { root: engine.root };
+}
 
 if (opts.json === true) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -36,6 +45,7 @@ if (opts.json === true) {
     }
   }
   const p = result.project;
+  if (result.quoca) lines.push(`quota computed by quoca (${result.quoca.root}): change its settings there`);
   lines.push("project:");
   lines.push(`  model ${p.model ?? "(not set)"}, advisorModel ${p.advisorModel ?? "(not set)"}, autoCompactWindow ${p.autoCompactWindow ?? "(not set)"}${p.compactMismatch ? " (does not match compact_window + 33000: run /microverse:init)" : ""}`);
   for (const n of result.notes) lines.push(`note: ${n}`);
