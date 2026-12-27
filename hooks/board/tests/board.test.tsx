@@ -273,13 +273,13 @@ test('the Cockpit and the Quota tab share the pace, the context, the series cost
     expect(await ui.find({ type: 'Text', text: /^78 %$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^5 h$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Other agents$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /57 %/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /65k left before auto-compaction/ })).toBeDefined()
 
     await ui.press({ key: 'tab:usage' })
     expect(await ui.find({ type: 'Text', text: /Room for 2 more agents/ })).toBeDefined()
     // The host's reading is newer than the pace's: both tabs show it.
     expect(await ui.find({ type: 'Text', text: /41 % used, (40 % expected|expected 40 %)/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /57 %/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /85k of 150k/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /\$4\.00 · 2 runs/ })).toBeDefined()
     await ui.press({ key: 'tab:cockpit' })
     await ui.unmount()
@@ -547,11 +547,8 @@ for (const surface of SURFACES) {
       const found = {
         denied: (await ui.find({ type: 'Text', text: lines.denied })) !== undefined,
         unreadable: (await ui.find({ type: 'Text', text: lines.unreadable })) !== undefined,
-        data: false,
+        data: (await ui.find({ type: 'Text', text: /65k left before auto-compaction/ })) !== undefined,
       }
-      await ui.press({ key: 'tab:usage' })
-      found.data = (await ui.find({ type: 'Text', text: /85k of 150k/ })) !== undefined
-      await ui.press({ key: 'tab:cockpit' })
       await ui.unmount()
 
       return found
