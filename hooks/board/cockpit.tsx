@@ -355,8 +355,13 @@ export const renderCockpit = (context: CockpitContext) => {
   const isCounted = hasTable && reading === 'read'
   const { all } = standingsOf(board)
   const current = underWay(all).length
-  const { unlinked } = viewsOf(board)
-  const isTalking = unlinked.length > 0 || all.some(one => one.view.talks.length > 0)
+  const { unlinked, sessions } = viewsOf(board)
+  const isTalking = [...unlinked, ...all.flatMap(one => one.view.talks)].some(talk => !talk.isSession)
+  const atWork = [
+    agents.length === 0 ? null : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`,
+    isTalking ? 'conversation' : null,
+    sessions === 0 ? null : `${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
+  ].filter(part => part !== null)
   const ready = readyToLaunch(all)
   const missionsTile = tile({
     keyName: 'tile:missions',
@@ -366,11 +371,11 @@ export const renderCockpit = (context: CockpitContext) => {
     notes: [
       light?.agents == null
         ? 'No reading'
-        : agents.length === 0
-          ? isTalking
+        : atWork.length === 0
+          ? 'No agent at work'
+          : agents.length === 0 && sessions === 0
             ? 'Conversation at work'
-            : 'No agent at work'
-          : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}${isTalking ? ', conversation' : ''} at work`,
+            : `${atWork.join(', ')} at work`,
       ...(isCounted ? [`${ready} ready to launch`] : hasTable ? [reading === 'failed' ? 'Read failed' : 'Loading…'] : []),
     ],
   })
@@ -458,7 +463,7 @@ export const renderCockpit = (context: CockpitContext) => {
   )
 
   // An agent of a mission is on its card; the others have only this one, and so
-  // has the conversation at work on no mission.
+  // has the work on no mission, of the conversation or another session.
   const others = agents.filter(agent => missionOf(mainContext, agent) === null)
   const otherAgents = renderAtWork(mainContext, others, {
     title: unlinked.length > 0 ? 'Other work' : 'Other agents',
