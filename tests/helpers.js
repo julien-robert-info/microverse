@@ -66,6 +66,8 @@ function makeRepo(profile, { approve = true } = {}) {
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "user.email", "test@example.com");
   git(dir, "config", "core.autocrlf", "false");
+  // Background maintenance after a commit drops a lock file in .git while a test compares listings.
+  git(dir, "config", "maintenance.auto", "false");
   mkdirSync(join(dir, ".claude", "orchestration"), { recursive: true });
   writeFileSync(join(dir, ".claude", "orchestration", "profile.json"), JSON.stringify(profile));
   writeFileSync(join(dir, "gen.txt"), "generated\n");
