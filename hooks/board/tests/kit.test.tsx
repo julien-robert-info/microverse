@@ -261,7 +261,9 @@ test('an image sits in a box as high as it is, with its own size stated', async 
     expect(image.type).toBe('Svg')
     expect((image.props?.width as number) > 0).toBe(true)
     expect((box.props?.height as number) * 20).toBe(image.props?.height)
-    expect(box.props?.flexShrink).toBe(0)
+    // The height is held by a minimum, so that a narrower card can still shrink the width.
+    expect(box.props?.minHeight).toBe(box.props?.height)
+    expect(box.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
   }
 })
 
