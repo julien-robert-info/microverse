@@ -4,6 +4,8 @@
 
 - Claude Code 2.1.341 or newer is required: the Board draws buttons that older versions refuse.
 
+- Board: a mission worked on in another session, of the same repository or of another project, shows as in progress as `session <folder>`, and the missions tile counts the sessions at work. Each session with an orchestration profile says it is at work in the plugin store, under `talk:<session id>`. For another project, the mission's line in the state file has to cite the project's folder.
+
 - Board: when the conversation itself works in a worktree, the mission it advances shows as in progress, in Cockpit, the list and the detail, with the time spent in the running turn. The worktree is linked to its mission by its folder name (`.claude/worktrees/<Id>-<name>`) or by the mission's branch; work on no mission is listed under `Other work`.
 
 - Board: on Desktop a gauge or a curve wider than its card shrinks to it, instead of running over the card's right padding.

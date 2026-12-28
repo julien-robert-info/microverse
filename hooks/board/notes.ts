@@ -7,6 +7,7 @@ import type {
   NoteType,
   NotesFile,
   NotesItem,
+  RowFolder,
 } from '../../types/board'
 import { at } from './sensors'
 
@@ -83,6 +84,30 @@ const sectionsCited = (text: string): string[] => {
   return numbers
 }
 
+// An absolute path, between backticks or free of spaces. The lookbehinds leave
+// out URLs, relative paths and `~/`.
+const FOLDER =
+  /`((?:[A-Za-z]:[\\/]|\/)[^`]*)`|((?<![\p{L}\p{N}])[A-Za-z]:[\\/][^\s`()|,;"'<>]*|(?<![\p{L}\p{N}_:.~…>*\/\\`-])\/[^\s`()|,;"'<>]*)/gu
+
+const foldersCited = (line: string): RowFolder[] => {
+  const folders: RowFolder[] = []
+  for (const match of line.matchAll(FOLDER)) {
+    // `file:///D:/x` is a URL, not the drive path it ends with.
+    if (line.slice(0, match.index).endsWith(':///')) {
+      continue
+    }
+    const path = (match[1] ?? match[2]).replace(/\\/g, '/').replace(/[\/.:!?*\]}]+$/, '')
+    // A root, a slash command and an elided path name no folder.
+    if (path.includes('…') || !/^(?:[A-Za-z]:\/.|\/[^/]+\/.)/.test(path)) {
+      continue
+    }
+    const after = line.slice((match.index ?? 0) + match[0].length)
+    folders.push({ path, isSession: /^\s*\(session\b/i.test(after) })
+  }
+
+  return folders
+}
+
 // Rule E-1. The table is free text in a free language: a line is a mission
 // when its first cell looks like an Id (or a range of Ids).
 export const parseRows = (text: string): MissionRow[] => {
@@ -107,6 +132,7 @@ export const parseRows = (text: string): MissionRow[] => {
       hashes: ticks(line).filter(token => /^[0-9a-f]{7,40}$/.test(token)),
       sections: isRange ? [] : sectionsCited(line),
       cited: ticks(line).filter(token => BRANCH_PREFIXES.test(token)),
+      folders: foldersCited(line),
     })
   }
 

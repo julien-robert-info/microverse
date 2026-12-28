@@ -149,7 +149,7 @@ const callColor = (state: string) =>
   state === 'error' ? 'error' : state === 'running' ? 'warning' : 'success'
 
 // Who is now at work: the agents, each line opening the agent's detail, then the
-// conversation, which has none to open. Without a mission around them
+// conversation and the other sessions, which have none to open. Without a mission around them
 // (`isNamed`), the description of an agent is what tells them apart.
 export const renderAtWork = (
   context: BoardContext,
@@ -210,13 +210,13 @@ export const renderAtWork = (
             </Button>
           )
         })}
-        {talks.map(talk => (
-          <Box key={`talk:${talk.branch}`} flexDirection="row" gap={1} minWidth={0} alignItems="center">
-            {Avatar(ui, { letter: 'C', hue: PALETTE.text2 })}
+        {talks.map((talk, at) => (
+          <Box key={`talk:${at}`} flexDirection="row" gap={1} minWidth={0} alignItems="center">
+            {Avatar(ui, { letter: talk.isSession ? 'S' : 'C', hue: PALETTE.text2 })}
             <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-              <Text weight="medium" wrap="truncate">Conversation</Text>
+              <Text weight="medium" wrap="truncate">{talk.isSession ? talk.label : 'Conversation'}</Text>
               <Text {...roleProps(ui, 'caption')} wrap="wrap">
-                {`${talk.branch} · ${minutes((light?.at ?? 0) - talk.since)}`}
+                {[talk.branch, minutes((light?.at ?? 0) - talk.since)].filter(part => part !== null).join(' · ')}
               </Text>
             </Box>
           </Box>

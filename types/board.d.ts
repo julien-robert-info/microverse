@@ -75,6 +75,15 @@ export type MissionRow = {
   sections: string[]
   // Work branches the whole line cites, in order.
   cited?: string[]
+  // Absolute folders the whole line cites.
+  folders?: RowFolder[]
+}
+
+export type RowFolder = {
+  // With `/`, without a trailing one.
+  path: string
+  // `(session …)` follows it: the form that names another session's folder.
+  isSession: boolean
 }
 
 export type MissionsLight = {
@@ -110,6 +119,8 @@ export type Light = {
   usage: Sensed<LightUsage> | null
   state: Sensed<LightState> | null
   missions?: MissionsLight
+  // Fresh signs of the other sessions.
+  signs?: TalkSign[]
   questions?: QuestionsLight
   failures: string[]
 }
@@ -571,6 +582,21 @@ export type Talk = {
   folder: string
   // When each own worktree was first seen in this turn, by its path.
   since: Record<string, number>
+}
+
+// What a session publishes in `$.store` under `talk:<session id>` while it
+// works.
+export type TalkSign = {
+  v: 1
+  root: string
+  // Where its turn works; empty when the session does not say.
+  folder: string
+  isTurn: boolean
+  // Agents not finished; null when they cannot be listed.
+  agents: number | null
+  // The first write since the last erase.
+  since: number
+  at: number
 }
 
 export type BoardData = {
