@@ -115,7 +115,7 @@ const world = (on: Kit[1], scene: Scene, session: Session) => {
   on('session.root', () => ({ value: ROOT }))
   on('session.cwd', () => {
     if (session.folder === undefined) {
-      throw new Error('no folder')
+      return { deny: 'no folder' }
     }
 
     return { value: session.folder }
@@ -284,6 +284,17 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
   }
+
+  test(`T4 a folder that stops being said puts the mark out (${surface})`, async ($, on) => {
+    const { session, wait } = await start($, on, { rows: [E7], trees: [FIX] }, at('E7-fix'))
+    const ui = await open($, surface, 'missions')
+    expect(await lineOf(ui, 'E7')).toMatch(/conversation/)
+
+    session.folder = undefined
+    await wait(MINUTE / 2)
+    expect(await lineOf(ui, 'E7')).not.toMatch(/conversation/)
+    await ui.unmount()
+  })
 
   for (const [dir, id, other] of [
     ['E7-fix', 'E7', 'E8'],
