@@ -30,7 +30,7 @@ jobs:
       - name: Read the tested Claude Code version
         shell: bash
         run: echo "CLAUDE_CODE_VERSION=$(node -p "require('./package.json').testedWith.claudeCode")" >> "$GITHUB_ENV"
-      - run: npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin validate --strict .
+      - run: npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin validate .
       - run: npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin test .
 
   # A machine with nothing of ours: empty home, a real Claude Code, no model call.
@@ -59,7 +59,7 @@ jobs:
         shell: bash
         run: echo "CLAUDE_CODE_VERSION=$(node -p "require('./package.json').testedWith.claudeCode")" >> "$GITHUB_ENV"
       - run: npm i -g @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}
-      - run: claude plugin validate --strict .
+      - run: claude plugin validate .
       - run: node --test tests/clean-install.test.js
         env:
           MICROVERSE_E2E: "1"

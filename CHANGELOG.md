@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Claude Code 2.1.341 or newer is required: the Board draws buttons that older versions refuse.
+
 - Board: when the conversation itself works in a worktree, the mission it advances shows as in progress, in Cockpit, the list and the detail, with the time spent in the running turn. The worktree is linked to its mission by its folder name (`.claude/worktrees/<Id>-<name>`) or by the mission's branch; work on no mission is listed under `Other work`.
 
 - Board: on Desktop a gauge or a curve wider than its card shrinks to it, instead of running over the card's right padding.

@@ -33,7 +33,7 @@ pushed or deployed without your word.
 
 ## Quick start
 
-Prerequisites: Claude Code 2.1.306 or newer, Node.js 22 or newer, Git 2.38 or
+Prerequisites: Claude Code 2.1.341 or newer, Node.js 22 or newer, Git 2.38 or
 newer ([details](#requirements)).
 
 1. Install the plugin; the repository is its own catalog, no clone needed:
@@ -54,7 +54,7 @@ newer ([details](#requirements)).
 
 ## Requirements
 
-- Claude Code 2.1.306 or newer (`/microverse:doctor` flags an older one).
+- Claude Code 2.1.341 or newer (`/microverse:doctor` flags an older one).
 - Node.js 22 or newer (the scripts in `bin/` have no dependencies).
 - Git 2.38 or newer (`agent-check` needs it for its merge check).
 - Optional, quota counters: the VS Code extension "Claude Code Usage", or the
