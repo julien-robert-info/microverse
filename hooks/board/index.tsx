@@ -74,6 +74,7 @@ import {
   turnEnded,
   turnHeard,
 } from './outbox'
+import { freshSigns, readSigns, writeSign, type Held } from './talks'
 import {
   autoOpenOf,
   modeOf,
@@ -90,7 +91,7 @@ import {
 // this file, with literal references. The shape tag changes with the shape of
 // what the atom holds: a reload declines what an earlier version stored.
 const lightAtom = atom({ plugin: 'microverse', key: 'light' } as const, null, {
-  shape: 'light-1',
+  shape: 'light-2',
 })
 const heavyAtom = atom({ plugin: 'microverse', key: 'heavy' } as const, null, {
   shape: 'heavy-1',
@@ -174,6 +175,10 @@ type Run = {
   isSending: boolean
   // The last write of the prompt box with answers: the next one waits for it.
   boxWrite: Promise<unknown>
+  // The sign of this session in the store, and the last write of it: the next
+  // one waits, or a slow write would land after the erase.
+  sign: Held | null
+  signWrite: Promise<unknown>
   // Since when no turn of the conversation runs.
   idleSince: number
   // Tells apart two send lines of one instant.
@@ -814,6 +819,21 @@ async function refreshTalk($: EngineInterface, turnId: string | null, at?: numbe
   await update($, talkAtom, () => next)
 }
 
+// Says, or takes back, that this session works. Never rejects, and no turn
+// waits for it: the store may be locked by another session.
+function publishSign($: EngineInterface, run: Run, isEnding = false) {
+  const written = run.signWrite.then(() =>
+    guarded($, 'sign', async () => {
+      // Read once the writes before are done: the turn may have ended since.
+      const isTurn = (await read($, mainTurnAtom)) !== null
+      run.sign = await writeSign($, run.sign, { isTurn, isEnding })
+    }),
+  )
+  run.signWrite = written
+
+  return written
+}
+
 // A queued line whose turn never came, once no turn has run for a while.
 async function expireQueued($: EngineInterface, run: Run) {
   if ((await runningTurn($)) !== null) {
@@ -922,6 +942,9 @@ const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
   run.isLightRunning = true
   try {
     const previous = await read($, lightAtom)
+    // Read before the clock of the reading: a sign written while the sensors
+    // run would pass for one from the future.
+    const stored = await readSigns($)
     const sensed: Light = await readLight($, root, previous)
     const earlier = previous !== null && samePath(previous.root, root) ? previous : undefined
     const missions = await readMissions(
@@ -937,6 +960,7 @@ const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
     const next: Light = {
       ...sensed,
       missions,
+      signs: freshSigns($, stored, sensed.at),
       // A reading that missed something says nothing newer than the one before.
       questions: {
         ...questions,
@@ -1366,6 +1390,7 @@ const gate = async ($: EngineInterface, run: Run) => {
         const current = await gate($, run)
         if (current.mode === 'project') {
           await expireQueued($, run)
+          void publishSign($, run)
         }
         if (current.mode !== null && (await isPaneOpen($))) {
           await (current.mode === 'project'
@@ -1404,6 +1429,8 @@ export const register: Register = (on, options) => {
     lastQuotaAt: undefined,
     isSending: false,
     boxWrite: Promise.resolve(),
+    sign: null,
+    signWrite: Promise.resolve(),
     idleSince: 0,
     lines: 0,
     columns: undefined,
@@ -1552,6 +1579,9 @@ export const register: Register = (on, options) => {
         await update($, mainTurnAtom, () => e.turnId)
         await update($, outboxAtom, (outbox: Outbox) => turnHeard(outbox, e.turnId, e.text))
       })
+      if (run.mode === 'project') {
+        void publishSign($, run)
+      }
       // Not awaited, and no `runningTurn`: the session may still say idle, and
       // the turn starting would be forgotten.
       void guarded($, 'talk', async () => {
@@ -1574,6 +1604,9 @@ export const register: Register = (on, options) => {
         // Idle from here only, unless another turn has started meanwhile.
         run.idleSince = now
         await forgetTurn($, e.turnId)
+        if (run.mode === 'project') {
+          void publishSign($, run)
+        }
         await moveLines($, items => turnEnded(items, e.turnId, now))
       })
       void guarded($, 'quota', () => recordQuota($))
@@ -1592,6 +1625,13 @@ export const register: Register = (on, options) => {
 
     return done
   })
+
+  // Awaited: nothing runs after the end of the session.
+  on('session.end', async ($, e, next) => {
+    await publishSign($, run, true)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // Every message of the user passes through here, unchanged and unwaited-for
   // beyond one atom read.

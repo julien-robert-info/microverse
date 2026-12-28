@@ -8,6 +8,7 @@ import type {
 import { Avatar } from './kit'
 import { folderName, isOwnTree, linkAgent, ownTreeOf, rowOfText, type LinkTree } from './link'
 import { filesOf } from './notes'
+import { placeSigns } from './talks'
 import { AGENT_HUE, PALETTE, STATE, TONE } from './tokens'
 
 export type Column = 'design' | 'brief' | 'building' | 'review' | 'merge' | 'merged' | 'other'
@@ -43,9 +44,15 @@ export const HUE_OF: Record<Column, string> = {
 
 type Running = { id: string; type: string; description: string; firstSeenAt: number }
 
-// The conversation at work in a worktree. Apart from `running`: it has no
-// agent to open or to count.
-export type Talking = { label: string; branch: string; since: number }
+// The conversation, or another session, at work. Apart from `running`: it has
+// no agent to open or to count.
+export type Talking = {
+  label: string
+  // Unknown for the work of another repository.
+  branch: string | null
+  since: number
+  isSession?: boolean
+}
 
 export type MissionView = {
   row: MissionRow
@@ -138,8 +145,9 @@ const onItsWork = (rows: MissionRow[], unmerged: Set<string>, ownTrees: LinkTree
   })
 }
 
-// `unlinked` is the conversation at work on no mission.
-type Views = { views: MissionView[]; loose: AgentRun[]; unlinked: Talking[] }
+// `unlinked` is the work on no mission; `sessions` counts the other sessions
+// shown at work.
+type Views = { views: MissionView[]; loose: AgentRun[]; unlinked: Talking[]; sessions: number }
 
 // Every draw gets its own `board`, and several cards of one draw ask for the
 // same views.
@@ -194,6 +202,14 @@ const readViews = (board: BoardData): Views => {
             trees,
           ),
         }
+  const others = placeSigns(
+    board.light?.signs ?? [],
+    board.light?.project ?? '',
+    board.light?.worktrees?.value ?? [],
+    rows,
+    trees,
+  )
+  const atWork = talking === null ? others : [talking, ...others]
   const series = status?.report?.agents ?? status?.agents ?? undefined
   const runs = series !== undefined && 'runs' in series ? series.runs : []
 
@@ -225,7 +241,7 @@ const readViews = (board: BoardData): Views => {
     const hasTree = row.branch !== null && unmerged.has(row.branch)
     const isTreeMerged = row.branch !== null && merged.has(row.branch)
     const hasBranch = hasTree || (row.branch !== null && free.has(row.branch))
-    const talks = talking?.mission === row.id ? [talking.work] : []
+    const talks = atWork.filter(one => one.mission === row.id).map(one => one.work)
 
     return {
       row,
@@ -251,7 +267,8 @@ const readViews = (board: BoardData): Views => {
   return {
     views,
     loose: linked.filter(one => one.mission === null).map(one => one.run),
-    unlinked: talking?.mission === null ? [talking.work] : [],
+    unlinked: atWork.filter(one => one.mission === null).map(one => one.work),
+    sessions: others.length,
   }
 }
 
