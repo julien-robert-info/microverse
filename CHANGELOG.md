@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: on Desktop a gauge or a curve wider than its card shrinks to it, instead of running over the card's right padding.
+
 - With the `quoca` plugin installed and enabled, the quota is computed and set in one place: `orch-quota`, `orch-reading` and `orch-event` run `quoca advice`, `record` and `event`, the quota settings are the ones of quoca (the Settings tab shows them read-only), and `/microverse:doctor` says which plugin computes the quota. Without quoca nothing changes.
 
 - `orch-quota`, `orch-reading` and `orch-event` will be removed in a later version, in favour of the `quoca` command.

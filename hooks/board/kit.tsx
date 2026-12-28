@@ -378,16 +378,18 @@ const LINE_PIXELS = 20
 
 // An image in a place of its own height. The desktop app takes the images out of the panel for an
 // instant at each redraw: a panel that gets shorter then moves the scroll up, and the move brings
-// the next redraw.
+// the next redraw. It gives way in width: a column of the app is not always `CELL_PIXELS` wide, so
+// an image sized in pixels can be wider than its card.
 export const Picture = (
   ui: BoardUi,
   props: { source: string; alt: string; width: number; height: number },
   key?: string,
 ) => {
   const { Box, Svg } = ui
+  const place = props.height / LINE_PIXELS
 
   return (
-    <Box key={key} height={props.height / LINE_PIXELS} flexShrink={0} minWidth={0}>
+    <Box key={key} height={place} minHeight={place} flexShrink={1} minWidth={0}>
       <Svg {...props} />
     </Box>
   )
