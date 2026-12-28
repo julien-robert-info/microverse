@@ -165,7 +165,7 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 
 | Tab | Shows |
 |---|---|
-| Cockpit | the quota card (5-hour window, and week with its points ahead of or behind the pace), the missions and context tiles, the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents |
+| Cockpit | the quota card (5-hour window, and week with its points ahead of or behind the pace), the missions and context tiles, the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents and, on no mission, this conversation's own work |
 | Missions | missions in progress and finished ones, latest first; what was merged since the last report |
 | Quota | the week's curve against the expected pace, the 5-hour and weekly windows, how many agents fit, the cost per mission and model |
 | Settings | the plugin options, each with its value and the file it comes from |
@@ -173,6 +173,12 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 A mission opens on a plain summary, its running agents, the decisions taken and
 a timeline; its design notes, agent runs and reviews have their own tabs. A
 tile's colour always comes with words saying the same thing.
+
+When this conversation itself works in a worktree, its mission shows as being
+built by the `conversation`, with the time since the Board first saw it there in
+the running turn. Name the folder after the mission
+(`.claude/worktrees/<Id>-<name>`) to link the two; the mission's branch links a
+folder of any other name.
 
 `Launch next`, `Pause`, `Report`, and `Instruct` on a mission card, send a
 message to this conversation; the button is replaced by the state of that

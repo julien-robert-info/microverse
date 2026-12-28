@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: when the conversation itself works in a worktree, the mission it advances shows as in progress, in Cockpit, the list and the detail, with the time spent in the running turn. The worktree is linked to its mission by its folder name (`.claude/worktrees/<Id>-<name>`) or by the mission's branch; work on no mission is listed under `Other work`.
+
 - Board: on Desktop a gauge or a curve wider than its card shrinks to it, instead of running over the card's right padding.
 
 - With the `quoca` plugin installed and enabled, the quota is computed and set in one place: `orch-quota`, `orch-reading` and `orch-event` run `quoca advice`, `record` and `event`, the quota settings are the ones of quoca (the Settings tab shows them read-only), and `/microverse:doctor` says which plugin computes the quota. Without quoca nothing changes.
