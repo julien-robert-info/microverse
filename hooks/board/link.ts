@@ -12,6 +12,28 @@ export type LinkAgent = {
 
 export type LinkTree = { branch: string; path: string }
 
+const spelled = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
+
+export const folderName = (path: string) => spelled(path).split('/').pop() ?? ''
+
+type Tree = LinkTree & { isMain: boolean }
+
+// A worktree the conversation made for its own work: not the main one, not one
+// without a branch, not an agent's.
+export const isOwnTree = (tree: Tree) =>
+  !tree.isMain && tree.branch !== '(detached)' && !folderName(tree.path).startsWith('agent-')
+
+// The own worktree `folder` is in, or null. The longest path is chosen before
+// the kind is checked: the main worktree contains all the others.
+export const ownTreeOf = <T extends Tree>(folder: string, trees: T[]): T | null => {
+  const at = `${spelled(folder).toLowerCase()}/`
+  const tree = trees
+    .filter(one => at.startsWith(`${spelled(one.path).toLowerCase()}/`))
+    .sort((one, other) => spelled(other.path).length - spelled(one.path).length)[0]
+
+  return tree !== undefined && isOwnTree(tree) ? tree : null
+}
+
 // A worktree made for an agent sits at `.claude/worktrees/agent-<agentId>`.
 const treeOf = (agentId: string, trees: LinkTree[]) =>
   trees.find(tree => tree.path.replace(/\\/g, '/').replace(/\/+$/, '').endsWith(`/agent-${agentId}`))
@@ -43,19 +65,26 @@ const indexOf = (rows: LinkRow[]): Index => {
   return index
 }
 
-// The mission a text names: a token that is its Id, or that Id with a
-// sub-mission suffix (`E33a` and `E33f2` give `E33`).
+// A sub-mission Id: a base such as `E49`, then suffixes of a letter and an
+// optional number, which may repeat (`E49c11b`).
+const SUB_ID = /^[A-Z]+\d+(?:[a-z]\d*)+$/
+
+// The mission a text names: a token that is its Id, or that Id with
+// sub-mission suffixes (`E33a`, `E33f2` and `E33a1b` give `E33`).
 export const rowOfText = (text: string, rows: LinkRow[]): string | null => {
   const { ids } = indexOf(rows)
   for (const token of text.split(/[^A-Za-z0-9]+/).filter(Boolean)) {
     if (ids.has(token)) {
       return token
     }
-    // A sub-mission suffix is a letter and an optional number (`E33f2`); an
-    // exact row, tried above, always wins over the stem.
-    const stem = token.replace(/[a-z]\d*$/, '')
-    if (ids.has(stem)) {
-      return stem
+    // One number or letter at a time: the longest known stem wins, and the
+    // digits of the base are never cut.
+    let stem = token
+    while (SUB_ID.test(stem)) {
+      stem = stem.replace(/(?<=[a-z])\d+$|[a-z]$/, '')
+      if (ids.has(stem)) {
+        return stem
+      }
     }
   }
 
@@ -63,7 +92,7 @@ export const rowOfText = (text: string, rows: LinkRow[]): string | null => {
 }
 
 // In this order: the brief's branch, the branch of the agent's worktree, a
-// token of the description that is a mission Id (`E33a` and `E33f2` give `E33`). A range
+// token of the description that is a mission Id (see `rowOfText`). A range
 // such as `E1-E29` is never a target. Null when nothing matches.
 export const linkAgent = (agent: LinkAgent, rows: LinkRow[], trees: LinkTree[]): string | null => {
   const { branches } = indexOf(rows)
