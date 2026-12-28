@@ -348,7 +348,7 @@ for (const surface of SURFACES) {
     ['a row cites a longer or shorter name', ['| E9 | — | D:/work/oth D:/work/other-green |']],
     ['a row cites a folder inside it', ['| E9 | — | `D:/work/other/src` |']],
     ['a row cites a URL, a command and a drive', ['| E9 | — | https://example.test/work/other file:///D:/work /board D:/ / |']],
-    ['only a range cites it', ['| E1..E5 | — | D:/work/other |']],
+    ['only a range cites it', ['| E1-E5 | — | D:/work/other |']],
   ] as const) {
     test(`T3 ${name}: nothing is linked (${surface})`, async ($, on) => {
       await begin($, on, { rows: [...rows], trees: [], signs: { [KEY]: sign() } })
