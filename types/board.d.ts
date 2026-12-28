@@ -56,11 +56,22 @@ export type NoteType =
 // One sub-section of a notes file: its title and its first paragraph.
 export type NotesItem = { title: string; type: NoteType; text: string }
 
+// The text written for the user at the head of a mission's notes: the day of its
+// last rewrite (`YYYY-MM-DD`) and its sub-sections, `title` empty before the
+// first `###`, `text` one line per paragraph or bullet.
+export type NotesSummary = {
+  date: string
+  parts: { title: string; text: string }[]
+}
+
 // A parsed notes file, kept with the stamp (`mtimeMs:size`) it was read at.
 export type NotesFile = {
   stamp: string
   raw: string
   items: NotesItem[]
+  // Of `notes/<Id>.md` only. `null`: read, none; absent: kept from a version
+  // that did not read it.
+  summary: NotesSummary | null
 }
 
 // One line of the state file's mission table.

@@ -3,6 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import { stateOfMission } from '../mission-list'
 import { titleOf } from '../missions'
+import { parseRows, readMissions, summaryFor, summaryOf } from '../notes'
 
 type Kit = Parameters<TestBody>
 
@@ -208,9 +209,9 @@ const world = (on: Kit[1], scene: Scene) => {
 
     return run(status(scene))
   })
-  mock.clock(on, { now: START })
+  const clock = mock.clock(on, { now: START })
 
-  return { reads, ancestorCalls }
+  return { reads, ancestorCalls, clock }
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 30))
@@ -1036,3 +1037,257 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+// The summary written for the user, at the head of a mission's notes.
+const SUMMARY = (date: string) =>
+  [
+    '# E50 — Restyle the detail',
+    '',
+    '## En bref',
+    `<!-- summary: ${date} -->`,
+    '',
+    '### Pourquoi',
+    'The page was **hard** to read.',
+    'It was written for agents.',
+    '',
+    '### Ce qui a été décidé',
+    '- Show a `summary` first',
+    '- Keep the notes one click away',
+    '',
+    '## Mesures',
+    '',
+    'Twelve units measured on the sample.',
+  ].join('\n')
+
+const summaryScene = (date: string, extra: Partial<Scene> = {}): Scene => ({
+  state: TABLE('| E50 | `feat/detail-style` | en cours |'),
+  notes: { 'E50.md': SUMMARY(date) },
+  ...extra,
+})
+
+const openE50 = async (
+  $: Kit[0],
+  on: Kit[1],
+  scene: Scene,
+  surface: (typeof SURFACES)[number] = 'desktop',
+) => {
+  const seen = await start($, on, scene)
+  const ui = await missions($, surface)
+  await ui.press({ key: 'open:E50' })
+  await settle()
+
+  return { ui, ...seen }
+}
+
+const textsOf = async (ui: Mounted) => {
+  const texts: string[] = []
+  walk(await rootOf(ui), one => {
+    if (one.type === 'Text') {
+      texts.push(textOf(one))
+    }
+  })
+
+  return texts
+}
+
+// The local day of a time, `days` away from it, as the marker writes it.
+const markerDay = (ms: number, days = 0) => {
+  const at = new Date(ms)
+  const shifted = new Date(at.getFullYear(), at.getMonth(), at.getDate() + days)
+  const two = (value: number) => String(value).padStart(2, '0')
+
+  return `${shifted.getFullYear()}-${two(shifted.getMonth() + 1)}-${two(shifted.getDate())}`
+}
+
+test('E70a-T1 the marked section gives its parts in order, titles as written', () => {
+  expect(summaryOf(SUMMARY('2026-03-04'))).toEqual({
+    date: '2026-03-04',
+    parts: [
+      { title: 'Pourquoi', text: 'The page was hard to read. It was written for agents.' },
+      { title: 'Ce qui a été décidé', text: '• Show a summary first\n• Keep the notes one click away' },
+    ],
+  })
+  // Text before the first `###` is a part without a title; a `#` ends the section.
+  expect(
+    summaryOf('## Brief\n\n<!-- summary: 2026-03-04 -->\nPlain words.\n```\ncode\n```\n# Other\nLater.'),
+  ).toEqual({ date: '2026-03-04', parts: [{ title: '', text: 'Plain words.' }] })
+})
+
+test('E70a-T2 no marker, an impossible date or an empty section give no summary', () => {
+  expect(summaryOf('## En bref\n\nWords.')).toBe(null)
+  expect(summaryOf('## En bref\n<!-- summary: 2026-13-40 -->\nWords.')).toBe(null)
+  expect(summaryOf('## En bref\n<!-- summary: 2026-02-30 -->\nWords.')).toBe(null)
+  expect(summaryOf('## En bref\n<!-- summary: 2026-03-04 -->\n\n## Mesures\n\nWords.')).toBe(null)
+  expect(summaryOf('## En bref\n<!-- summary: 2026-03-04 -->\n### Why\n')).toBe(null)
+  expect(summaryOf('## En bref\nWords.\n<!-- summary: 2026-03-04 -->')).toBe(null)
+})
+
+test('E70a-T2 an empty summary section keeps the current overview', async ($, on) => {
+  const { ui, clock } = await openE50($, on, {
+    ...summaryScene('2026-03-04'),
+    notes: { 'E50.md': '# E50 — T\n\n## En bref\n<!-- summary: 2026-03-04 -->\n\n## Mesures\n\nTwelve units.\n' },
+  })
+  expect(await isTabOn(ui, 'Overview')).toBe(true)
+  expect(await shows(ui, /Twelve units/)).toBe(true)
+  expect(await shows(ui, /summary:/)).toBe(false)
+  await ui.unmount()
+  await clock.settle()
+})
+
+test('E70a-T3 a marker inside a code block is not one', () => {
+  expect(summaryOf('## A\n```\n<!-- summary: 2026-03-04 -->\n```\nWords.')).toBe(null)
+  expect(summaryOf('```\n## A\n<!-- summary: 2026-03-04 -->\nWords.\n```')).toBe(null)
+})
+
+test('E70a-T4 a summary sub-heading with a known word adds no item', async ($, on) => {
+  const { ui, clock } = await openE50($, on, summaryScene('2026-03-04'))
+  await ui.press({ key: 'mission:tab:notes:E50' })
+  await settle()
+  expect(await ui.find({ key: 'fold:mission:E50:measures' })).toBeDefined()
+  expect(await ui.find({ key: 'fold:mission:E50:decided' })).toBeUndefined()
+  expect(await ui.find({ key: 'fold:mission:E50:other' })).toBeUndefined()
+  await ui.unmount()
+  await clock.settle()
+})
+
+test('E70a-T4 an English summary title does not make a design mission a brief', async ($, on) => {
+  const { clock } = await start($, on, {
+    state: TABLE('| E50 | — | en cours |'),
+    notes: { 'E50.md': '# E50 — T\n\n## In brief\n<!-- summary: 2026-03-04 -->\nWords.\n' },
+  })
+  const ui = await missions($, 'desktop')
+  expect(await lineOf(ui, 'E50')).toMatch(/design/i)
+  await ui.unmount()
+  await clock.settle()
+})
+
+const STALE_LINE = /^Written on .+, before the last merge$/
+const MERGED_AT = DATES.aaaaaaa * 1000
+const CLOSED: Partial<Scene> = {
+  state: TABLE('| E50 | `feat/detail-style` | merged `aaaaaaa` |'),
+  ancestors: ['aaaaaaa'],
+}
+const LOT: Partial<Scene> = {
+  ...CLOSED,
+  state: TABLE('| E50 | `feat/detail-style` | first batch `aaaaaaa`, the second runs |'),
+  trees: [{ branch: 'feat/detail-style', id: 'm1' }],
+}
+
+for (const [name, extra] of [['closed', CLOSED], ['in progress', LOT]] as const) {
+  test(`E70a-T5 a merge the day after the summary is said (${name})`, async ($, on) => {
+    const { ui, clock } = await openE50($, on, summaryScene(markerDay(MERGED_AT, -1), extra))
+    expect(await shows(ui, STALE_LINE)).toBe(true)
+    await ui.unmount()
+    await clock.settle()
+  })
+}
+
+test('E70a-T5 a merge the same day says nothing', async ($, on) => {
+  const { ui, clock } = await openE50($, on, summaryScene(markerDay(MERGED_AT), CLOSED))
+  expect(await shows(ui, /Pourquoi/)).toBe(true)
+  expect(await shows(ui, STALE_LINE)).toBe(false)
+  await ui.unmount()
+  await clock.settle()
+})
+
+test('E70a-T5 an unknown merge time says nothing', async ($, on) => {
+  const { ui, clock } = await openE50($, on, summaryScene('2000-01-01'))
+  expect(await shows(ui, /Pourquoi/)).toBe(true)
+  expect(await shows(ui, STALE_LINE)).toBe(false)
+  await ui.unmount()
+  await clock.settle()
+})
+
+for (const surface of SURFACES) {
+  test(`E70a-T6 the summary reads the same (${surface})`, async ($, on) => {
+    const { ui, clock } = await openE50($, on, summaryScene('2026-03-04'), surface)
+    const texts = await textsOf(ui)
+    const from = texts.indexOf('Pourquoi')
+    expect(texts.slice(from, from + 5)).toEqual([
+      'Pourquoi',
+      'The page was hard to read. It was written for agents.',
+      'Ce qui a été décidé',
+      '• Show a summary first',
+      '• Keep the notes one click away',
+    ])
+    // Neither the first paragraph under the title nor the decisions list.
+    expect(await shows(ui, /Twelve units|^Decisions$|summary:/)).toBe(false)
+    expect(await shows(ui, /^Timeline$/)).toBe(true)
+    await ui.unmount()
+    await clock.settle()
+  })
+
+  test(`E70a-T9 the tabs are named after the summary (${surface})`, async ($, on) => {
+    const { ui, clock } = await openE50($, on, summaryScene('2026-03-04'), surface)
+    expect(await isTabOn(ui, 'In brief')).toBe(true)
+    expect(await shows(ui, /^(▸ )?Technical notes$/)).toBe(true)
+    expect(await shows(ui, /^(▸ )?(Overview|Design notes)$/)).toBe(false)
+    await ui.unmount()
+    await clock.settle()
+  })
+
+  test(`E70a-T9 without a summary the tabs keep their names (${surface})`, async ($, on) => {
+    const { ui, clock } = await openE50($, on, DETAIL_SCENE, surface)
+    expect(await isTabOn(ui, 'Overview')).toBe(true)
+    expect(await shows(ui, /^(▸ )?Design notes$/)).toBe(true)
+    expect(await shows(ui, /^(▸ )?(In brief|Technical notes)$/)).toBe(false)
+    await ui.unmount()
+    await clock.settle()
+  })
+}
+
+// `readMissions` on a bare engine, to hand it a value kept by an older version.
+const readOnce = async (kept: Record<string, unknown>) => {
+  const text = SUMMARY('2026-03-04')
+  const state = TABLE('| E50 | `feat/detail-style` | en cours |')
+  const read: string[] = []
+  const engine = {
+    fs: {
+      stat: async () => ({ mtimeMs: 7, size: state.length }),
+      list: async () => [{ name: 'E50.md', kind: 'file', size: text.length, mtimeMs: 7 }],
+      read: async (path: string) => {
+        read.push(path)
+
+        return path.endsWith('E50.md') ? text : state
+      },
+      exists: async () => true,
+    },
+    store: { get: async () => undefined },
+  } as unknown as Parameters<typeof readMissions>[0]
+  const previous = {
+    stateStamp: `7:${state.length}`,
+    rows: parseRows(state),
+    notes: { 'E50.md': { stamp: `7:${text.length}`, raw: text, items: [], ...kept } },
+    sections: {},
+    notesStamp: null,
+    briefs: {},
+  } as unknown as Parameters<typeof readMissions>[2]
+  const next = await readMissions(engine, ROOT, previous, [], [])
+
+  return { before: previous!, next, read }
+}
+
+test('E70a-T7 a value kept without a summary is shown as before, then read again', async () => {
+  const { before, next, read } = await readOnce({})
+  expect(summaryFor(before, 'E50')).toBe(null)
+  expect(read.length).toBe(1)
+  expect(summaryFor(next, 'E50')?.date).toBe('2026-03-04')
+})
+
+test('E70a-T7 a value read with no summary is kept', async () => {
+  const { read } = await readOnce({ summary: null })
+  expect(read).toEqual([])
+})
+
+test('E70a-T8 a marker in a review or in a section of NOTES.local.md gives no summary', async ($, on) => {
+  const marked = '## En bref\n<!-- summary: 2026-03-04 -->\n\n### Pourquoi\nWords.\n'
+  const { ui, clock } = await openE50($, on, {
+    state: TABLE('| E50 | `feat/detail-style` | en cours (NOTES § 3) |'),
+    notes: { 'E50.review-1.md': `# E50 review\n\n${marked}` },
+    journal: `## 3. Plan\n\n${marked}`,
+  })
+  expect(await isTabOn(ui, 'Overview')).toBe(true)
+  expect(await shows(ui, /In brief|Technical notes/)).toBe(false)
+  await ui.unmount()
+  await clock.settle()
+})
