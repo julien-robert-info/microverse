@@ -6,7 +6,7 @@ import type {
   NoteType,
 } from '../../types/board'
 import { Avatar } from './kit'
-import { linkAgent } from './link'
+import { folderName, isOwnTree, linkAgent, ownTreeOf, rowOfText, type LinkTree } from './link'
 import { filesOf } from './notes'
 import { AGENT_HUE, PALETTE, STATE, TONE } from './tokens'
 
@@ -43,10 +43,15 @@ export const HUE_OF: Record<Column, string> = {
 
 type Running = { id: string; type: string; description: string; firstSeenAt: number }
 
+// The conversation at work in a worktree. Apart from `running`: it has no
+// agent to open or to count.
+export type Talking = { label: string; branch: string; since: number }
+
 export type MissionView = {
   row: MissionRow
   column: Column
   running: Running[]
+  talks: Talking[]
   runs: AgentRun[]
   // Last cited hash that is an ancestor of the base, as a time.
   mergedAt: number | null
@@ -68,7 +73,8 @@ export const kindOf = (type: string) =>
   /rick$/.test(type) ? 'rick' : /morty$/.test(type) ? 'morty' : /council$/.test(type) ? 'council' : null
 
 // Rule E-4, first rule that applies. `running` holds the live agents linked to
-// the mission; meeseeks and any other type do not count.
+// the mission; meeseeks and any other type do not count. The conversation at
+// work on it counts as a morty.
 export const columnOf = (facts: {
   row: MissionRow
   running: Running[]
@@ -76,11 +82,12 @@ export const columnOf = (facts: {
   isTreeMerged: boolean
   hasBranch: boolean
   isAncestor: boolean
+  isTalking?: boolean
   hasNotes: boolean
   hasBriefTitle: boolean
 }): Column => {
   const kinds = facts.running.map(agent => kindOf(agent.type))
-  if (kinds.includes('morty')) {
+  if (kinds.includes('morty') || facts.isTalking === true) {
     return 'building'
   }
   if (kinds.includes('council')) {
@@ -107,20 +114,32 @@ export const columnOf = (facts: {
 
 // A mission that goes on after a first merge cites its new branch in its line:
 // that one speaks for it while it is not merged, unless it is another mission's.
-const onItsWork = (rows: MissionRow[], unmerged: Set<string>): MissionRow[] => {
+// Failing that, the branch of a worktree whose folder names the mission.
+const onItsWork = (rows: MissionRow[], unmerged: Set<string>, ownTrees: LinkTree[]): MissionRow[] => {
   const owned = new Set(rows.map(row => row.branch))
-
-  return rows.map(row => {
-    if (row.isRange || (row.branch !== null && unmerged.has(row.branch))) {
+  const isOnBranch = (row: MissionRow) => row.isRange || (row.branch !== null && unmerged.has(row.branch))
+  const cited = rows.map(row => {
+    if (isOnBranch(row)) {
       return row
     }
     const branch = (row.cited ?? []).find(one => unmerged.has(one) && !owned.has(one))
 
     return branch === undefined ? row : { ...row, branch }
   })
+  const taken = new Set(cited.map(row => row.branch))
+  const named = ownTrees
+    .filter(tree => unmerged.has(tree.branch) && !taken.has(tree.branch))
+    .map(tree => ({ branch: tree.branch, id: rowOfText(folderName(tree.path), rows) }))
+
+  return cited.map(row => {
+    const branch = isOnBranch(row) ? undefined : named.find(one => one.id === row.id)?.branch
+
+    return branch === undefined ? row : { ...row, branch }
+  })
 }
 
-type Views = { views: MissionView[]; loose: AgentRun[] }
+// `unlinked` is the conversation at work on no mission.
+type Views = { views: MissionView[]; loose: AgentRun[]; unlinked: Talking[] }
 
 // Every draw gets its own `board`, and several cards of one draw ask for the
 // same views.
@@ -155,7 +174,26 @@ const readViews = (board: BoardData): Views => {
     ...(status?.worktrees ?? []).filter(tree => !tree.merged).map(tree => tree.branch),
   ])
   const free = new Set((status?.free ?? []).map(entry => entry.branch))
-  const rows = onItsWork(missions?.rows ?? [], new Set([...unmerged, ...free]))
+  const rows = onItsWork(
+    missions?.rows ?? [],
+    new Set([...unmerged, ...free]),
+    (board.light?.worktrees?.value ?? []).filter(isOwnTree),
+  )
+  const tree =
+    board.talk == null ? null : ownTreeOf(board.talk.folder, board.light?.worktrees?.value ?? [])
+  const since = tree === null ? undefined : board.talk?.since[tree.path]
+  // A worktree read since the last reading of the folder has no time yet.
+  const talking =
+    tree === null || since === undefined
+      ? null
+      : {
+          work: { label: 'conversation', branch: tree.branch, since },
+          mission: linkAgent(
+            { agentId: '', description: folderName(tree.path), briefBranch: tree.branch },
+            rows,
+            trees,
+          ),
+        }
   const series = status?.report?.agents ?? status?.agents ?? undefined
   const runs = series !== undefined && 'runs' in series ? series.runs : []
 
@@ -187,10 +225,12 @@ const readViews = (board: BoardData): Views => {
     const hasTree = row.branch !== null && unmerged.has(row.branch)
     const isTreeMerged = row.branch !== null && merged.has(row.branch)
     const hasBranch = hasTree || (row.branch !== null && free.has(row.branch))
+    const talks = talking?.mission === row.id ? [talking.work] : []
 
     return {
       row,
       running,
+      talks,
       runs: linked.filter(one => one.mission === row.id).map(one => one.run),
       mergedAt: dates.length > 0 ? Math.max(...dates) || null : null,
       hasBranch,
@@ -201,13 +241,18 @@ const readViews = (board: BoardData): Views => {
         isTreeMerged,
         hasBranch,
         isAncestor: ancestors.length > 0,
+        isTalking: talks.length > 0,
         hasNotes: main !== undefined,
         hasBriefTitle: main?.items.some(item => item.type === 'brief') === true,
       }),
     }
   })
 
-  return { views, loose: linked.filter(one => one.mission === null).map(one => one.run) }
+  return {
+    views,
+    loose: linked.filter(one => one.mission === null).map(one => one.run),
+    unlinked: talking?.mission === null ? [talking.work] : [],
+  }
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

@@ -18,12 +18,14 @@ import type {
   Outbox,
   OutboxItem,
   SettingsState,
+  Talk,
   View,
 } from '../../types/board'
 import { safeBranch } from './brief'
 import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
 import { readFacts, readMissions } from './notes'
+import { ownTreeOf } from './link'
 import { keepLast } from './redraw'
 import {
   captureBrief,
@@ -125,6 +127,10 @@ const outboxAtom = atom(
 const mainTurnAtom = atom({ plugin: 'microverse', key: 'mainTurn' } as const, null as string | null, {
   shape: 'mainTurn-1',
 })
+// Where the running turn of the conversation works.
+const talkAtom = atom({ plugin: 'microverse', key: 'talk' } as const, null as Talk | null, {
+  shape: 'talk-1',
+})
 const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}, {
   shape: 'activity-1',
 })
@@ -141,7 +147,7 @@ const hubAtom = atom(
   { status: null, readAt: null, error: null, open: null, blocks: {}, refusal: null } as HubState,
   { shape: 'hub-1' },
 )
-void [checksAtom, answerAtom, outboxAtom, mainTurnAtom, activityAtom, settingsAtom]
+void [checksAtom, answerAtom, outboxAtom, mainTurnAtom, talkAtom, activityAtom, settingsAtom]
 
 const PANE = 'microverse-board'
 const LIGHT_MS = 30_000
@@ -264,6 +270,8 @@ const versionsOf = async ($: EngineInterface) => {
     $.state.get({ plugin: 'microverse', key: 'activity' }),
     $.state.get({ plugin: 'microverse', key: 'settings' }),
     $.state.get({ plugin: 'microverse', key: 'quota' }),
+    $.state.get({ plugin: 'microverse', key: 'talk' }),
+    $.state.get({ plugin: 'microverse', key: 'mainTurn' }),
   ])
   return [...held.map(({ version }) => version), held[0].value?.at]
 }
@@ -776,6 +784,36 @@ async function forgetTurn($: EngineInterface, turnId: string) {
   await update($, mainTurnAtom, (current: string | null) => (current === turnId ? null : current))
 }
 
+// Where turn `turnId` of the conversation works. `at` is the time of the light
+// reading that asks, so that the time at work is counted on its clock. Read
+// from timers, gestures and main turns only: in a subagent's hook the folder is
+// the subagent's.
+async function refreshTalk($: EngineInterface, turnId: string | null, at?: number) {
+  let folder: string | undefined
+  if (turnId !== null) {
+    try {
+      folder = await $.session.cwd()
+    } catch {
+      // Not said: nothing is shown as at work.
+    }
+  }
+  const previous = await read($, talkAtom)
+  let next: Talk | null = null
+  if (turnId !== null && folder !== undefined) {
+    const since = previous?.turnId === turnId ? { ...previous.since } : {}
+    const tree = ownTreeOf(folder, (await read($, lightAtom))?.worktrees?.value ?? [])
+    if (tree !== null && since[tree.path] === undefined) {
+      since[tree.path] = at ?? (await $.clock.now())
+    }
+    next = { turnId, folder, since }
+  }
+  // A slow reading does not overwrite what a later turn has written.
+  if ((await read($, mainTurnAtom)) !== turnId || JSON.stringify(previous) === JSON.stringify(next)) {
+    return
+  }
+  await update($, talkAtom, () => next)
+}
+
 // A queued line whose turn never came, once no turn has run for a while.
 async function expireQueued($: EngineInterface, run: Run) {
   if ((await runningTurn($)) !== null) {
@@ -906,6 +944,8 @@ const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
       },
     }
     await update($, lightAtom, () => next)
+    // Apart from the reading: a failure here is no gap of the Board.
+    await guarded($, 'talk', async () => refreshTalk($, await runningTurn($), next.at))
   } finally {
     run.isLightRunning = false
   }
@@ -1512,6 +1552,13 @@ export const register: Register = (on, options) => {
         await update($, mainTurnAtom, () => e.turnId)
         await update($, outboxAtom, (outbox: Outbox) => turnHeard(outbox, e.turnId, e.text))
       })
+      // Not awaited, and no `runningTurn`: the session may still say idle, and
+      // the turn starting would be forgotten.
+      void guarded($, 'talk', async () => {
+        if (await isPaneOpen($)) {
+          await refreshTalk($, e.turnId)
+        }
+      })
     }
 
     return next(e)
@@ -1601,6 +1648,8 @@ export const register: Register = (on, options) => {
     if (kept !== undefined) {
       return kept
     }
+    const talk = await read($, talkAtom)
+    const mainTurn = await read($, mainTurnAtom)
     const [light, heavy, view, checks, answer, outbox, activity, settings] = [
       await read($, lightAtom),
       await read($, heavyAtom),
@@ -1712,6 +1761,7 @@ export const register: Register = (on, options) => {
           activity: activity as Record<string, Activity>,
           settings,
           engineRows,
+          talk: talk !== null && talk.turnId === mainTurn ? talk : null,
         },
         columns,
         actions,

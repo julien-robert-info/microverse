@@ -20,6 +20,7 @@ import {
   roleProps,
 } from './kit'
 import { linkAgent } from './link'
+import type { Talking } from './missions'
 import { isMorty } from './observe'
 import { AGENT_HUE, PALETTE, TONE, toolHue } from './tokens'
 
@@ -147,19 +148,20 @@ const statePill = (ui: BoardContext['ui'], status: string) =>
 const callColor = (state: string) =>
   state === 'error' ? 'error' : state === 'running' ? 'warning' : 'success'
 
-// Agents now at work, each line opening the agent's detail. Without a mission
-// around them (`isNamed`), their description is what tells them apart.
+// Who is now at work: the agents, each line opening the agent's detail, then the
+// conversation, which has none to open. Without a mission around them
+// (`isNamed`), the description of an agent is what tells them apart.
 export const renderAtWork = (
   context: BoardContext,
   agents: Pick<LightAgent, 'id'>[],
-  { title = 'At work', isNamed = false } = {},
+  { title = 'At work', isNamed = false, talks = [] as Talking[] } = {},
 ) => {
   const { ui, board, actions } = context
   const { Box, Button, Text } = ui
   const { light, checks, activity } = board
   const runs = runsOf(context)
   const shown = (light?.agents?.value ?? []).filter(agent => agents.some(one => one.id === agent.id))
-  if (shown.length === 0) {
+  if (shown.length === 0 && talks.length === 0) {
     return null
   }
 
@@ -208,6 +210,17 @@ export const renderAtWork = (
             </Button>
           )
         })}
+        {talks.map(talk => (
+          <Box key={`talk:${talk.branch}`} flexDirection="row" gap={1} minWidth={0} alignItems="center">
+            {Avatar(ui, { letter: 'C', hue: PALETTE.text2 })}
+            <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text weight="medium" wrap="truncate">Conversation</Text>
+              <Text {...roleProps(ui, 'caption')} wrap="wrap">
+                {`${talk.branch} · ${minutes((light?.at ?? 0) - talk.since)}`}
+              </Text>
+            </Box>
+          </Box>
+        ))}
       </Box>
     ),
   })
