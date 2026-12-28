@@ -452,6 +452,15 @@ test('T7b an idle session never touches the store', async ($, on) => {
   expect(spy.deletes).toEqual([])
 })
 
+test('T7e a turn whose end was not heard leaves no sign once the session is idle', async ($, on) => {
+  const { spy, session, turn, wait } = await begin($, on, { rows: [E7], trees: [], isPaneClosed: true })
+  await turn()
+  session.status = 'idle'
+  await wait(MINUTE / 2)
+
+  expect(spy.store.has(OWN)).toBe(false)
+})
+
 test('T7c a slow write does not land after the erase', async ($, on) => {
   const { spy, turn, end } = await begin($, on, { rows: [E7], trees: [], isPaneClosed: true })
   spy.setDelay = 100
