@@ -557,7 +557,8 @@ test("T1 quota off: the summary says so with the reason, no advice line; --json 
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /^quota {4}off \(quota_mode=off\)$/m);
     assert.doesNotMatch(r.out, /^advice /m);
-    assert.doesNotMatch(r.out, /5h|Counters:|Pace|Advice|░|█/);
+    // Whole word: the output prints temporary folder names, whose random part may hold "5h".
+    assert.doesNotMatch(r.out, /\b5h\b|Counters:|Pace|Advice|░|█/);
     assert.equal(sectionOf(r.out, "Quota").trim(), "Quota: off (quota_mode=off)");
     const j = jsonOf(script("orch-status", [...args, "--json"], dir, env));
     assert.equal(j.quota.mode, "off");
