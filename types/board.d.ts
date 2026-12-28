@@ -565,7 +565,17 @@ export type AgentBranch = {
   dirty: number | null
 }
 
+// The turn of the conversation and the folder it was last read in.
+export type Talk = {
+  turnId: string
+  folder: string
+  // When each own worktree was first seen in this turn, by its path.
+  since: Record<string, number>
+}
+
 export type BoardData = {
+  // Only the reading of the turn now running.
+  talk?: Talk | null
   light: Light | null
   heavy: Heavy | null
   // Optional: absent means the quota was not read apart.
@@ -726,6 +736,7 @@ declare module 'claude-code' {
       outbox: Shaped<Outbox>
       // The id of the running turn of the conversation.
       mainTurn: Shaped<string | null>
+      talk: Shaped<Talk | null>
       activity: Shaped<Record<string, Activity>>
       settings: Shaped<SettingsState>
     }

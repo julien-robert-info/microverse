@@ -93,6 +93,7 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
     onRead: undefined as (() => Promise<void>) | undefined,
     onFill: undefined as (() => Promise<void>) | undefined,
     status: 'busy' as 'busy' | 'idle',
+    isPaneOpen: false,
   }
 
   on('session.version', () => {
@@ -131,7 +132,7 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   on('store.get', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'board' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.panes', () => ({ value: [] }))
+  on('ui.panes', () => ({ value: box.isPaneOpen ? [{ id: 'microverse-board' }] : [] }) as never)
   on('ui.status', () => ({ value: undefined }))
   const logs: string[] = []
   on('ui.log', (_, e) => {
@@ -1956,6 +1957,18 @@ test('D4 a turn whose end was not heard does not block once the session is idle'
 
   await queuedBehind($, seen)
   expect(await stateShown(seen.ui, 'Q96')).toBe('Not confirmed')
+  await seen.ui.unmount()
+})
+
+test('T12 a turn that starts while the session still says idle stays running', async ($, on) => {
+  const seen = await recent($, on)
+  seen.box.isPaneOpen = true
+  seen.box.status = 'idle'
+  await turn($, 'a', 'something long')
+  seen.box.status = 'busy'
+
+  await queuedBehind($, seen)
+  expect(await stateShown(seen.ui, 'Q96')).toBe('Waiting for the current turn')
   await seen.ui.unmount()
 })
 

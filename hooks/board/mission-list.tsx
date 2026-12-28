@@ -150,6 +150,10 @@ const agentFor = (context: BoardContext, view: MissionView) => {
   return agent === undefined ? null : minutes((context.board.light?.at ?? 0) - agent.firstSeenAt)
 }
 
+// The conversation at work on the mission: `conversation 4 min`.
+const talksFor = (context: BoardContext, view: MissionView) =>
+  view.talks.map(talk => `${talk.label} ${minutes((context.board.light?.at ?? 0) - talk.since)}`)
+
 const checkOf = (context: BoardContext, view: MissionView) => {
   const check = view.row.branch === null ? undefined : context.board.checks[view.row.branch]
 
@@ -219,10 +223,10 @@ export const progressOf = (view: MissionView) =>
 // Where a mission stands, in words: its state and for how long, the questions
 // that hold it, its checks.
 export const captionOf = (context: BoardContext, { view, standing }: Standing) => {
-  const since = agentFor(context, view)
+  const since = [agentFor(context, view), ...talksFor(context, view)].filter(part => part !== null).join(' · ')
 
   return [
-    since === null ? standing.word : `${standing.word}, ${since}`,
+    since === '' ? standing.word : `${standing.word}, ${since}`,
     standing.waitsFor.length > 0 ? standing.waitsFor.join(', ') : null,
     checkOf(context, view),
   ]
@@ -324,12 +328,13 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
     agent === undefined
       ? null
       : `${agent.type.split(':').pop()} ${minutes((board.light?.at ?? 0) - agent.firstSeenAt)}`,
+    ...talksFor(context, view),
     checkOf(context, view),
     ...standing.waitsFor,
   ].filter(part => part !== null)
   const heading = headingOf(context, view)
   const isFinished = view.column === 'merged'
-  const branch = isFinished ? null : view.row.branch
+  const branch = isFinished ? null : (view.row.branch ?? view.talks[0]?.branch ?? null)
 
   return (
     <Button

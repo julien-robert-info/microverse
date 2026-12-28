@@ -23,6 +23,7 @@ import {
 } from './kit'
 import { gitReading, readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
 import { renderMissionDetail } from './mission-detail'
+import { viewsOf } from './missions'
 import { renderGestures } from './gestures'
 import { renderQuestionDetail, renderQuestions } from './questions'
 import {
@@ -354,6 +355,8 @@ export const renderCockpit = (context: CockpitContext) => {
   const isCounted = hasTable && reading === 'read'
   const { all } = standingsOf(board)
   const current = underWay(all).length
+  const { unlinked } = viewsOf(board)
+  const isTalking = unlinked.length > 0 || all.some(one => one.view.talks.length > 0)
   const ready = readyToLaunch(all)
   const missionsTile = tile({
     keyName: 'tile:missions',
@@ -364,8 +367,10 @@ export const renderCockpit = (context: CockpitContext) => {
       light?.agents == null
         ? 'No reading'
         : agents.length === 0
-          ? 'No agent at work'
-          : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} at work`,
+          ? isTalking
+            ? 'Conversation at work'
+            : 'No agent at work'
+          : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}${isTalking ? ', conversation' : ''} at work`,
       ...(isCounted ? [`${ready} ready to launch`] : hasTable ? [reading === 'failed' ? 'Read failed' : 'Loading…'] : []),
     ],
   })
@@ -452,9 +457,14 @@ export const renderCockpit = (context: CockpitContext) => {
     </Box>
   )
 
-  // An agent of a mission is on its card; the others have only this one.
+  // An agent of a mission is on its card; the others have only this one, and so
+  // has the conversation at work on no mission.
   const others = agents.filter(agent => missionOf(mainContext, agent) === null)
-  const otherAgents = renderAtWork(mainContext, others, { title: 'Other agents', isNamed: true })
+  const otherAgents = renderAtWork(mainContext, others, {
+    title: unlinked.length > 0 ? 'Other work' : 'Other agents',
+    isNamed: true,
+    talks: unlinked,
+  })
 
   const cockpit = (
     <Box flexDirection="column" gap={1 + air(ui, 0.3)}>

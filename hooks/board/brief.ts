@@ -173,7 +173,7 @@ export const parseBrief = (text: string): Brief => {
 
 // `E33g board agents` gives `E33g`: the convention of the agent descriptions.
 export const missionOf = (description: string): string | null =>
-  /^([A-Z]+\d+[a-z]?\d*)(?![\w])/.exec(description.trim())?.[1] ?? null
+  /^([A-Z]+\d+(?:[a-z]\d*)*)(?![\w])/.exec(description.trim())?.[1] ?? null
 
 // A branch name goes to a process as an argument: no `..`, and no leading
 // dash that a program would read as an option.

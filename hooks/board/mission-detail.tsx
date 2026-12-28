@@ -263,7 +263,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
 
       {active === 'overview' && (
         <Box flexDirection="column" gap={1} minWidth={0}>
-          {renderAtWork(context, view.running)}
+          {renderAtWork(context, view.running, { talks: view.talks })}
           {decided.length > 0 &&
             Card(ui, {
               children: (
