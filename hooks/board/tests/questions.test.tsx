@@ -2362,142 +2362,21 @@ test('a press on a kept tree acts on the current values', async ($, on) => {
 
 // ---- The person's scroll ---------------------------------------------------
 
-test("a scroll on the desktop lands at once and is answered late, any other at once", async ($, on) => {
-  const moved: number[] = []
-  on('ui.scroll', (_, e) => {
-    moved.push(e.offset)
-
-    return {}
-  })
-  const { clock } = await start($, on, FOUR)
-  const wheel = (offset: number, origin: object = { kind: 'person' }) =>
-    $.ui.scroll({
-      component: 'Pane',
-      requestId: 'microverse-board',
-      offset,
-      by: 1,
-      bodyRows: 36,
-      contentRows: 200,
-      origin,
-    } as never)
-
-  const isAnswered = async (answer: Promise<unknown>) => {
-    let isDone = false
-    void answer.then(() => {
-      isDone = true
-    })
-    await settle()
-    return isDone
-  }
-
-  const desktop = await $.ui.mount(pane('desktop', 160))
-  const late = Promise.resolve(wheel(1))
-  expect(await isAnswered(late)).toBe(false)
-  expect(moved).toEqual([1])
-  await clock.advance(100)
-  expect(await isAnswered(late)).toBe(true)
-  await wheel(2, { kind: 'plugin', name: 'microverse' })
-  expect(moved).toEqual([1, 2])
-  await desktop.unmount()
-
-  const mobile = await $.ui.mount(pane('mobile', 160))
-  const alsoLate = Promise.resolve(wheel(3))
-  expect(await isAnswered(alsoLate)).toBe(false)
-  expect(moved).toEqual([1, 2, 3])
-  await clock.advance(100)
-  expect(await isAnswered(alsoLate)).toBe(true)
-  await mobile.unmount()
-
-  const terminal = await $.ui.mount(pane('terminal', 160))
-  await wheel(4)
-  expect(moved).toEqual([1, 2, 3, 4])
-  await terminal.unmount()
-})
-
-test('an unchanged panel is given back to the desktop once the scroll rests', async ($, on) => {
-  on('ui.scroll', () => ({}))
-  const { clock } = await start($, on, FOUR)
-  const wheel = (offset: number) =>
-    $.ui.scroll({
-      component: 'Pane',
-      requestId: 'microverse-board',
-      offset,
-      by: 1,
-      bodyRows: 36,
-      contentRows: 200,
-      origin: { kind: 'person' },
-    } as never)
-  type Shown = Awaited<ReturnType<typeof $.ui.mount>>
-  // The panel drawn at an offset, and whether it is on screen yet. The clock moves only by
-  // hand, so a panel awaited without a move of the clock is one shown at once.
-  const show = (surface: 'terminal' | 'desktop' | 'mobile', columns: number, offset: number) => {
-    const state = { isShown: false }
-    const ui = Promise.resolve($.ui.mount(pane(surface, columns, offset))).then((shown: Shown) => {
-      state.isShown = true
-      return shown
-    })
-    return { state, ui }
-  }
+test('a scrolled panel is shown at once, with the same drawing', async ($, on) => {
+  await start($, on, FOUR)
   // Each display numbers its press handlers anew.
   const textOf = (tree: unknown) => JSON.stringify(tree).replace(/"handle":\d+/g, '')
-  const advance = async (ms: number) => {
-    await clock.advance(ms)
-    await settle()
-  }
 
-  const first = show('desktop', 160, 0)
-  await first.ui
-  const drawn = textOf(await (await first.ui).drawn())
-  await (await first.ui).unmount()
-
-  // The same offset is a display, not a scroll.
-  const again = show('desktop', 160, 0)
-  await again.ui
-  await (await again.ui).unmount()
-
-  // A move still waiting for its own answer counts as movement.
-  const held = show('desktop', 160, 5)
-  await settle()
-  expect(held.state.isShown).toBe(false)
-  await advance(60)
-  const late = wheel(6)
-  await settle()
-  await advance(60)
-  expect(held.state.isShown).toBe(false)
-  await advance(40)
-  await late
-  await advance(80)
-  expect(held.state.isShown).toBe(false)
-  await advance(120)
-  expect(held.state.isShown).toBe(true)
-  expect(textOf(await (await held.ui).drawn())).toBe(drawn)
-  await (await held.ui).unmount()
-
-  // A scroll that never rests does not hold the panel for ever.
-  const capped = show('desktop', 160, 9)
-  await settle()
-  const moves: unknown[] = []
-  for (let round = 0; round < 25; round += 1) {
-    expect(capped.state.isShown).toBe(false)
-    moves.push(wheel(10 + round))
-    await advance(120)
-  }
-  expect(capped.state.isShown).toBe(true)
-  await advance(120)
-  await Promise.all(moves)
-  await (await capped.ui).unmount()
-
-  // Another drawing, or another surface, is shown at once.
-  for (const [surface, columns, offset] of [
-    ['desktop', 150, 20],
-    ['mobile', 160, 0],
-    ['mobile', 160, 21],
-    ['terminal', 160, 0],
-    ['terminal', 160, 22],
-  ] as const) {
-    const shown = show(surface, columns, offset)
-    await shown.ui
-    await (await shown.ui).unmount()
+  for (const surface of ['desktop', 'mobile', 'terminal'] as const) {
+    const drawn: string[] = []
+    // The clock moves only by hand: a panel that waited would never be shown.
+    for (const offset of [0, 5, 9]) {
+      const ui = await $.ui.mount(pane(surface, 160, offset))
+      drawn.push(textOf(await ui.drawn()))
+      await ui.unmount()
+    }
+    expect(drawn[1]).toBe(drawn[0])
+    expect(drawn[2]).toBe(drawn[0])
   }
 })
 
