@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: a mission opens on a summary written for you (`In brief`) when its notes file holds one, the working notes moving to `Technical notes`; a line says when a merge is later than the summary. The `rick` and the orchestrator write and update it.
+
 - Claude Code 2.1.341 or newer is required: the Board draws buttons that older versions refuse.
 
 - Board: a mission worked on in another session, of the same repository or of another project, shows as in progress as `session <folder>`, and the missions tile counts the sessions at work. Each session with an orchestration profile says it is at work in the plugin store, under `talk:<session id>`. For another project, the mission's line in the state file has to cite the project's folder.
