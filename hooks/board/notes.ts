@@ -7,6 +7,7 @@ import type {
   NoteType,
   NotesFile,
   NotesItem,
+  NotesSummary,
   RowFolder,
 } from '../../types/board'
 import { at } from './sensors'
@@ -141,6 +142,123 @@ export const parseRows = (text: string): MissionRow[] => {
 
 const headingOf = (line: string) => /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
 
+const FENCE = /^\s*(```|~~~)/
+const MARKER = /^<!--\s*summary:\s*(\d{4})-(\d{2})-(\d{2})\s*-->$/
+
+// The headings outside code blocks.
+const headingsOf = (lines: string[]) => {
+  let fence = false
+  const headings: { index: number; level: number; title: string }[] = []
+  lines.forEach((line, index) => {
+    if (FENCE.test(line)) {
+      fence = !fence
+    }
+    const heading = fence ? null : headingOf(line)
+    if (heading !== null) {
+      headings.push({ index, level: heading[1].length, title: heading[2] })
+    }
+  })
+
+  return headings
+}
+
+const isDay = (year: number, month: number, date: number) => {
+  const at = new Date(Date.UTC(year, month - 1, date))
+
+  return at.getUTCMonth() === month - 1 && at.getUTCDate() === date
+}
+
+// The summary is found by its marker, not by its title, which is in the language
+// of the notes: the `##` section whose first line with text is a dated comment.
+const summarySpan = (lines: string[]) => {
+  const headings = headingsOf(lines)
+  for (const [position, heading] of headings.entries()) {
+    if (heading.level !== 2) {
+      continue
+    }
+    let marker = heading.index + 1
+    while (marker < lines.length && lines[marker].trim() === '') {
+      marker += 1
+    }
+    const match = MARKER.exec(lines[marker]?.trim() ?? '')
+    if (match === null || !isDay(Number(match[1]), Number(match[2]), Number(match[3]))) {
+      continue
+    }
+    const next = headings.slice(position + 1).find(one => one.level <= 2)
+
+    return {
+      start: heading.index,
+      body: marker + 1,
+      end: next?.index ?? lines.length,
+      date: `${match[1]}-${match[2]}-${match[3]}`,
+    }
+  }
+
+  return null
+}
+
+export const withoutSummary = (markdown: string) => {
+  const lines = markdown.split(/\r?\n/)
+  const span = summarySpan(lines)
+
+  return span === null
+    ? markdown
+    : [...lines.slice(0, span.start), ...lines.slice(span.end)].join('\n')
+}
+
+export const summaryOf = (markdown: string): NotesSummary | null => {
+  const lines = markdown.split(/\r?\n/)
+  const span = summarySpan(lines)
+  if (span === null) {
+    return null
+  }
+  const parts: { title: string; lines: string[] }[] = [{ title: '', lines: [] }]
+  let fence = false
+  let isOpen = false
+  for (const line of lines.slice(span.body, span.end)) {
+    if (FENCE.test(line)) {
+      fence = !fence
+      isOpen = false
+      continue
+    }
+    if (fence) {
+      continue
+    }
+    const heading = headingOf(line)
+    if (heading !== null && heading[1].length === 3) {
+      parts.push({ title: plain(heading[2]), lines: [] })
+      isOpen = false
+      continue
+    }
+    const trimmed = line.trim()
+    if (trimmed === '') {
+      isOpen = false
+      continue
+    }
+    const own = parts[parts.length - 1].lines
+    // The bullet goes first: `plain` would take a `*` bullet for emphasis.
+    const bullet = /^[-*+]\s+/.exec(trimmed)
+    const text = plain(trimmed.slice(bullet?.[0].length ?? 0))
+    if (bullet !== null) {
+      own.push(`• ${text}`)
+    } else if (isOpen && !/^\d+[.)]\s/.test(trimmed)) {
+      own[own.length - 1] += ` ${text}`
+    } else {
+      own.push(text)
+    }
+    isOpen = true
+  }
+
+  return parts.some(part => part.lines.length > 0)
+    ? {
+        date: span.date,
+        parts: parts
+          .filter(part => part.title !== '' || part.lines.length > 0)
+          .map(part => ({ title: part.title, text: part.lines.join('\n') })),
+      }
+    : null
+}
+
 // D4-1: one item per `##` or `###` heading, the first paragraph under it. A
 // heading the vocabulary does not know takes the type of the heading it sits
 // under, and is `other` when none is classified. A heading with no text of its
@@ -149,17 +267,7 @@ export const itemsOf = (markdown: string): NotesItem[] => {
   const lines = markdown.split(/\r?\n/)
   const items: NotesItem[] = []
   const parents: { level: number; type: NoteType | null }[] = []
-  let fence = false
-  const headings: { index: number; level: number; title: string }[] = []
-  lines.forEach((line, index) => {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fence = !fence
-    }
-    const heading = fence ? null : headingOf(line)
-    if (heading !== null) {
-      headings.push({ index, level: heading[1].length, title: heading[2] })
-    }
-  })
+  const headings = headingsOf(lines)
   headings.forEach((heading, position) => {
     while (parents.length > 0 && parents[parents.length - 1].level >= heading.level) {
       parents.pop()
@@ -236,12 +344,18 @@ export const sectionsOf = (markdown: string): Record<string, { title: string; bo
   return sections
 }
 
+// A mission's summary is the one of its own notes file, never of a review.
+export const summaryFor = (missions: MissionsLight, id: string) =>
+  missions.notes[`${id}.md`]?.summary ?? null
+
 const stampOf = (stat: { mtimeMs: number; size: number }) => `${stat.mtimeMs}:${stat.size}`
 
-const parseFile = (raw: string, stamp: string): NotesFile => ({
+// `isMain`: the file is `notes/<Id>.md`, the one that may hold a summary.
+const parseFile = (raw: string, stamp: string, isMain: boolean): NotesFile => ({
   stamp,
   raw,
-  items: itemsOf(raw),
+  items: itemsOf(isMain ? withoutSummary(raw) : raw),
+  summary: isMain ? summaryOf(raw) : null,
 })
 
 const noteFileOf = (name: string, id: string) =>
@@ -302,12 +416,14 @@ export async function readMissions(
       }
       const stamp = stampOf(entry)
       const old = previous?.notes[entry.name]
-      if (old?.stamp === stamp) {
+      // A value kept without the key predates the summary: read it again.
+      if (old?.stamp === stamp && 'summary' in old) {
         missions.notes[entry.name] = old
       } else if (entry.size <= READ_LIMIT) {
         missions.notes[entry.name] = parseFile(
           String(await $.fs.read(at(root, `${NOTES_DIR}/${entry.name}`))),
           stamp,
+          wanted.some(row => entry.name === `${row.id}.md`),
         )
       }
     }
@@ -337,6 +453,7 @@ export async function readMissions(
               stamp,
               raw: section.body.trim(),
               items: [...itemsOf(section.body), ...bulletItems(section.body)],
+              summary: null,
             }
           }
         }

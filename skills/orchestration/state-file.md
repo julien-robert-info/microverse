@@ -86,6 +86,15 @@ Leftovers are boxes in the notes (`orch-open --syntax`). Cite each followed
 close it. No box under `## Questions`, which the Board reads.
 `after-compact` lists the uncited ones.
 
+## Mission summary
+
+The Board shows first a `##` section of `notes/<Id>.md` whose first line with
+text is `<!-- summary: YYYY-MM-DD -->`, the day of its last rewrite. It goes at
+the head of the notes, under the title. Its heading and `###` headings are free,
+in the user's language. Advised parts, one to three plain sentences each, no
+file name or internal id: why; what changes for you; where it stands; what is
+expected of you; what was decided.
+
 ## What state-guard checks
 
 The `Stop` hook `state-guard` refuses once to end a turn in the main worktree when the file lacks the 7-character SHA of the last merge commit (only if that merge is newer than the file) or the branch name of an agent worktree under `.claude/worktrees/`. It compares no other text, so it cannot see a sentence that became false (a Resume line that still says an agent runs): re-read that line yourself.

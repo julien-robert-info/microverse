@@ -49,7 +49,13 @@ another.
   cannot be undone cheaply stays a question.
 
 ## The notes file
-Sections in this order:
+When the design is done, write a summary for the user at the head of the file,
+under its title: a `##` section whose first line is
+`<!-- summary: YYYY-MM-DD -->` (today). Five `###` parts in their language: why;
+what changes for them; where it stands; what is expected of them; what was
+decided. One to three plain sentences each, no file name or internal id.
+
+Then the sections, in this order:
 
 1. **Measurements**: each finding with the query or command that produced it.
 2. **Decided rules**: definitions, thresholds, priority orders, signs,

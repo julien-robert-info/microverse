@@ -1,4 +1,4 @@
-import type { BoardContext, NoteType, NotesItem } from '../../types/board'
+import type { BoardContext, NoteType, NotesItem, NotesSummary } from '../../types/board'
 import { renderAtWork } from './agents'
 import {
   Action,
@@ -33,7 +33,7 @@ import {
   shortType,
   viewsOf,
 } from './missions'
-import { NOTE_TYPES, filesOf } from './notes'
+import { NOTE_TYPES, filesOf, summaryFor, withoutSummary } from './notes'
 import { PALETTE } from './tokens'
 
 // Hue of the left bar of each type of notes.
@@ -54,6 +54,12 @@ const TAB_LABELS: Record<Tab, string> = {
   notes: 'Design notes',
   runs: 'Runs',
   review: 'Review',
+}
+// With a summary written for the user, it leads and the notes are the detail.
+const BRIEF_LABELS: Record<Tab, string> = {
+  ...TAB_LABELS,
+  overview: 'In brief',
+  notes: 'Technical notes',
 }
 
 const tabKey = (tab: string, id: string) => `mission:tab:${tab}:${id}`
@@ -116,6 +122,58 @@ const DECISIONS_SHOWN = 6
 
 const day = (ms: number) =>
   new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
+// The local day of a time, comparable to the date of a summary marker.
+const isoDay = (ms: number) => {
+  const at = new Date(ms)
+  const two = (value: number) => String(value).padStart(2, '0')
+
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+}
+
+// Said only when the merge is of a later day than the summary.
+const staleNote = (date: string, mergedAt: number | null) => {
+  if (mergedAt === null || isoDay(mergedAt) <= date) {
+    return null
+  }
+  const [year, month, dayOfMonth] = date.split('-').map(Number)
+
+  return `Written on ${day(new Date(year, month - 1, dayOfMonth).getTime())}, before the last merge`
+}
+
+// The summary, one part after the other: its sub-title, then a line per
+// paragraph or bullet.
+const summaryCard = (context: BoardContext, brief: NotesSummary, note: string | null) => {
+  const { ui } = context
+  const { Box, Text } = ui
+
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
+        {note !== null && (
+          <Text {...roleProps(ui, 'caption')} wrap="wrap">
+            {note}
+          </Text>
+        )}
+        {brief.parts.map((part, index) => (
+          <Box key={`brief:${index}`} flexDirection="column" minWidth={0}>
+            {part.title !== '' && (
+              <Text {...roleProps(ui, 'heading')} wrap="wrap">
+                {part.title}
+              </Text>
+            )}
+            {part.text !== '' &&
+              part.text.split('\n').map((line, number) => (
+                <Text key={`brief:${index}:${number}`} wrap="wrap">
+                  {line}
+                </Text>
+              ))}
+          </Box>
+        ))}
+      </Box>
+    ),
+  })
+}
 
 // The detail of one mission, plain words first: what it is, where it stands,
 // what waits for the user, what was decided and when each step happened. The
@@ -199,7 +257,11 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
     word: label(view.column),
     waitsFor: [],
   }
-  const summary = firstParagraph(missions.notes[`${id}.md`]?.raw ?? '')
+  const brief = summaryFor(missions, id)
+  const labels = brief === null ? TAB_LABELS : BRIEF_LABELS
+  const stale = brief === null ? null : staleNote(brief.date, view.mergedAt)
+  const summary =
+    brief === null ? firstParagraph(withoutSummary(missions.notes[`${id}.md`]?.raw ?? '')) : ''
   const decided = counts.find(one => one.type === 'decided')?.items ?? []
   const facts = [
     captionOf(context, { view, standing }),
@@ -256,15 +318,16 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
 
       {Tabs(ui, {
         keyOf: tab => tabKey(tab, id),
-        items: available.map(tab => ({ id: tab, label: TAB_LABELS[tab] })),
+        items: available.map(tab => ({ id: tab, label: labels[tab] })),
         active,
         onSelect: select,
       })}
 
       {active === 'overview' && (
         <Box flexDirection="column" gap={1} minWidth={0}>
+          {brief !== null && summaryCard(context, brief, stale)}
           {renderAtWork(context, view.running, { talks: view.talks })}
-          {decided.length > 0 &&
+          {brief === null && decided.length > 0 &&
             Card(ui, {
               children: (
                 <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>

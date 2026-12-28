@@ -141,6 +141,9 @@ Agent(subagent_type: "microverse:meeseeks", model: "sonnet",
 ```
 
 - The brief follows `${CLAUDE_PLUGIN_ROOT}/skills/orchestration/brief.md`.
+- The notes' **summary** for the user (format in `state-file.md`): write it with
+  the brief when no `rick` designed the mission; rewrite it, date included, at
+  each merge and each question asked. No notes file (short circuit): none.
 - The `description` starts with the mission's Id (`E33d board foundation`): the
   board links an agent to its mission by it, above all `rick`, `council` and
   `meeseeks`, which have no worktree.

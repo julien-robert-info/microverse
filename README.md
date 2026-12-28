@@ -170,9 +170,12 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 | Quota | the week's curve against the expected pace, the 5-hour and weekly windows, how many agents fit, the cost per mission and model |
 | Settings | the plugin options, each with its value and the file it comes from |
 
-A mission opens on a plain summary, its running agents, the decisions taken and
-a timeline; its design notes, agent runs and reviews have their own tabs. A
-tile's colour always comes with words saying the same thing.
+A mission opens on the summary written for you in its notes (`In brief`), its
+running agents and a timeline; the working notes are under `Technical notes`,
+and a line says when the mission was merged on a later day than the summary.
+Without a summary it opens on an `Overview` with the first paragraph of the
+notes and the decisions taken, and the notes are under `Design notes`. Agent
+runs and reviews have their own tabs. A tile's colour always comes with words saying the same thing.
 
 When this conversation itself works in a worktree, its mission shows as being
 built by the `conversation`, with the time since the Board first saw it there in
