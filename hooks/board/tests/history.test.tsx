@@ -230,3 +230,35 @@ test('H17 a sentence naming the mission too, or a child without notes, is kept',
   expect(proofs(places, 'E3a').map(one => one.hash)).toEqual([full('3333333')])
   expect(proofs(places, 'E4').map(one => [one.hash, one.sub])).toEqual([[full('4444444'), 'E4c']])
 })
+
+test('H18 a sentence naming a sister without notes proves nothing here', () => {
+  const places = place({ E5a: 'E5b mergé (`1111111`)\n' }, [merge('1111111', 1)])
+  expect(ids(places.finished)).toEqual([])
+  expect(places.others.map(one => one.hash)).toEqual([full('1111111')])
+})
+
+test('H19 a merge whose subject names a sister without notes is not linked', () => {
+  const places = place({ E6a: 'Mergé (`2222222`)\n' }, [merge('2222222', 2, 'merge: a batch (E6b)')])
+  expect(ids(places.finished)).toEqual([])
+  expect(places.others.map(one => one.hash)).toEqual([full('2222222')])
+})
+
+test('H20 the merge of a parent is not that of its child', () => {
+  const places = place({ E7c: 'E7 mergé (`3333333`)\n' }, [merge('3333333', 3)])
+  expect(ids(places.finished)).toEqual([])
+})
+
+test('H21 one more digit after a number makes another mission, not a child', () => {
+  const places = place({ E3: 'E33 mergé (`4444444`)\n' }, [merge('4444444', 4)])
+  expect(ids(places.finished)).toEqual([])
+})
+
+test('H22 a child without notes is kept, after a hyphen or a letter', () => {
+  const places = place(
+    { E8l: 'E8l-A mergé (`5555555`)\n', E9j: 'E9j2 mergé (`6666666`)\n' },
+    [merge('5555555', 5, 'merge: a part (E8l-A)'), merge('6666666', 6, 'merge: a part (E9j2)')],
+  )
+  expect(ids(places.finished)).toEqual(['E9j', 'E8l'])
+  expect(proofs(places, 'E8l').map(one => one.sub)).toEqual(['E8l-A'])
+  expect(proofs(places, 'E9j').map(one => one.sub)).toEqual(['E9j2'])
+})

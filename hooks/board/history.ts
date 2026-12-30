@@ -175,9 +175,13 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
   // Kind c needs every claimant: a file not read yet may be a second one, and
   // so may a row while git has not said whether it is merged.
   const isLinkable = isComplete && merges !== null && (isJudged || rows.length === 0)
-  // A sister or child with notes of its own, named without this mission, is the
-  // one the sentence or the subject speaks of.
-  const isAboutAnother = (named: string[], id: string) => !named.includes(id) && named.some(name => stems.has(name))
+  // A sentence or a subject that names Ids without this mission speaks of it
+  // only through children that have no notes of their own. After a digit, one
+  // more digit makes another number (E33 is no child of E3).
+  const isChild = (name: string, id: string) =>
+    name.length > id.length && name.startsWith(id) && !(/\d$/.test(id) && /\d/.test(name[id.length]))
+  const isAboutAnother = (named: string[], id: string) =>
+    !named.includes(id) && !named.every(name => isChild(name, id) && !stems.has(name))
   const said = files.map(({ id, facts }) => ({
     id,
     facts,
