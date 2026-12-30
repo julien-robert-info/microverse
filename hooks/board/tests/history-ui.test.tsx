@@ -253,6 +253,19 @@ test('U3 the caps of the merges and of the notes are said', async ($, on) => {
   await ui.unmount()
 })
 
+test('U3b a notes file over the read limit is said, and still listed', async ($, on) => {
+  const seen = await start($, on, {
+    notes: { 'E2.md': '# E2\n', 'E3.md': `# E3\n${'x'.repeat(4 * 1024 * 1024)}` },
+  })
+  const ui = await board($)
+
+  expect(seen.reads).toEqual(['E2.md'])
+  expect(await shows(ui, /^Too large to read: 1 notes file$/)).toBe(true)
+  await press(ui, 'fold:history:none')
+  expect(await labelOf(ui, 'E3')).toBe('E3 · notes changed Jan 1 · notes could not be read')
+  await ui.unmount()
+})
+
 test('U4 a failed git read is said, and the history stays', async ($, on) => {
   await start($, on, { notes: { 'E2.md': '# E2\n\nMerged: 2222222, 2026-01-02\n' }, isLogBroken: true })
   const ui = await board($)

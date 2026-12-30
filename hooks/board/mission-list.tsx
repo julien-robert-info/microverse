@@ -530,8 +530,12 @@ const historyNotices = ({ ui, board }: BoardContext) => {
     history.pending > 0 ||
     (history.merges === null && !history.mergesFailed)
 
+  // A file that failed has no stamp; one over the read limit keeps its own.
+  const tooLarge = Object.values(history?.notes ?? {}).filter(one => one.isUnread && one.stamp !== '').length
+
   return [
     isReading ? 'Reading notes…' : null,
+    tooLarge === 0 ? null : `Too large to read: ${tooLarge} notes ${tooLarge === 1 ? 'file' : 'files'}`,
     history?.mergesFailed === true ? 'Merges could not be read' : null,
     history?.listFailed === true ? 'The notes could not be listed' : null,
     history?.isMergesCapped === true ? `Only the ${MERGE_CAP} latest merges are read` : null,
