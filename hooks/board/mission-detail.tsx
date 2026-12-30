@@ -679,7 +679,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
                 </Box>
               </Box>
               <Box flexShrink={0}>
-                <Text>{`$${run.cost.toFixed(2)}`}</Text>
+                <Text>{typeof run.cost === 'number' ? `$${run.cost.toFixed(2)}` : 'no price'}</Text>
               </Box>
             </Box>
           ))}
