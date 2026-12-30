@@ -1888,10 +1888,13 @@ export const register: Register = (on, options) => {
     const quota = await read($, quotaAtom)
     const history = await read($, historyAtom)
     const costs = await read($, costsAtom)
-    // Another folder's figures are never drawn, nor a reading no longer running.
+    // Another folder's figures are never drawn, nor a reading no longer running:
+    // one cut before its first answer leaves nothing, so costs are not loaded.
+    const isHere = costs !== null && light !== null && samePath(costs.root, light.root)
+    const isReading = costs?.isLoading === true && run.costsRunning.has(costs.root)
     const drawnCosts =
-      costs !== null && light !== null && samePath(costs.root, light.root)
-        ? { ...costs, isLoading: costs.isLoading && run.costsRunning.has(costs.root) }
+      isHere && (isReading || costs.reading !== null || costs.error !== null)
+        ? { ...costs, isLoading: isReading }
         : null
     const board: BoardData = {
       light,

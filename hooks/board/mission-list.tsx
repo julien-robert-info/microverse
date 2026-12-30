@@ -949,7 +949,7 @@ export const renderMissions = (context: BoardContext) => {
       )}
       {isUnread && unread(context)}
       {historyNotices(context)}
-      {!isUnread && costsBlock(context)}
+      {costsBlock(context)}
       {rows.length > 0 && current.length === 0 && (
         <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>
       )}

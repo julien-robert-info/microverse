@@ -62,6 +62,7 @@ type Scene = {
   costs: Listed | string
   // The runs the status script lists.
   live?: ReturnType<typeof agentRun>[]
+  isStatusBroken?: boolean
 }
 
 const world = (on: Kit[1], scene: Scene) => {
@@ -179,6 +180,10 @@ const world = (on: Kit[1], scene: Scene) => {
       return output('')
     }
 
+    if (scene.isStatusBroken === true) {
+      return output('', 1)
+    }
+
     return output(
       JSON.stringify({
         v: 1,
@@ -261,6 +266,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
   }
 }
+
+test('C1 costs can be loaded while git is unread', async ($, on) => {
+  const { ui, press } = await open($, on, { costs: listed(RUNS), isStatusBroken: true })
+  await press('costs:load')
+
+  expect(await labelOf(ui, 'costs:loose')).toContain('Total $3.75')
+  await ui.unmount()
+})
 
 test('C2 while a reading runs no other one starts', async ($, on) => {
   const { seen, ui, press } = await open($, on, { costs: listed(RUNS) })
