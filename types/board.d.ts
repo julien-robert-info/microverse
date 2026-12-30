@@ -110,6 +110,79 @@ export type MissionsLight = {
   briefs: Record<string, string>
 }
 
+// One merge of the base's first-parent line.
+export type HistoryMerge = { hash: string; at: number; subject: string }
+
+// A merge a `Merged:` line of a notes file states, with the sub-mission the
+// line names.
+export type HistoryClaim = { hash: string; at: number | null; sub: string | null }
+
+// What is kept of one main notes file: facts, not its text.
+export type NoteFacts = {
+  // `mtimeMs:size`; empty after a failed read, which is tried again.
+  stamp: string
+  changedAt: number
+  title: string | null
+  // A `- [ ]` outside code blocks.
+  hasOpenBox: boolean
+  claims: HistoryClaim[]
+  // Hashes an older note says were merged, with the Ids of the same line.
+  mentions: { hash: string; named: string[]; sub: string | null }[]
+  isUnread: boolean
+}
+
+// A row of the table as the history needs it.
+export type HistoryRow = {
+  id: string
+  isRange: boolean
+  isMerged: boolean
+  hashes: string[]
+}
+
+export type HistoryEntry = {
+  id: string
+  title: string | null
+  changedAt: number
+  // `isKnown` is null while the merges are not read.
+  merges: (HistoryClaim & { isKnown: boolean | null })[]
+  at: number | null
+  isUnread: boolean
+}
+
+export type HistoryPlaces = {
+  finished: HistoryEntry[]
+  open: HistoryEntry[]
+  none: HistoryEntry[]
+  // Merges no mission claims.
+  others: HistoryMerge[]
+}
+
+// The notes of a mission that the light reading does not hold, read on demand
+// for its detail.
+export type OpenedNotes = {
+  id: string
+  isLoading: boolean
+  // The notes file is gone or could not be read.
+  isMissing: boolean
+  files: Record<string, NotesFile>
+}
+
+// The reading behind the Missions tab, filled in passes of a few files.
+export type History = {
+  root: string
+  // By file name under `notes/`, main files only.
+  notes: Record<string, NoteFacts>
+  // Files still to read.
+  pending: number
+  // Null until git answered once.
+  merges: HistoryMerge[] | null
+  mergesFailed: boolean
+  listFailed: boolean
+  isNotesCapped: boolean
+  isMergesCapped: boolean
+  opened: OpenedNotes | null
+}
+
 // What `git` says about the hashes the table cites.
 export type MissionsHeavy = {
   hashes: Record<string, { ancestor: boolean; at: number | null }>
@@ -614,6 +687,8 @@ export type TalkSign = {
 export type BoardData = {
   // Only the reading of the turn now running.
   talk?: Talk | null
+  // Absent or null until the Missions tab asked for it.
+  history?: History | null
   light: Light | null
   heavy: Heavy | null
   // Optional: absent means the quota was not read apart.
@@ -777,6 +852,7 @@ declare module 'claude-code' {
       talk: Shaped<Talk | null>
       activity: Shaped<Record<string, Activity>>
       settings: Shaped<SettingsState>
+      history: Shaped<History | null>
     }
   }
 }

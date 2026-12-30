@@ -1,0 +1,247 @@
+// The history of the missions, from text alone: no engine call, no `.tsx`
+// import, so that plain Node can run this module on real notes.
+import type {
+  HistoryClaim,
+  HistoryEntry,
+  HistoryMerge,
+  HistoryPlaces,
+  HistoryRow,
+  NoteFacts,
+} from '../../types/board'
+
+export const MAIN_NOTES = /^[A-Z]{1,4}\d+[A-Za-z0-9-]*\.md$/
+export const MERGE_CAP = 500
+export const NOTES_CAP = 200
+export const PASS_FILES = 25
+
+const IDS = /(?<![A-Za-z0-9-])[A-Z]{1,4}\d+[A-Za-z0-9-]*/g
+const FENCE = /^\s*(```|~~~)/
+const OPEN_BOX = /^\s*[-*+]\s+\[ \]/
+// Kind a: the line states the merge and its day.
+const MERGED =
+  /^\s*(?:[-*+]\s+)?(?:\*\*)?Merged(?:\*\*)?:(?:\*\*)?\s*`?([0-9a-f]{7,40})(?![0-9A-Za-z])`?.*?(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)/
+// Kind c: older notes say it in a sentence, in French or in English.
+const SAID = /(?:fusionn|merg[eé])[^\n]{0,60}?`([0-9a-f]{7,40})`/giu
+
+export const familyOf = (id: string) => /^[A-Za-z]+\d+/.exec(id)?.[0] ?? id
+
+const dayOf = (day: string) => {
+  const time = Date.parse(`${day}T00:00:00Z`)
+
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(day) ? time : null
+}
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// The H1 of `notes/<id>.md` without its `# <id> — ` lead, or null when the file
+// is absent, has no H1, or the H1 does not start with the id.
+export const titleOf = (id: string, raw: string | undefined): string | null => {
+  // Not split into lines: a note can be long, and every row of every draw asks.
+  const heading = raw?.match(/^#[^\S\r\n].*$/m)?.[0]
+  if (heading === undefined) {
+    return null
+  }
+  const lead = new RegExp(`^#\\s*${escaped(id)}(?:\\s*[—–:-]\\s*|\\s+)`)
+  if (!lead.test(heading)) {
+    return null
+  }
+  const title = heading.replace(lead, '').trim()
+
+  return title === '' ? null : title
+}
+
+// The output of `git log --format=%H%x09%ct%x09%s`, newest first. Null when a
+// line is not of that shape: a list with holes would pass for the whole one.
+export const parseMerges = (stdout: string): HistoryMerge[] | null => {
+  const merges: HistoryMerge[] = []
+  for (const line of stdout.split('\n')) {
+    if (line.trim() === '') {
+      continue
+    }
+    const [hash, seconds, ...subject] = line.replace(/\r$/, '').split('\t')
+    if (!/^[0-9a-f]{40,64}$/.test(hash) || !/^\d+$/.test(seconds ?? '') || subject.length === 0) {
+      return null
+    }
+    merges.push({ hash, at: Number(seconds) * 1000, subject: subject.join(' ') })
+  }
+
+  return merges
+}
+
+// The facts of a main notes file, small enough to keep in state.
+export const factsOf = (id: string, raw: string, stamp: string, changedAt: number): NoteFacts => {
+  const claims: HistoryClaim[] = []
+  const mentions: NoteFacts['mentions'] = []
+  let hasOpenBox = false
+  let fence = false
+  for (const line of raw.split(/\r?\n/)) {
+    if (FENCE.test(line)) {
+      fence = !fence
+      continue
+    }
+    if (fence) {
+      continue
+    }
+    hasOpenBox ||= OPEN_BOX.test(line)
+    const named = line.match(IDS) ?? []
+    const sub = named.find(one => one !== id && familyOf(one) === familyOf(id)) ?? null
+    const merged = MERGED.exec(line)
+    if (merged !== null && dayOf(merged[2]) !== null) {
+      claims.push({ hash: merged[1], at: dayOf(merged[2]), sub })
+    }
+    for (const said of line.matchAll(SAID)) {
+      mentions.push({ hash: said[1].toLowerCase(), named, sub })
+    }
+  }
+
+  return {
+    stamp,
+    changedAt,
+    title: titleOf(id, raw),
+    hasOpenBox,
+    claims,
+    // Older notes only: a `Merged:` line speaks for the whole file.
+    mentions: claims.length === 0 ? mentions : [],
+    isUnread: false,
+  }
+}
+
+export const unreadFacts = (stamp: string, changedAt: number): NoteFacts => ({
+  stamp,
+  changedAt,
+  title: null,
+  hasOpenBox: false,
+  claims: [],
+  mentions: [],
+  isUnread: true,
+})
+
+// Both sides have 7 characters or more; two merges under one prefix prove
+// nothing.
+const mergeOf = (merges: HistoryMerge[], hash: string) => {
+  const found = merges.filter(merge => hash.length >= 7 && merge.hash.startsWith(hash))
+
+  return found.length === 1 ? found[0] : undefined
+}
+
+export type PlaceInput = {
+  // By file name.
+  notes: Record<string, NoteFacts>
+  // Null: git was not read.
+  merges: HistoryMerge[] | null
+  rows: HistoryRow[]
+  // Every file was read, and git answered or failed.
+  isComplete: boolean
+  // Whether `isMerged` of the rows can be trusted.
+  isJudged: boolean
+}
+
+// Where each mission without a row of its own goes, and the merges none claims.
+export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: PlaceInput): HistoryPlaces => {
+  const files = Object.keys(notes)
+    .filter(name => MAIN_NOTES.test(name))
+    .map(name => ({ id: name.slice(0, -3), facts: notes[name] }))
+  const stems = new Set(files.map(file => file.id))
+  // A row named as a notes file is that mission's, even when its hyphen makes
+  // the table's parser read it as a range.
+  const single = rows.filter(row => !row.isRange || stems.has(row.id))
+  const withRow = new Set(single.map(row => row.id))
+  const families = new Set([...stems, ...single.map(row => row.id)].map(familyOf))
+  const known = merges ?? []
+
+  const claimants = new Map<string, Set<string>>()
+  const claim = (hash: string, id: string) => {
+    const merge = mergeOf(known, hash)
+    if (merge !== undefined) {
+      claimants.set(merge.hash, (claimants.get(merge.hash) ?? new Set()).add(id))
+    }
+  }
+  const cited = new Set<string>()
+  for (const row of rows) {
+    if (!row.isMerged) {
+      continue
+    }
+    for (const hash of row.hashes) {
+      const merge = mergeOf(known, hash)
+      if (merge !== undefined) {
+        cited.add(merge.hash)
+      }
+      if (withRow.has(row.id)) {
+        claim(hash, row.id)
+      }
+    }
+  }
+
+  // Kind c needs every claimant: a file not read yet may be a second one.
+  const isLinkable = isComplete && merges !== null
+  const said = files.map(({ id, facts }) => ({
+    id,
+    facts,
+    mentions: facts.mentions.filter(
+      mention =>
+        mergeOf(known, mention.hash) !== undefined &&
+        mention.named.every(name => !families.has(familyOf(name)) || familyOf(name) === familyOf(id)),
+    ),
+  }))
+  for (const { id, facts, mentions } of said) {
+    for (const one of [...facts.claims, ...mentions]) {
+      claim(one.hash, id)
+    }
+  }
+
+  const places: HistoryPlaces = { finished: [], open: [], none: [], others: [] }
+  for (const { id, facts, mentions } of said) {
+    if (withRow.has(id)) {
+      continue
+    }
+    const proofs = [
+      ...facts.claims,
+      ...(isLinkable
+        ? mentions
+            .filter(mention => [...(claimants.get(mergeOf(known, mention.hash)!.hash) ?? [])].every(one => one === id))
+            .map(mention => ({ hash: mention.hash, at: null, sub: mention.sub }))
+        : []),
+    ]
+    const linked: HistoryEntry['merges'] = []
+    for (const proof of proofs) {
+      const merge = mergeOf(known, proof.hash)
+      const hash = merge?.hash ?? proof.hash
+      const same = linked.find(one => one.hash === hash)
+      if (same !== undefined) {
+        same.sub ??= proof.sub
+        continue
+      }
+      linked.push({
+        hash,
+        at: merge?.at ?? proof.at,
+        sub: proof.sub,
+        isKnown: merges === null ? null : merge !== undefined,
+      })
+    }
+    linked.sort((one, other) => (other.at ?? 0) - (one.at ?? 0))
+    const entry: HistoryEntry = {
+      id,
+      title: facts.title,
+      changedAt: facts.changedAt,
+      merges: linked,
+      at: linked[0]?.at ?? null,
+      isUnread: facts.isUnread,
+    }
+    const family = single.filter(row => familyOf(row.id) === familyOf(id))
+    if (linked.length > 0 && !facts.hasOpenBox) {
+      places.finished.push(entry)
+    } else if (facts.hasOpenBox || (linked.length === 0 && isJudged && family.some(row => !row.isMerged))) {
+      places.open.push(entry)
+    } else if (isComplete && (isJudged || family.length === 0)) {
+      places.none.push(entry)
+    }
+  }
+  places.finished.sort((one, other) => (other.at ?? 0) - (one.at ?? 0))
+  places.open.sort((one, other) => other.changedAt - one.changedAt)
+  places.none.sort((one, other) => other.changedAt - one.changedAt)
+  if (isLinkable && (isJudged || rows.length === 0)) {
+    places.others = known.filter(merge => !claimants.has(merge.hash) && !cited.has(merge.hash))
+  }
+
+  return places
+}
