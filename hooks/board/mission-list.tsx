@@ -20,7 +20,7 @@ import {
   roleProps,
   stateBox,
 } from './kit'
-import { centsOf, joinSpend, money, runsWord, spendWords, type CostSplit } from './costs'
+import { amountWords, centsOf, joinSpend, money, runsWord, spendWords, type CostSplit } from './costs'
 import { followUp } from './gestures'
 import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN, mergesById, placeHistory, type PlaceInput } from './history'
 import { rowOfText } from './link'
@@ -35,6 +35,9 @@ const CARDS_SHOWN = 4
 const REPORT_SHOWN = 5
 // A mission card narrower than this leaves its gauge no room.
 const CARD_MIN = 34
+// Under this width the facts of a row under way take a line of their own: at its
+// right they would leave the title nothing.
+const FACTS_BESIDE = 72
 
 export type MissionState = {
   word: string
@@ -327,7 +330,7 @@ export const renderMissionCards = (context: BoardContext) => {
 // One mission of the Missions tab, pressed whole: its name, its state, then what
 // is known of it.
 const missionLine = (context: BoardContext, { view, standing }: Standing) => {
-  const { ui, actions, board } = context
+  const { ui, actions, board, columns } = context
   const { Box, Button, Text } = ui
   const cost = view.runs.reduce((sum, run) => sum + (run.cost ?? 0), 0)
   const split = costsOf(board)
@@ -349,6 +352,7 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
   const heading = headingOf(context, view)
   const isFinished = view.column === 'merged'
   const branch = isFinished ? null : (view.row.branch ?? view.talks[0]?.branch ?? null)
+  const isBeside = columns >= FACTS_BESIDE
 
   return (
     <Button
@@ -358,17 +362,30 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
       onPress={() => actions.openDetail('mission', view.row.id)}
     >
       <Box flexDirection="row" gap={1} alignItems="center" minWidth={0} paddingY={air(ui, 0.5)}>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+        {/* Beside the facts the title keeps its length, up to half the row. */}
+        <Box
+          flexDirection="column"
+          flexGrow={1}
+          flexShrink={1}
+          minWidth={isBeside ? Math.min(heading.length, Math.floor(columns / 2)) : 0}
+        >
           <Text wrap="truncate">{heading}</Text>
           {branch !== null && (
             <Text {...roleProps(ui, 'caption')} wrap="truncate">
               {branch}
             </Text>
           )}
+          {!isBeside && facts.length > 0 && (
+            <Text {...roleProps(ui, 'caption')} wrap="truncate">
+              {facts.join(', ')}
+            </Text>
+          )}
         </Box>
-        {facts.length > 0 && (
-          <Box flexShrink={0}>
-            <Text {...roleProps(ui, 'caption')}>{facts.join(', ')}</Text>
+        {isBeside && facts.length > 0 && (
+          <Box flexShrink={1} minWidth={0}>
+            <Text {...roleProps(ui, 'caption')} wrap="truncate">
+              {facts.join(', ')}
+            </Text>
           </Box>
         )}
         <Box flexShrink={0}>
@@ -430,8 +447,16 @@ const costsTotal = ({ ui, board, actions }: BoardContext, split: CostSplit) => {
   const all = joinSpend([attributed, split.loose])
   const { loose, olderCents } = split
   const count = olderCents > 0 ? `${runsWord(loose.runs.length)} and older runs` : runsWord(loose.runs.length)
-  const rest = `Not attributed ${spendWords(loose, olderCents)}, ${count}`
-  const line = [`Total ${spendWords(all, olderCents)}`, `attributed ${spendWords(attributed)}`, rest].join(' · ')
+  // The total counts the runs without a price for both parts.
+  const spent = amountWords(attributed)
+  const amount = amountWords(loose, olderCents)
+  const line = [
+    `Total ${spendWords(all, olderCents)}`,
+    spent === null ? null : `attributed ${spent}`,
+    `${amount === null ? 'Not attributed' : `Not attributed ${amount}`}, ${count}`,
+  ]
+    .filter(part => part !== null)
+    .join(' · ')
   const isFoldable = loose.runs.length > 0 || olderCents > 0
   const isOpen = isFoldable && board.view.toggled.includes(COSTS_KEY)
 

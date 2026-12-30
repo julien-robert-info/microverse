@@ -164,11 +164,15 @@ export const joinSpend = (spends: Spend[]): Spend => ({
   unpriced: spends.reduce((sum, one) => sum + one.unpriced, 0),
 })
 
-// The amount of a set of runs: a run without a price is said, never counted as
-// free. `olderCents` is an amount known without its runs.
-export const spendWords = ({ cents, runs, unpriced }: Spend, olderCents = 0) => {
-  const missing = unpriced === 0 ? null : `${runsWord(unpriced)} without a price`
-  const amount = olderCents === 0 && unpriced > 0 && unpriced === runs.length ? null : money(cents + olderCents)
+// Null when no run of the set has a price: there is no amount to show, not $0.
+// `olderCents` is an amount known without its runs.
+export const amountWords = ({ cents, runs, unpriced }: Spend, olderCents = 0) =>
+  olderCents === 0 && unpriced > 0 && unpriced === runs.length ? null : money(cents + olderCents)
 
-  return [amount, missing].filter(part => part !== null).join(' · ')
+// The amount of a set of runs: a run without a price is said, never counted as
+// free.
+export const spendWords = (spend: Spend, olderCents = 0) => {
+  const missing = spend.unpriced === 0 ? null : `${runsWord(spend.unpriced)} without a price`
+
+  return [amountWords(spend, olderCents), missing].filter(part => part !== null).join(' · ')
 }

@@ -428,7 +428,80 @@ test('C8 a run without a price is said, never drawn as free', async ($, on) => {
   await press('costs:load')
   expect(await labelOf(ui, 'open:E1')).toContain(' · 1 run without a price')
   expect(await labelOf(ui, 'open:E1')).not.toContain('$')
-  expect(await shows(ui, /^Total 1 run without a price · attributed 1 run without a price · /)).toBe(true)
+  expect(await shows(ui, /^Total 1 run without a price · Not attributed \$0\.00, 0 runs$/)).toBe(true)
+  await ui.unmount()
+})
+
+type Node = { props?: Record<string, unknown>; children?: unknown }
+
+const kids = (node: Node): Node[] =>
+  [node.children]
+    .flat(Infinity)
+    .filter((one): one is Node => typeof one === 'object' && one !== null)
+
+const wordsIn = (node: Node): string =>
+  [node.children]
+    .flat(Infinity)
+    .map(one => (typeof one === 'string' ? one : typeof one === 'object' && one !== null ? wordsIn(one as Node) : ''))
+    .join('')
+
+const rowOf = async (ui: Mounted, key: string) => kids((await ui.find({ key })) as Node)[0]
+
+test('under 72 columns the facts of a mission under way sit under its heading', async ($, on) => {
+  const { ui, press } = await open($, on, { costs: listed(RUNS) }, 'desktop', 48)
+  await press('costs:load')
+
+  const cells = kids(await rowOf(ui, 'open:E1'))
+  expect(cells).toHaveLength(2)
+  const [column, pill] = cells
+  const facts = kids(column).at(-1) as Node
+  expect(wordsIn(facts)).toContain('$1.50')
+  expect(facts.props?.wrap).toBe('truncate')
+  expect(wordsIn(kids(column)[1])).toBe('feat/one')
+  expect(wordsIn(pill)).not.toContain('$')
+  await ui.unmount()
+})
+
+test('from 72 columns the facts stay at the right and leave the title its place', async ($, on) => {
+  const { ui, press } = await open($, on, { costs: listed(RUNS) }, 'desktop', 120)
+  await press('costs:load')
+
+  const cells = kids(await rowOf(ui, 'open:E1'))
+  expect(cells).toHaveLength(3)
+  const [column, facts, pill] = cells
+  expect(wordsIn(column)).not.toContain('$')
+  expect(column.props?.minWidth).toBe(wordsIn(kids(column)[0]).length)
+  expect(wordsIn(facts)).toContain('$1.50')
+  expect(facts.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
+  expect(kids(facts)[0].props?.wrap).toBe('truncate')
+  expect(pill.props?.flexShrink).toBe(0)
+  await ui.unmount()
+})
+
+test('the total line says once how many runs have no price', async ($, on) => {
+  const runs = [
+    agentRun('a1', 'E1 build', null),
+    agentRun('a2', 'E2 proved review', 2),
+    agentRun('a3', 'tidy the tests', null),
+    agentRun('a4', 'sweep the floor', 0.5),
+  ]
+  const { ui, press } = await open($, on, { costs: listed(runs) })
+  await press('costs:load')
+
+  const line = (await textsOf(ui)).find(text => /^(▸ )?Total /.test(text)) ?? ''
+  expect(line.match(/without a price/g)).toHaveLength(1)
+  expect(line).toContain('Total $2.50 · 2 runs without a price · attributed $2.00 · Not attributed $0.50, 2 runs')
+  await press('costs:loose')
+  expect(await shows(ui, /^tidy the tests · sonnet · no price$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('a part with no priced run shows no amount on the total line', async ($, on) => {
+  const runs = [agentRun('a1', 'E1 build', null), agentRun('a3', 'tidy the tests', null)]
+  const { ui, press } = await open($, on, { costs: listed(runs) })
+  await press('costs:load')
+
+  expect(await shows(ui, /^(▸ )?Total 2 runs without a price · Not attributed, 1 run$/)).toBe(true)
   await ui.unmount()
 })
 
