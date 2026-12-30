@@ -385,6 +385,28 @@ export type AgentsJson = {
   total: { cost: number; advisor: { calls: number; cost: number } }
 }
 
+// A run whose model has no price has a null cost.
+export type CostRun = Omit<AgentRun, 'cost'> & { cost: number | null }
+
+// What the agents of the last 30 days cost, as `orch-usage` listed it.
+export type CostReading = {
+  since: number
+  runs: CostRun[]
+  // Every run of the period, listed or not.
+  total: number
+  // The branches of the briefs the store holds for those runs, by agent Id.
+  briefs: Record<string, string>
+}
+
+// The reading behind `Load costs`, for one project root.
+export type Costs = {
+  root: string
+  isLoading: boolean
+  // Why the last reading failed; the one before it stays.
+  error: string | null
+  reading: CostReading | null
+}
+
 export type StateSection = { title: string; kind: string; lines: string[] }
 
 export type StatusWorktree = {
@@ -703,6 +725,8 @@ export type BoardData = {
   talk?: Talk | null
   // Absent or null until the Missions tab asked for it.
   history?: History | null
+  // Absent or null: not loaded.
+  costs?: Costs | null
   light: Light | null
   heavy: Heavy | null
   // Optional: absent means the quota was not read apart.
@@ -739,6 +763,8 @@ export type BoardActions = {
   refresh: () => unknown
   setTab: (tab: View['tab']) => unknown
   closeDetail: () => unknown
+  // Starts a reading of what the agents cost, without waiting for it.
+  loadCosts: () => unknown
   openDetail: (kind: DetailKind, id: string) => unknown
   // Flips a fold from its default: adds the key to `view.toggled`, or removes it.
   toggle: (key: string) => unknown
@@ -869,6 +895,7 @@ declare module 'claude-code' {
       activity: Shaped<Record<string, Activity>>
       settings: Shaped<SettingsState>
       history: Shaped<History | null>
+      costs: Shaped<Costs | null>
     }
   }
 }

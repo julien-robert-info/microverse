@@ -2,7 +2,7 @@
 // Token usage of a project from the Claude Code transcripts, by model and token
 // type, priced at API rates (an equivalent, not the subscription's bill).
 //
-// orch-usage [--since <ISO date>] [--session <id>] [--project <dir>] [--context | --agents] [--json]
+// orch-usage [--since <ISO date>] [--session <id>] [--project <dir>] [--context | --agents] [--limit <n>] [--json]
 //
 // --json prints one JSON object on one line instead of the table, with the same
 // figures: dates in milliseconds, tokens as counts, costs in dollars rounded
@@ -31,6 +31,9 @@ const projectDir = typeof opts.project === "string" ? opts.project : process.cwd
 
 const emit = (o) => console.log(JSON.stringify({ v: 1, ...o }));
 if (opts.json) failAsJson();
+// How many of the latest runs `--agents --json` lists.
+if (opts.limit !== undefined && !/^[1-9]\d*$/.test(opts.limit)) fail(`invalid limit: ${opts.limit}`);
+const limit = Number(opts.limit ?? 200);
 // Two decimals as the text prints them; null without a price, never 0.
 const dollars = (x, priced = true) => (priced ? Number(x.toFixed(2)) : null);
 const tokensOf = (v) => ({ input: v[0], write5m: v[1], write1h: v[2], read: v[3], output: v[4] });
@@ -108,7 +111,7 @@ if (opts.agents) {
   }
   const sorted = [...runs.values()].sort((a, b) => (a.ts < b.ts ? -1 : 1));
   if (opts.json) {
-    // The total covers every run; the list keeps the 200 latest.
+    // The total covers every run; the list keeps the `limit` latest.
     const total = { cost: 0, advisor: { calls: 0, cost: 0 } };
     const list = sorted.map((r) => {
       const advisor = { calls: r.advisor.calls, cost: dollars(r.advisor.cost, r.advisor.priced) };
@@ -136,7 +139,7 @@ if (opts.agents) {
         finished,
       };
     });
-    emit({ project: project(), since: since.getTime(), runs: list.slice(-200), total: { cost: dollars(total.cost), advisor: { calls: total.advisor.calls, cost: dollars(total.advisor.cost) } } });
+    emit({ project: project(), since: since.getTime(), runs: list.slice(-limit), total: { cost: dollars(total.cost), advisor: { calls: total.advisor.calls, cost: dollars(total.advisor.cost) } } });
     return;
   }
   console.log(`Agents since ${since.toISOString().slice(0, 16)}Z (API-equivalent $)`);

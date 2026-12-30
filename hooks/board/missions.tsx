@@ -5,6 +5,8 @@ import type {
   MissionRow,
   NoteType,
 } from '../../types/board'
+import { splitCosts, type CostSplit } from './costs'
+import { MAIN_NOTES } from './history'
 import { Avatar } from './kit'
 import { folderName, isOwnTree, linkAgent, ownTreeOf, rowOfText, type LinkTree } from './link'
 import { filesOf } from './notes'
@@ -270,6 +272,39 @@ const readViews = (board: BoardData): Views => {
     unlinked: atWork.filter(one => one.mission === null).map(one => one.work),
     sessions: others.length,
   }
+}
+
+const splitByBoard = new WeakMap<BoardData, CostSplit>()
+
+// What the agents cost, mission by mission, once their costs were read. The
+// runs are attributed at each draw, so rows and history that arrive after them
+// correct it, and `views[].runs`, which the state reads, stays untouched.
+export const costsOf = (board: BoardData): CostSplit | null => {
+  const reading = board.costs?.reading
+  if (reading === undefined || reading === null) {
+    return null
+  }
+  const cached = splitByBoard.get(board)
+  if (cached !== undefined) {
+    return cached
+  }
+  const missions = board.light?.missions
+  const status = board.heavy?.status?.value
+  const series = status?.report?.agents ?? status?.agents ?? undefined
+  const lightTrees = (board.light?.worktrees?.value ?? []).filter(tree => !tree.isMain)
+  const split = splitCosts({
+    live: series !== undefined && 'runs' in series ? series.runs : [],
+    reading,
+    rows: viewsOf(board).views.map(view => view.row),
+    stems: Object.keys(board.history?.notes ?? {})
+      .filter(name => MAIN_NOTES.test(name))
+      .map(name => name.slice(0, -3)),
+    trees: [...lightTrees, ...(status?.worktrees ?? [])].map(tree => ({ branch: tree.branch, path: tree.path })),
+    briefs: { ...reading.briefs, ...board.heavy?.missions?.briefs, ...missions?.briefs },
+  })
+  splitByBoard.set(board, split)
+
+  return split
 }
 
 export { titleOf } from './history'

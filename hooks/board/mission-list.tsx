@@ -20,10 +20,11 @@ import {
   roleProps,
   stateBox,
 } from './kit'
+import { amountWords, centsOf, joinSpend, money, runsWord, spendWords, type CostSplit } from './costs'
 import { followUp } from './gestures'
 import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN, mergesById, placeHistory, type PlaceInput } from './history'
 import { rowOfText } from './link'
-import { STEPS, STEP_AT, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
+import { STEPS, STEP_AT, costsOf, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
 import { gestureSend } from './outbox'
 import { STATE, TONE, type State } from './tokens'
 
@@ -34,6 +35,9 @@ const CARDS_SHOWN = 4
 const REPORT_SHOWN = 5
 // A mission card narrower than this leaves its gauge no room.
 const CARD_MIN = 34
+// Under this width the facts of a row under way take a line of their own: at its
+// right they would leave the title nothing.
+const FACTS_BESIDE = 72
 
 export type MissionState = {
   word: string
@@ -326,13 +330,18 @@ export const renderMissionCards = (context: BoardContext) => {
 // One mission of the Missions tab, pressed whole: its name, its state, then what
 // is known of it.
 const missionLine = (context: BoardContext, { view, standing }: Standing) => {
-  const { ui, actions, board } = context
+  const { ui, actions, board, columns } = context
   const { Box, Button, Text } = ui
   const cost = view.runs.reduce((sum, run) => sum + (run.cost ?? 0), 0)
+  const split = costsOf(board)
   const agent = view.running[0]
   const facts = [
     shortDate(view.column === 'merged' ? view.mergedAt : null),
-    cost > 0 ? `$${cost.toFixed(2)}` : null,
+    split !== null && isOneMission(board, view)
+      ? costWords(split, view.row.id)
+      : cost > 0
+        ? `$${cost.toFixed(2)}`
+        : null,
     agent === undefined
       ? null
       : `${agent.type.split(':').pop()} ${minutes((board.light?.at ?? 0) - agent.firstSeenAt)}`,
@@ -343,6 +352,7 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
   const heading = headingOf(context, view)
   const isFinished = view.column === 'merged'
   const branch = isFinished ? null : (view.row.branch ?? view.talks[0]?.branch ?? null)
+  const isBeside = columns >= FACTS_BESIDE
 
   return (
     <Button
@@ -352,17 +362,30 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
       onPress={() => actions.openDetail('mission', view.row.id)}
     >
       <Box flexDirection="row" gap={1} alignItems="center" minWidth={0} paddingY={air(ui, 0.5)}>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+        {/* Beside the facts the title keeps its length, up to half the row. */}
+        <Box
+          flexDirection="column"
+          flexGrow={1}
+          flexShrink={1}
+          minWidth={isBeside ? Math.min(heading.length, Math.floor(columns / 2)) : 0}
+        >
           <Text wrap="truncate">{heading}</Text>
           {branch !== null && (
             <Text {...roleProps(ui, 'caption')} wrap="truncate">
               {branch}
             </Text>
           )}
+          {!isBeside && facts.length > 0 && (
+            <Text {...roleProps(ui, 'caption')} wrap="truncate">
+              {facts.join(', ')}
+            </Text>
+          )}
         </Box>
-        {facts.length > 0 && (
-          <Box flexShrink={0}>
-            <Text {...roleProps(ui, 'caption')}>{facts.join(', ')}</Text>
+        {isBeside && facts.length > 0 && (
+          <Box flexShrink={1} minWidth={0}>
+            <Text {...roleProps(ui, 'caption')} wrap="truncate">
+              {facts.join(', ')}
+            </Text>
           </Box>
         )}
         <Box flexShrink={0}>
@@ -373,6 +396,114 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
         </Box>
       </Box>
     </Button>
+  )
+}
+
+// A range or grouped row names no mission of its own, unless a notes file does:
+// it gets no run, and so says nothing about costs.
+export const isOneMission = (board: BoardData, view: MissionView) =>
+  !view.row.isRange || board.history?.notes[`${view.row.id}.md`] !== undefined
+
+export const costWords = (split: CostSplit, id: string) => {
+  const spend = split.byMission.get(id)
+
+  if (spend !== undefined) {
+    return spendWords(spend)
+  }
+  const parent = split.countedIn.get(id)
+
+  return parent === undefined ? 'Cost not recorded' : `Cost counted in ${parent}`
+}
+
+// The reading under way, or why the last one failed. The last good figures stay
+// drawn beside either.
+export const costsNotice = ({ ui, board, actions }: BoardContext, retryKey = 'costs:retry') => {
+  const { Box, Text } = ui
+  const costs = board.costs
+  if (costs?.isLoading === true) {
+    return <Text {...roleProps(ui, 'secondary')}>Reading costs…</Text>
+  }
+  if (costs === undefined || costs === null || costs.error === null) {
+    return null
+  }
+
+  return (
+    <Box flexDirection="column" alignItems="flex-start" minWidth={0}>
+      <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+        {`Costs not read: ${costs.error}`}
+      </Text>
+      {Action(ui, { keyName: retryKey, label: 'Retry', onPress: () => actions.loadCosts() })}
+    </Box>
+  )
+}
+
+const COSTS_KEY = 'costs:loose'
+
+// The total of the runs read, its attributed part and the rest, which unfolds to
+// its runs.
+const costsTotal = ({ ui, board, actions }: BoardContext, split: CostSplit) => {
+  const { Box, Button, Text } = ui
+  const attributed = joinSpend([...split.byMission.values()])
+  const all = joinSpend([attributed, split.loose])
+  const { loose, olderCents } = split
+  const count = olderCents > 0 ? `${runsWord(loose.runs.length)} and older runs` : runsWord(loose.runs.length)
+  // The total counts the runs without a price for both parts.
+  const spent = amountWords(attributed)
+  const amount = amountWords(loose, olderCents)
+  const line = [
+    `Total ${spendWords(all, olderCents)}`,
+    spent === null ? null : `attributed ${spent}`,
+    `${amount === null ? 'Not attributed' : `Not attributed ${amount}`}, ${count}`,
+  ]
+    .filter(part => part !== null)
+    .join(' · ')
+  const isFoldable = loose.runs.length > 0 || olderCents > 0
+  const isOpen = isFoldable && board.view.toggled.includes(COSTS_KEY)
+
+  return (
+    <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.25)}>
+      {isFoldable ? (
+        <Button key={COSTS_KEY} plain label={line} onPress={() => actions.toggle(COSTS_KEY)}>
+          <Text wrap="wrap">{`${isOpen ? '▾' : '▸'} ${line}`}</Text>
+        </Button>
+      ) : (
+        <Text wrap="wrap">{line}</Text>
+      )}
+      {isOpen &&
+        [...loose.runs]
+          .sort((one, other) => (other.cost ?? 0) - (one.cost ?? 0))
+          .map(run => (
+            <Text key={`cost:${run.agentId}`} {...roleProps(ui, 'secondary')} wrap="wrap">
+              {[run.description, run.model, run.cost === null ? 'no price' : money(centsOf(run.cost))].join(' · ')}
+            </Text>
+          ))}
+      {isOpen && olderCents > 0 && (
+        <Text {...roleProps(ui, 'secondary')} wrap="wrap">{`older runs · ${money(olderCents)}`}</Text>
+      )}
+      <Text {...roleProps(ui, 'caption')} wrap="wrap">
+        {`Agent runs since ${shortDate(split.since)}, not the conversation.`}
+      </Text>
+    </Box>
+  )
+}
+
+const costsBlock = (context: BoardContext) => {
+  const { ui, board, actions } = context
+  const { Box } = ui
+  const split = costsOf(board)
+  if (board.costs === undefined || board.costs === null) {
+    return (
+      <Box flexDirection="row">
+        {Action(ui, { keyName: 'costs:load', label: 'Load costs', onPress: () => actions.loadCosts() })}
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="column" minWidth={0}>
+      {costsNotice(context)}
+      {split !== null && costsTotal(context, split)}
+    </Box>
   )
 }
 
@@ -435,7 +566,9 @@ const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group, i
     const { ui, actions } = context
     const { Box, Button, Text } = ui
     const heading = `${entry.id} ${entry.title ?? ''}`.trim()
-    const facts = historyFacts(entry)
+    const split = costsOf(context.board)
+    const [date, ...rest] = historyFacts(entry)
+    const facts = [date, ...(split === null ? [] : [costWords(split, entry.id)]), ...rest]
     const state =
       group === 'finished' ? 'Merged' : !isFound ? null : group === 'open' ? 'Still open' : 'No result recorded'
 
@@ -497,6 +630,15 @@ export const mergesOf = (board: BoardData, all: Standing[]): ((id: string) => Hi
   const input = placeInputOf(board, all)
 
   return input === null ? () => [] : mergesById(input)
+}
+
+export const isFinishedMission = (board: BoardData, id: string) => {
+  const { all } = standingsOf(board)
+
+  return (
+    all.some(({ view }) => view.row.id === id && view.column === 'merged') ||
+    historyOf(board, all).finished.some(entry => entry.id === id)
+  )
 }
 
 // Case and accents aside.
@@ -837,6 +979,7 @@ export const renderMissions = (context: BoardContext) => {
       )}
       {isUnread && unread(context)}
       {historyNotices(context)}
+      {costsBlock(context)}
       {rows.length > 0 && current.length === 0 && (
         <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>
       )}
@@ -867,7 +1010,7 @@ export const renderMissions = (context: BoardContext) => {
           )}
       {!isUnread && reportCard(context)}
       {!isUnread && notesCard(context, all)}
-      {!isUnread && loose > 0 && (
+      {!isUnread && loose > 0 && costsOf(board) === null && (
         <Text {...roleProps(ui, 'caption')}>
           {`${loose} ${loose === 1 ? 'run' : 'runs'} not attributed to a mission`}
         </Text>

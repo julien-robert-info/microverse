@@ -69,44 +69,59 @@ const indexOf = (rows: LinkRow[]): Index => {
 // optional number, which may repeat (`E49c11b`).
 const SUB_ID = /^[A-Z]+\d+(?:[a-z]\d*)+$/
 
-// The mission a text names: a token that is its Id, or that Id with
-// sub-mission suffixes (`E33a`, `E33f2` and `E33a1b` give `E33`).
-export const rowOfText = (text: string, rows: LinkRow[]): string | null => {
-  const { ids } = indexOf(rows)
-  for (const token of text.split(/[^A-Za-z0-9]+/).filter(Boolean)) {
-    if (ids.has(token)) {
-      return token
-    }
-    // One number or letter at a time: the longest known stem wins, and the
-    // digits of the base are never cut.
-    let stem = token
-    while (SUB_ID.test(stem)) {
-      stem = stem.replace(/(?<=[a-z])\d+$|[a-z]$/, '')
-      if (ids.has(stem)) {
-        return stem
-      }
+// The mission a token names: its Id, or that Id with sub-mission suffixes
+// (`E33a`, `E33f2` and `E33a1b` give `E33`).
+export const missionOfToken = (token: string, ids: Set<string>): string | null => {
+  if (ids.has(token)) {
+    return token
+  }
+  // One number or letter at a time: the longest known stem wins, and the
+  // digits of the base are never cut.
+  let stem = token
+  while (SUB_ID.test(stem)) {
+    stem = stem.replace(/(?<=[a-z])\d+$|[a-z]$/, '')
+    if (ids.has(stem)) {
+      return stem
     }
   }
 
   return null
 }
 
-// In this order: the brief's branch, the branch of the agent's worktree, a
-// token of the description that is a mission Id (see `rowOfText`). A range
-// such as `E1-E29` is never a target. Null when nothing matches.
-export const linkAgent = (agent: LinkAgent, rows: LinkRow[], trees: LinkTree[]): string | null => {
+const tokensOf = (text: string) => text.split(/[^A-Za-z0-9]+/).filter(Boolean)
+
+// The first mission a text names.
+export const rowOfText = (text: string, rows: LinkRow[]): string | null => {
+  const { ids } = indexOf(rows)
+  for (const token of tokensOf(text)) {
+    const mission = missionOfToken(token, ids)
+    if (mission !== null) {
+      return mission
+    }
+  }
+
+  return null
+}
+
+// The mission of the brief's branch, else of the branch of the agent's worktree.
+export const missionOfBranch = (agent: LinkAgent, rows: LinkRow[], trees: LinkTree[]): string | null => {
   const { branches } = indexOf(rows)
   const byBranch = (branch: string | undefined) =>
     branch === undefined || branch === '' ? null : (branches.get(branch.toLowerCase()) ?? null)
 
-  const fromBrief = byBranch(agent.briefBranch)
-  if (fromBrief !== null) {
-    return fromBrief
-  }
-  const fromTree = byBranch(treeOf(agent.agentId, trees)?.branch)
-  if (fromTree !== null) {
-    return fromTree
-  }
+  return byBranch(agent.briefBranch) ?? byBranch(treeOf(agent.agentId, trees)?.branch)
+}
 
-  return rowOfText(agent.description, rows)
+// The branches first (see `missionOfBranch`), then the mission the description
+// names: none when it names two different ones. A range such as `E1-E29` is
+// never a target. Null when nothing matches.
+export const linkAgent = (agent: LinkAgent, rows: LinkRow[], trees: LinkTree[]): string | null => {
+  const fromBranch = missionOfBranch(agent, rows, trees)
+  if (fromBranch !== null) {
+    return fromBranch
+  }
+  const { ids } = indexOf(rows)
+  const named = new Set(tokensOf(agent.description).flatMap(token => missionOfToken(token, ids) ?? []))
+
+  return named.size === 1 ? ([...named][0] ?? null) : null
 }
