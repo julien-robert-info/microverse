@@ -18,6 +18,7 @@ import {
   MERGE_CAP,
   NOTES_CAP,
   PASS_FILES,
+  RECENT_SHOWN,
   factsOf,
   parseAnswers,
   parseMerges,
@@ -31,7 +32,6 @@ const STATE_FILE = 'CLAUDE.local.md'
 const NOTES_FILE = 'NOTES.local.md'
 const NOTES_DIR = 'notes'
 const ANSWERS_FILE = 'answered-questions.md'
-const COMMITS_SHOWN = 20
 // `$.fs.read` refuses more than this.
 const READ_LIMIT = 4 * 1024 * 1024
 const BRANCH_PREFIXES = /^(?:feat|fix|docs|chore|refactor|test|perf)\//
@@ -613,7 +613,7 @@ export async function readHistory(
 async function readCommits($: Engine, root: string, base: string) {
   try {
     const run = await $.process.run(
-      ['git', 'log', '-n', String(COMMITS_SHOWN), '--format=%H%x09%ct%x09%s', base, '--'],
+      ['git', 'log', '-n', String(RECENT_SHOWN), '--format=%H%x09%ct%x09%s', base, '--'],
       { cwd: root, env: GIT_ENV },
     )
 

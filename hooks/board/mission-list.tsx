@@ -21,7 +21,7 @@ import {
   stateBox,
 } from './kit'
 import { followUp } from './gestures'
-import { MERGE_CAP, NOTES_CAP, mergesById, placeHistory, type PlaceInput } from './history'
+import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN, mergesById, placeHistory, type PlaceInput } from './history'
 import { rowOfText } from './link'
 import { STEPS, STEP_AT, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
 import { gestureSend } from './outbox'
@@ -584,6 +584,41 @@ const historyNotices = ({ ui, board }: BoardContext) => {
     ))
 }
 
+// A project that records no mission shows its latest git work: the merges, or
+// the commits once git has answered that there is no merge. A read that failed
+// stands for neither.
+const recentCard = (context: BoardContext) => {
+  const { ui, board } = context
+  const { Box, Text } = ui
+  const history = board.history
+  const merges = history?.merges ?? []
+  const card = (title: string, own: HistoryMerge[]) =>
+    Card(ui, {
+      children: (
+        <Box flexDirection="column" minWidth={0}>
+          <Text {...roleProps(ui, 'heading')}>{title}</Text>
+          {otherLines(context, own.slice(0, RECENT_SHOWN))}
+        </Box>
+      ),
+    })
+  if (merges.length > 0) {
+    return card('Recent merges', merges)
+  }
+  if (history?.mergesFailed === true) {
+    return null
+  }
+  const commits = history?.commits
+  if (commits === undefined || commits === null) {
+    return (
+      <Text {...roleProps(ui, 'secondary')}>
+        {commits === null ? 'Commits could not be read' : 'Reading notes…'}
+      </Text>
+    )
+  }
+
+  return commits.length > 0 && card('Recent commits', commits)
+}
+
 const reportCard = (context: BoardContext) => {
   const { ui, board } = context
   const { Box, Text } = ui
@@ -762,6 +797,13 @@ export const renderMissions = (context: BoardContext) => {
   const history = board.history
   const hasNoNotes =
     history?.pending === 0 && !history.listFailed && Object.keys(history.notes).length === 0
+  // No row, no notes file and all read; a state file that could not be read
+  // says nothing of its rows.
+  const isOrdinary =
+    all.length === 0 &&
+    hasNoNotes &&
+    (history.merges !== null || history.mergesFailed) &&
+    !board.light.failures.some(failure => failure.startsWith('missions:'))
   const group = (key: Group, title: string, own: HistoryEntry[]) =>
     foldCard(context, `history:${key}`, title, own.length, () =>
       linesOf(context, own.map(entry => historyLine(context, entry, key))),
@@ -789,7 +831,9 @@ export const renderMissions = (context: BoardContext) => {
     <Box flexDirection="column" gap={1} minWidth={0}>
       {search}
       {all.length === 0 && hasNoNotes && (
-        <Text {...roleProps(ui, 'secondary')}>No mission table in the state file.</Text>
+        <Text {...roleProps(ui, 'secondary')}>
+          {isOrdinary ? 'No mission recorded here.' : 'No mission table in the state file.'}
+        </Text>
       )}
       {isUnread && unread(context)}
       {historyNotices(context)}
@@ -816,9 +860,11 @@ export const renderMissions = (context: BoardContext) => {
         )}
       {group('open', 'Still open', places.open)}
       {group('none', 'No result recorded', places.none)}
-      {foldCard(context, 'history:others', 'Other merges', places.others.length, () =>
-        otherLines(context, places.others),
-      )}
+      {isOrdinary
+        ? recentCard(context)
+        : foldCard(context, 'history:others', 'Other merges', places.others.length, () =>
+            otherLines(context, places.others),
+          )}
       {!isUnread && reportCard(context)}
       {!isUnread && notesCard(context, all)}
       {!isUnread && loose > 0 && (

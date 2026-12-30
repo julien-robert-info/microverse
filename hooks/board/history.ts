@@ -13,6 +13,8 @@ import type {
 export const MAIN_NOTES = /^[A-Z]{1,4}\d+[A-Za-z0-9-]*\.md$/
 export const MERGE_CAP = 500
 export const NOTES_CAP = 200
+// Merges, or commits, shown by a project that records no mission.
+export const RECENT_SHOWN = 20
 export const PASS_FILES = 25
 
 const IDS = /(?<![A-Za-z0-9-])[A-Z]{1,4}\d+[A-Za-z0-9-]*/g

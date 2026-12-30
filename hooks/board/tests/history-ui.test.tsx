@@ -37,6 +37,8 @@ type Scene = {
   notes: Record<string, string>
   log?: string[]
   isLogBroken?: boolean
+  // What `git log` without `--merges` answers.
+  commits?: string[]
   isStatusBroken?: boolean
   // Hashes that are ancestors of the base.
   ancestors?: string[]
@@ -116,7 +118,11 @@ const world = (on: Kit[1], scene: Scene) => {
     if (e.argv[0] === 'git' && e.argv[1] === 'log') {
       logs.push(e.argv.join(' '))
 
-      return scene.isLogBroken ? run('', 128) : run((scene.log ?? []).join('\n'))
+      if (scene.isLogBroken) {
+        return run('', 128)
+      }
+
+      return run(((e.argv.includes('--merges') ? scene.log : scene.commits) ?? []).join('\n'))
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'merge-base') {
       return run('', (scene.ancestors ?? []).includes(e.argv[3]) ? 0 : 1)
@@ -323,11 +329,11 @@ test('U7 without a state table the notes are listed; the message is for none', a
   await ui.unmount()
 })
 
-test('U7b without a state table nor notes, the message stays', async ($, on) => {
+test('U7b without a state table nor notes, a project says it records no mission', async ($, on) => {
   await start($, on, { state: '# State\n', notes: {} })
   const ui = await board($)
 
-  expect(await shows(ui, /^No mission table in the state file\.$/)).toBe(true)
+  expect(await shows(ui, /^No mission recorded here\.$/)).toBe(true)
   await ui.unmount()
 })
 
@@ -682,5 +688,61 @@ test('R4 the search is not stored with the preferences', async ($, on) => {
   await type(ui, 'findme')
 
   expect(stored.filter(entry => entry.includes('findme'))).toEqual([])
+  await ui.unmount()
+})
+
+const many = (count: number, prefix: string, subject: string) =>
+  Array.from({ length: count }, (_, index) =>
+    logLine(`${prefix}${String(index).padStart(6, '0')}`, 28 - index, `${subject} ${index}`),
+  )
+
+for (const surface of SURFACES) {
+  test(`R5 a project with no mission shows its last 20 merges (${surface})`, async ($, on) => {
+    // No state file and no notes folder.
+    const seen = await start($, on, { notes: {}, log: many(21, 'a', 'merge: change'), commits: many(2, 'b', 'commit') })
+    const ui = await board($, surface)
+
+    expect(await shows(ui, /^No mission recorded here\.$/)).toBe(true)
+    expect(await shows(ui, /^Recent merges$/)).toBe(true)
+    expect(await shows(ui, /^change 0$/)).toBe(true)
+    expect(await shows(ui, /^change 19$/)).toBe(true)
+    expect(await shows(ui, /^change 20$/)).toBe(false)
+    expect(await shows(ui, /^Jan 28$/)).toBe(true)
+    expect(await shows(ui, /No mission table|Other merges|commit \d/)).toBe(false)
+    expect(seen.logs.filter(line => !line.includes('--merges'))).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test('R5 with zero merges the last commits are listed instead', async ($, on) => {
+  const seen = await start($, on, { notes: {}, log: [], commits: many(2, 'b', 'commit') })
+  const ui = await board($)
+
+  expect(await shows(ui, /^No mission recorded here\.$/)).toBe(true)
+  expect(await shows(ui, /^Recent commits$/)).toBe(true)
+  expect(await shows(ui, /^commit 1$/)).toBe(true)
+  expect(await shows(ui, /^Recent merges$/)).toBe(false)
+  expect(seen.logs.some(line => line.includes('-n 20') && !line.includes('--merges'))).toBe(true)
+  await ui.unmount()
+})
+
+test('R5 a failed git read is said and never falls back to commits', async ($, on) => {
+  const seen = await start($, on, { notes: {}, isLogBroken: true, commits: many(2, 'b', 'commit') })
+  const ui = await board($)
+
+  expect(await shows(ui, /^Merges could not be read$/)).toBe(true)
+  expect(await shows(ui, /^Recent (merges|commits)$/)).toBe(false)
+  expect(seen.logs.filter(line => !line.includes('--merges'))).toEqual([])
+  await ui.unmount()
+})
+
+test('R5 while notes are still to read nothing is concluded', async ($, on) => {
+  const notes = Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`E${index + 10}.md`, '# n\n']))
+  const seen = await start($, on, { notes, log: [], commits: many(2, 'b', 'commit') })
+  const ui = await board($)
+
+  expect(await shows(ui, /^Reading notes…$/)).toBe(true)
+  expect(await shows(ui, /No mission recorded here|Recent commits/)).toBe(false)
+  expect(seen.logs.filter(line => !line.includes('--merges'))).toEqual([])
   await ui.unmount()
 })
