@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: the Missions tab and a mission's detail tell what its agents cost over the last 30 days, finished missions included, read on demand (`Load costs`, or a finished mission opened). The total is the attributed part plus `Not attributed`; a run without a price is said, never counted as free. A description naming two missions no longer links the run to the first. `orch-usage --agents --json` takes `--limit <n>` (200 by default).
+
 - Board: a mission opens on what it delivered (`Result`: its merges, with or without a row in the state table) and on the questions asked about it with their answers, read from `notes/answered-questions.md`. The Missions tab has a search on Id, sub-mission Id and title. A project that records no mission shows its latest merges, or its latest commits when git has no merge. Nothing is guessed: what is not recorded or could not be read is said.
 
 - Board: the Missions tab keeps every mission that has notes, even once the state table has no row for it: under `Finished` when its notes prove a merge (a `Merged:` line, or, in older notes, a sentence naming a merge of the base that no other mission claims), else under `Still open` or `No result recorded`, with the merges no mission claims under `Other merges`. Each opens on its notes. Nothing is guessed: what could not be read is said.
