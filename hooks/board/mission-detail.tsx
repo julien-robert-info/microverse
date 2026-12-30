@@ -1,4 +1,4 @@
-import type { BoardContext, NoteType, NotesItem, NotesSummary } from '../../types/board'
+import type { BoardContext, HistoryEntry, NoteType, NotesItem, NotesSummary } from '../../types/board'
 import { renderAtWork } from './agents'
 import {
   Action,
@@ -13,11 +13,15 @@ import {
 } from './kit'
 import {
   captionOf,
+  historyFacts,
+  historyOf,
   nameOf,
   progressOf,
   renderInstruct,
   renderMissionButtons,
+  shortDate,
   standingsOf,
+  type Group,
 } from './mission-list'
 import {
   RAW_LINES,
@@ -175,6 +179,65 @@ const summaryCard = (context: BoardContext, brief: NotesSummary, note: string | 
   })
 }
 
+const GROUP_WORDS: Record<Group, string> = {
+  finished: 'Merged',
+  open: 'Still open',
+  none: 'No result recorded',
+}
+
+// A mission the history alone holds, and the group its list draws it in; a
+// group withheld while the reading goes on leaves the facts of its file.
+const pastOf = (context: BoardContext, id: string): { entry: HistoryEntry; group: Group | null } | null => {
+  const places = historyOf(context.board, standingsOf(context.board).all)
+  for (const group of ['finished', 'open', 'none'] as const) {
+    const entry = places[group].find(one => one.id === id)
+    if (entry !== undefined) {
+      return { entry, group }
+    }
+  }
+  const facts = context.board.history?.notes[`${id}.md`]
+
+  return facts === undefined
+    ? null
+    : {
+        entry: {
+          id,
+          title: facts.title,
+          changedAt: facts.changedAt,
+          merges: [],
+          at: null,
+          isUnread: facts.isUnread,
+        },
+        group: null,
+      }
+}
+
+// Every merge the notes prove, in the place of the timeline of a row.
+const mergesCard = (context: BoardContext, entry: HistoryEntry) => {
+  const { ui } = context
+  const { Box, Text } = ui
+
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
+        <Text {...roleProps(ui, 'heading')}>Merges</Text>
+        {entry.merges.map(merge => (
+          <Text key={`merge:${merge.hash}`} wrap="wrap">
+            {[
+              merge.hash.slice(0, 7),
+              shortDate(merge.at),
+              merge.sub,
+              merge.isKnown === false ? 'not among the merges read' : null,
+            ]
+              .filter(part => part !== null)
+              .join(' · ')}
+          </Text>
+        ))}
+      </Box>
+    ),
+  })
+}
+
 // The detail of one mission, plain words first: what it is, where it stands,
 // what waits for the user, what was decided and when each step happened. The
 // notes, the runs and the review are one tab away. `close` is the button that
@@ -186,7 +249,8 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
   const missions = board.light?.missions
   const { views } = viewsOf(board)
   const view = views.find(one => one.row.id === id)
-  if (id === undefined || missions === undefined || view === undefined) {
+  const past = view === undefined && id !== undefined ? pastOf(context, id) : null
+  if (id === undefined || missions === undefined || (view === undefined && past === null)) {
     return (
       <Box flexDirection="column" gap={1} alignItems="flex-start">
         {close}
@@ -197,44 +261,54 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
     )
   }
   const project = board.light?.project ?? ''
-  const files = filesOf(missions, id)
+  // The files read when this mission was opened, for those the light sensor
+  // does not follow.
+  const opened = board.history?.opened?.id === id ? board.history.opened : null
+  const notes = { ...opened?.files, ...missions.notes }
+  const files = filesOf({ ...missions, notes }, id)
   const reviewFiles = files.filter(name => name !== `${id}.md`)
   const mainFiles = files.filter(name => name === `${id}.md`)
   const isRaw = board.view.toggled.includes(`mission:raw:${id}`)
-  const sectionItems = view.row.sections.flatMap(number => missions.sections[number]?.items ?? [])
-  const counts = byType([...mainFiles.flatMap(name => missions.notes[name].items), ...sectionItems])
-  const reviewCounts = byType(reviewFiles.flatMap(name => missions.notes[name].items))
+  const sections = view?.row.sections ?? []
+  const runs = view?.runs ?? []
+  const mergedAt = view === undefined ? past.entry.at : view.mergedAt
+  const sectionItems = sections.flatMap(number => missions.sections[number]?.items ?? [])
+  const counts = byType([...mainFiles.flatMap(name => notes[name].items), ...sectionItems])
+  const reviewCounts = byType(reviewFiles.flatMap(name => notes[name].items))
   const status = board.heavy?.status?.value
   const first = (kind: string) =>
-    view.runs.filter(run => kindOf(run.type) === kind).sort((one, other) => one.started - other.started)[0]
-  const current = STEP_AT[view.column]
+    runs.filter(run => kindOf(run.type) === kind).sort((one, other) => one.started - other.started)[0]
+  const current = view === undefined ? 0 : STEP_AT[view.column]
   const steps = STEPS.map((name, index) => ({
     label: name,
     state: index < current ? ('done' as const) : index === current ? ('doing' as const) : ('todo' as const),
   }))
-  const reviews = view.runs.filter(run => kindOf(run.type) === 'council').length
+  const reviews = runs.filter(run => kindOf(run.type) === 'council').length
   const history = [
     ...(first('rick') === undefined ? [] : [`designed ${day(first('rick').started)}`]),
     ...(first('morty') === undefined ? [] : [`coded ${day(first('morty').started)}`]),
     ...(reviews === 0 ? [] : [`${reviews} ${reviews === 1 ? 'review' : 'reviews'}`]),
-    ...(view.mergedAt === null || view.mergedAt === undefined
-      ? view.column === 'merged'
+    ...(mergedAt === null || mergedAt === undefined
+      ? view?.column === 'merged'
         ? ['merged']
         : []
-      : [`merged ${day(view.mergedAt)}`]),
+      : [`merged ${day(mergedAt)}`]),
   ].join(', ')
   // A running agent that already has a run record is listed once, by the record.
-  const liveOnly = view.running.filter(agent => !view.runs.some(one => one.agentId === agent.id))
+  const liveOnly = (view?.running ?? []).filter(agent => !runs.some(one => one.agentId === agent.id))
   const raw = [
-    ...mainFiles.map(name => ({ name, text: missions.notes[name].raw })),
-    ...view.row.sections.map(number => ({
+    ...mainFiles.map(name => ({ name, text: notes[name].raw })),
+    ...sections.map(number => ({
       name: `NOTES.local.md § ${number}`,
       text: missions.sections[number]?.raw ?? '',
     })),
   ]
   // The tabs are exclusive; a stale key of a tab that is gone falls back to the
   // overview.
-  const available = TABS.filter(tab => tab !== 'review' || reviewFiles.length > 0)
+  // Runs are linked to rows only.
+  const available = TABS.filter(
+    tab => (tab !== 'review' || reviewFiles.length > 0) && (tab !== 'runs' || view !== undefined),
+  )
   const active =
     available.find(tab => tab !== 'overview' && board.view.toggled.includes(tabKey(tab, id))) ??
     'overview'
@@ -248,32 +322,50 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
       await actions.toggle(tabKey(next, id))
     }
   }
-  const costs = view.runs.reduce((sum, run) => sum + run.cost, 0)
-  const spent = view.runs.reduce((sum, run) => sum + (run.ended - run.started), 0)
+  const costs = runs.reduce((sum, run) => sum + run.cost, 0)
+  const spent = runs.reduce((sum, run) => sum + (run.ended - run.started), 0)
   // Totals of runs not read yet are a gap, not zero.
   const known = status !== undefined
 
-  const standing = standingsOf(board).all.find(one => one.view.row.id === id)?.standing ?? {
-    word: label(view.column),
-    waitsFor: [],
-  }
-  const brief = summaryFor(missions, id)
+  const standing =
+    view === undefined
+      ? null
+      : (standingsOf(board).all.find(one => one.view.row.id === id)?.standing ?? {
+          word: label(view.column),
+          waitsFor: [],
+        })
+  const brief = summaryFor({ ...missions, notes }, id)
   const labels = brief === null ? TAB_LABELS : BRIEF_LABELS
-  const stale = brief === null ? null : staleNote(brief.date, view.mergedAt)
+  const stale = brief === null ? null : staleNote(brief.date, mergedAt)
   const summary =
-    brief === null ? firstParagraph(withoutSummary(missions.notes[`${id}.md`]?.raw ?? '')) : ''
+    brief === null ? firstParagraph(withoutSummary(notes[`${id}.md`]?.raw ?? '')) : ''
   const decided = counts.find(one => one.type === 'decided')?.items ?? []
-  const facts = [
-    captionOf(context, { view, standing }),
-    ...(known && view.runs.length > 0
-      ? [
-          `$${costs.toFixed(2)}`,
-          `${minutes(spent)} of agent time`,
-          `${view.runs.length} ${view.runs.length === 1 ? 'run' : 'runs'}`,
+  const facts =
+    view === undefined
+      ? [past.group === null ? null : GROUP_WORDS[past.group], ...historyFacts(past.entry)].filter(
+          part => part !== null,
+        )
+      : [
+          captionOf(context, { view, standing }),
+          ...(known && runs.length > 0
+            ? [
+                `$${costs.toFixed(2)}`,
+                `${minutes(spent)} of agent time`,
+                `${runs.length} ${runs.length === 1 ? 'run' : 'runs'}`,
+              ]
+            : []),
         ]
-      : []),
-  ]
   const gauge = widthOf(columns)
+  // A row has its state whatever the notes say; a mission of the history is
+  // nothing but its notes, so their reading is said.
+  const reading =
+    view !== undefined
+      ? null
+      : opened === null || opened.isLoading
+        ? 'Reading notes…'
+        : opened.isMissing
+          ? 'The notes file is gone or could not be read.'
+          : null
 
   return (
     <Box flexDirection="column" gap={1} minWidth={0}>
@@ -281,7 +373,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
         <Box flexDirection="row" gap={1} justifyContent="space-between" minWidth={0}>
           <Box flexGrow={1} flexShrink={1} minWidth={0}>
             <Text {...roleProps(ui, 'heading')} wrap="wrap">
-              {`${id} ${nameOf(context, view)}`.trim()}
+              {`${id} ${view === undefined ? (past.entry.title ?? '') : nameOf(context, view)}`.trim()}
             </Text>
           </Box>
           {close !== null && <Box flexShrink={0}>{close}</Box>}
@@ -293,28 +385,36 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
         )}
       </Box>
       <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
-        {Gauge(ui, {
-          percent: Math.min(100, progressOf(view)),
-          cells: gauge.cells,
-          pixels: gauge.pixels,
-          state: standing.state ?? 'progress',
-        })}
+        {view !== undefined &&
+          Gauge(ui, {
+            percent: Math.min(100, progressOf(view)),
+            cells: gauge.cells,
+            pixels: gauge.pixels,
+            state: standing.state ?? 'progress',
+          })}
         <Text {...roleProps(ui, 'caption')} wrap="wrap">
           {facts.join(' · ')}
         </Text>
       </Box>
-      <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
-        {standing.waitsFor.map(question =>
-          Action(ui, {
-            keyName: `mission:answer:${question}`,
-            label: `Answer ${question}`,
-            primary: true,
-            onPress: () => actions.openQuestion(question),
-          }),
-        )}
-        {renderMissionButtons(context, id, true)}
-      </Box>
-      {renderInstruct(context, id)}
+      {view !== undefined && (
+        <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
+          {standing.waitsFor.map(question =>
+            Action(ui, {
+              keyName: `mission:answer:${question}`,
+              label: `Answer ${question}`,
+              primary: true,
+              onPress: () => actions.openQuestion(question),
+            }),
+          )}
+          {renderMissionButtons(context, id, true)}
+        </Box>
+      )}
+      {view !== undefined && renderInstruct(context, id)}
+      {reading !== null && (
+        <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+          {reading}
+        </Text>
+      )}
 
       {Tabs(ui, {
         keyOf: tab => tabKey(tab, id),
@@ -326,7 +426,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
       {active === 'overview' && (
         <Box flexDirection="column" gap={1} minWidth={0}>
           {brief !== null && summaryCard(context, brief, stale)}
-          {renderAtWork(context, view.running, { talks: view.talks })}
+          {view !== undefined && renderAtWork(context, view.running, { talks: view.talks })}
           {brief === null && decided.length > 0 &&
             Card(ui, {
               children: (
@@ -345,7 +445,8 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
                 </Box>
               ),
             })}
-          {Card(ui, {
+          {view === undefined && past.entry.merges.length > 0 && mergesCard(context, past.entry)}
+          {view !== undefined && Card(ui, {
             children: (
               <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
                 <Text {...roleProps(ui, 'heading')}>Timeline</Text>
@@ -358,7 +459,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
               </Box>
             ),
           })}
-          {view.row.branch !== null && (
+          {view !== undefined && view.row.branch !== null && (
             <Text {...roleProps(ui, 'caption')} wrap="wrap">
               {`Branch ${view.row.branch}`}
             </Text>
@@ -370,11 +471,11 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
         <Box flexDirection="column" gap={1} minWidth={0}>
           <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
             <Text dimColor>Sources</Text>
-            <Text dimColor>State line</Text>
+            {view !== undefined && <Text dimColor>State line</Text>}
             {files.map(name => (
               <Link key={`source:${name}`} href={fileHref(project, `notes/${name}`)}>{`notes/${name}`}</Link>
             ))}
-            {view.row.sections.map(number => (
+            {sections.map(number => (
               <Link key={`source:§${number}`} href={fileHref(project, 'NOTES.local.md')}>
                 {`NOTES.local.md § ${number}`}
               </Link>
@@ -394,7 +495,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
               onPress: () => !isRaw && actions.toggle(`mission:raw:${id}`),
             })}
           </Box>
-          {!isRaw && counts.length === 0 && (
+          {!isRaw && counts.length === 0 && reading === null && (
             <Text dimColor wrap="wrap">
               No notes for this mission.
             </Text>
@@ -459,7 +560,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
               </Box>
             </Box>
           ))}
-          {view.runs.map(run => (
+          {runs.map(run => (
             <Box
               key={`run:${run.agentId}`}
               flexDirection="row"
@@ -480,7 +581,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
               </Box>
             </Box>
           ))}
-          {status !== undefined && view.runs.length + liveOnly.length === 0 && (
+          {status !== undefined && runs.length + liveOnly.length === 0 && (
             <Text dimColor wrap="wrap">
               No run linked.
             </Text>

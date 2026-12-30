@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type {
+  History,
   MissionRow,
   MissionsHeavy,
   MissionsLight,
@@ -8,8 +9,18 @@ import type {
   NotesFile,
   NotesItem,
   NotesSummary,
+  OpenedNotes,
   RowFolder,
 } from '../../types/board'
+import {
+  MAIN_NOTES,
+  MERGE_CAP,
+  NOTES_CAP,
+  PASS_FILES,
+  factsOf,
+  parseMerges,
+  unreadFacts,
+} from './history'
 import { at } from './sensors'
 
 type Engine = EngineInterface
@@ -474,6 +485,133 @@ export async function readMissions(
   }
 
   return missions
+}
+
+// The merges of the base, newest first; `failed` rather than a short list when
+// git or a line of its output cannot be trusted.
+async function readMerges($: Engine, root: string, base: string) {
+  try {
+    const run = await $.process.run(
+      ['git', 'log', '--first-parent', '--merges', '-n', String(MERGE_CAP + 1), '--format=%H%x09%ct%x09%s', base, '--'],
+      { cwd: root, env: GIT_ENV },
+    )
+    const merges = run.exitCode === 0 && !run.isStdoutTruncated ? parseMerges(run.stdout) : null
+
+    return merges === null
+      ? null
+      : { merges: merges.slice(0, MERGE_CAP), isCapped: merges.length > MERGE_CAP }
+  } catch {
+    return null
+  }
+}
+
+// One pass of the history reading: the listing, the merges of `base` and at most
+// PASS_FILES notes, so that a pass never waits for the whole. `base` is null
+// while the status that names it is not read, and `isBaseLost` when it cannot be.
+export async function readHistory(
+  $: Engine,
+  root: string,
+  base: string | null,
+  isBaseLost: boolean,
+  light: MissionsLight | undefined,
+  previous: History | null,
+): Promise<History> {
+  const earlier = previous?.root === root ? previous : null
+  const history: History = {
+    root,
+    notes: earlier?.notes ?? {},
+    pending: earlier?.pending ?? 0,
+    merges: earlier?.merges ?? null,
+    mergesFailed: isBaseLost,
+    listFailed: false,
+    isNotesCapped: earlier?.isNotesCapped ?? false,
+    isMergesCapped: earlier?.isMergesCapped ?? false,
+    opened: earlier?.opened ?? null,
+  }
+  if (base !== null) {
+    const read = await readMerges($, root, base)
+    history.mergesFailed = read === null
+    if (read !== null) {
+      history.merges = read.merges
+      history.isMergesCapped = read.isCapped
+    }
+  }
+
+  const directory = at(root, NOTES_DIR)
+  let entries: Awaited<ReturnType<Engine['fs']['list']>> = []
+  try {
+    entries = await $.fs.list(directory)
+  } catch {
+    // No notes folder is an empty history; a folder that cannot be listed is not.
+    if (await $.fs.exists(directory).catch(() => true)) {
+      history.listFailed = true
+
+      return history
+    }
+  }
+  const mains = entries
+    .filter(entry => entry.kind === 'file' && MAIN_NOTES.test(entry.name))
+    .sort((one, other) => other.mtimeMs - one.mtimeMs)
+  history.isNotesCapped = mains.length > NOTES_CAP
+  history.notes = {}
+  const changed: typeof mains = []
+  for (const entry of mains.slice(0, NOTES_CAP)) {
+    const stamp = stampOf(entry)
+    const old = earlier?.notes[entry.name]
+    const held = light?.notes[entry.name]
+    const id = entry.name.slice(0, -3)
+    if (old !== undefined) {
+      history.notes[entry.name] = old
+    }
+    if (old?.stamp === stamp) {
+      continue
+    }
+    // The light reading already holds the text of the missions of the table.
+    if (held?.stamp === stamp) {
+      history.notes[entry.name] = factsOf(id, held.raw, stamp, entry.mtimeMs)
+    } else if (entry.size > READ_LIMIT) {
+      history.notes[entry.name] = unreadFacts(stamp, entry.mtimeMs)
+    } else {
+      changed.push(entry)
+    }
+  }
+  // The files never read go first; a file that failed waits for the others.
+  const rank = (name: string) => (history.notes[name] === undefined ? 0 : history.notes[name].stamp === '' ? 2 : 1)
+  changed.sort((one, other) => rank(one.name) - rank(other.name))
+  for (const entry of changed.slice(0, PASS_FILES)) {
+    const id = entry.name.slice(0, -3)
+    try {
+      const raw = String(await $.fs.read(at(root, `${NOTES_DIR}/${entry.name}`)))
+      history.notes[entry.name] = factsOf(id, raw, stampOf(entry), entry.mtimeMs)
+    } catch {
+      history.notes[entry.name] = unreadFacts('', entry.mtimeMs)
+    }
+  }
+  history.pending = Math.max(0, changed.length - PASS_FILES)
+
+  return history
+}
+
+// The text of one mission the light reading does not hold, for its detail.
+export async function readOpened($: Engine, root: string, id: string): Promise<OpenedNotes> {
+  const opened: OpenedNotes = { id, isLoading: false, isMissing: false, files: {} }
+  try {
+    for (const entry of await $.fs.list(at(root, NOTES_DIR))) {
+      if (entry.kind !== 'file' || !noteFileOf(entry.name, id) || entry.size > READ_LIMIT) {
+        continue
+      }
+      opened.files[entry.name] = parseFile(
+        String(await $.fs.read(at(root, `${NOTES_DIR}/${entry.name}`))),
+        stampOf(entry),
+        entry.name === `${id}.md`,
+      )
+    }
+  } catch {
+    opened.files = {}
+  }
+  opened.isMissing = opened.files[`${id}.md`] === undefined
+
+  return opened
 }
 
 // The brief E33g captures under `brief:<agentId>`; absent until it is merged.

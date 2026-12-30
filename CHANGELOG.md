@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: the Missions tab keeps every mission that has notes, even once the state table has no row for it: under `Finished` when its notes prove a merge (a `Merged:` line, or, in older notes, a sentence naming a merge of the base that no other mission claims), else under `Still open` or `No result recorded`, with the merges no mission claims under `Other merges`. Each opens on its notes. Nothing is guessed: what could not be read is said.
+
 - Board: in the Settings tab, a refused value and the result of `Apply` show under the setting they concern, no longer at the bottom of the tab.
 
 - Board: a mission opens on a summary written for you (`In brief`) when its notes file holds one, the working notes moving to `Technical notes`; a line says when a merge is later than the summary. The `rick` and the orchestrator write and update it.

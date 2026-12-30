@@ -272,24 +272,7 @@ const readViews = (board: BoardData): Views => {
   }
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-// The H1 of `notes/<id>.md` without its `# <id> — ` lead, or null when the file
-// is absent, has no H1, or the H1 does not start with the id.
-export const titleOf = (id: string, raw: string | undefined): string | null => {
-  // Not split into lines: a note can be long, and every row of every draw asks.
-  const heading = raw?.match(/^#[^\S\r\n].*$/m)?.[0]
-  if (heading === undefined) {
-    return null
-  }
-  const lead = new RegExp(`^#\\s*${escaped(id)}(?:\\s*[—–:-]\\s*|\\s+)`)
-  if (!lead.test(heading)) {
-    return null
-  }
-  const title = heading.replace(lead, '').trim()
-
-  return title === '' ? null : title
-}
+export { titleOf } from './history'
 
 export const firstParagraph = (raw: string) => {
   const lines = raw.split(/\r?\n/)
