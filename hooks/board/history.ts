@@ -175,14 +175,22 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
   // Kind c needs every claimant: a file not read yet may be a second one, and
   // so may a row while git has not said whether it is merged.
   const isLinkable = isComplete && merges !== null && (isJudged || rows.length === 0)
+  // A sister or child with notes of its own, named without this mission, is the
+  // one the sentence or the subject speaks of.
+  const isAboutAnother = (named: string[], id: string) => !named.includes(id) && named.some(name => stems.has(name))
   const said = files.map(({ id, facts }) => ({
     id,
     facts,
-    mentions: facts.mentions.filter(
-      mention =>
-        mergeOf(known, mention.hash) !== undefined &&
-        mention.named.every(name => !families.has(familyOf(name)) || familyOf(name) === familyOf(id)),
-    ),
+    mentions: facts.mentions.filter(mention => {
+      const merge = mergeOf(known, mention.hash)
+
+      return (
+        merge !== undefined &&
+        mention.named.every(name => !families.has(familyOf(name)) || familyOf(name) === familyOf(id)) &&
+        !isAboutAnother(mention.named, id) &&
+        !isAboutAnother(merge.subject.match(IDS) ?? [], id)
+      )
+    }),
   }))
   for (const { id, facts, mentions } of said) {
     for (const one of [...facts.claims, ...mentions]) {

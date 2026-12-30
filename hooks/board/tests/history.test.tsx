@@ -201,3 +201,32 @@ test('H14 a sentence links nothing until git has judged the rows', () => {
   expect(ids(place(texts, merges, [row('E2', true, '1111111')]).finished)).toEqual([])
   expect(ids(place(texts, merges, rows).finished)).toEqual(['E1'])
 })
+
+test('H15 a sentence naming a sister that has its own notes proves nothing here', () => {
+  const places = place({ E1a: 'E1b mergé (`1111111`)\n', E1b: 'Notes.\n' }, [merge('1111111', 1)])
+  expect(ids(places.finished)).toEqual([])
+  expect(places.others.map(one => one.hash)).toEqual([full('1111111')])
+})
+
+test('H16 a merge whose subject names a sister that has its own notes is not linked', () => {
+  const places = place(
+    { E2a: 'Mergé (`2222222`)\n', E2b: 'Notes.\n' },
+    [merge('2222222', 2, 'merge: a batch (E2b)')],
+  )
+  expect(ids(places.finished)).toEqual([])
+  expect(places.others.map(one => one.hash)).toEqual([full('2222222')])
+})
+
+test('H17 a sentence naming the mission too, or a child without notes, is kept', () => {
+  const places = place(
+    {
+      E3a: 'E3a et E3b mergés (`3333333`)\n',
+      E3b: 'Notes.\n',
+      E4: 'E4c mergé (`4444444`)\n',
+    },
+    [merge('3333333', 3, 'merge: two batches (E3a, E3b)'), merge('4444444', 4, 'merge: a child (E4c)')],
+  )
+  expect(ids(places.finished)).toEqual(['E4', 'E3a'])
+  expect(proofs(places, 'E3a').map(one => one.hash)).toEqual([full('3333333')])
+  expect(proofs(places, 'E4').map(one => [one.hash, one.sub])).toEqual([[full('4444444'), 'E4c']])
+})
