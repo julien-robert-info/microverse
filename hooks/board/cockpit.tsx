@@ -240,7 +240,7 @@ export const renderCockpit = (context: CockpitContext) => {
   const updatedAt = Math.max(light?.at ?? 0, heavy?.status?.at ?? 0)
 
   const sha = status?.lastReport?.sha.slice(0, 7)
-  const reportAt = status?.report?.since.at
+  const reportAt = status?.report?.since?.at
   const line =
     status === undefined
       ? undefined

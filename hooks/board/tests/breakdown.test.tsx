@@ -273,3 +273,20 @@ for (const surface of SURFACES) {
     }
   })
 }
+
+for (const surface of SURFACES) {
+  test(`a report that failed leaves the breakdown, dated by the runs read (${surface})`, async () => {
+    const board = openBoard()
+    const status = board.heavy!.status!.value as unknown as {
+      report: unknown
+      agents: { since: number }
+    }
+    status.report = { error: 'no such commit' }
+    status.agents.since = Date.UTC(2026, 0, 5, 12)
+
+    const written = texts(drawBoard(surface, board, 120)).join(' ')
+
+    expect(written).toContain('since Jan 5')
+    expect(written).not.toContain('last 7 days')
+  })
+}

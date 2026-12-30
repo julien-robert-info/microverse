@@ -845,3 +845,28 @@ test('the advice has the colour of what it allows', () => {
     ['well', 'waiting', 'waiting', 'waiting', 'blocked', 'blocked', 'blocked', undefined],
   )
 })
+
+test('a report that failed leaves the Cockpit drawn, its header on the base alone', async () => {
+  const ui = withLook(
+    { Box: 'Box', Text: 'Text', Button: 'Button', Markdown: 'Markdown', Input: 'Input', Link: 'Link' } as never,
+    lookFor('desktop', 'dark'),
+  )
+  const value = { ...status({ report: true }), report: { error: 'no such commit' } }
+
+  const tree = renderCockpit({
+    ui: ui as never,
+    columns: WIDE_AT,
+    look: lookFor('desktop', 'dark'),
+    actions: {} as never,
+    board: {
+      light: null,
+      heavy: { project: ROOT, status: { value: value as never, at: START }, failure: null },
+      view: { tab: 'cockpit', detail: null, toggled: [] },
+      checks: {},
+      answer: { sent: [] },
+      activity: {},
+    },
+  }) as Node
+
+  expect(JSON.stringify(tree)).not.toContain('main · report')
+})

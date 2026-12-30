@@ -463,9 +463,12 @@ const whereSection = (context: BoardContext, isUnread: boolean) => {
   const split = breakdownOf(board)
   const spent = status?.report?.agents ?? status?.agents ?? undefined
   // Loaded costs reach back further than the live runs they replace.
-  const reportAt = status?.report?.since.at
+  const reportAt = status?.report?.since?.at
+  // A report that failed has no date, while the runs are still read since its
+  // commit: the date of the runs says the period.
+  const isUndated = status?.report != null && reportAt === undefined
   const period =
-    split !== null && costsOf(board) !== null
+    split !== null && (isUndated || costsOf(board) !== null)
       ? `since ${shortDate(split.since)}`
       : reportAt === undefined
         ? 'last 7 days'
