@@ -1872,6 +1872,7 @@ export const register: Register = (on, options) => {
             ? current.toggled.filter(item => item !== key)
             : [...current.toggled, key],
         })),
+      setFilter: text => update($, viewAtom, (current: View) => ({ ...current, filter: text })),
       openQuestion: id =>
         guarded($, 'question', async () => {
           await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'question', id } }))

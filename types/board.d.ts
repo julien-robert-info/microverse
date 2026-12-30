@@ -437,6 +437,8 @@ export type View = {
   // The question opened in the list. Absent or null: the first one without an
   // answer.
   question?: string | null
+  // What the Missions tab is searched for; kept for the session only.
+  filter?: string
 }
 
 // `orch-config --json`: the plugin options as the scripts read them.
@@ -740,6 +742,8 @@ export type BoardActions = {
   openDetail: (kind: DetailKind, id: string) => unknown
   // Flips a fold from its default: adds the key to `view.toggled`, or removes it.
   toggle: (key: string) => unknown
+  // The text the Missions tab is searched for; empty leaves the search.
+  setFilter: (text: string) => unknown
   // Opens the detail of a question and, once, reads the notes files for its block.
   openQuestion: (id: string) => unknown
   // Unfolds the context of a question in the list, or folds it back; reads the

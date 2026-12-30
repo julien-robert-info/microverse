@@ -608,3 +608,79 @@ test('R6 a detail opened from the Cockpit reads the history once, and says so me
   expect(seen.logs.length).toBe(passes)
   await ui.unmount()
 })
+
+const SEARCH: Scene = {
+  state: TABLE('| E33 | `feat/thirty` | en cours |', '| E6 | `feat/six` | mergé (`6666666`) |'),
+  notes: {
+    'E33.md': '# E33 the table one\n\nMerged: 3333333, 2026-01-03 (E33f)\n',
+    'E6.md': '# E6 merged row\n',
+    'E40.md': '# E40 Éléments détaillés\n\nMerged: 4444444, 2026-01-04 (E40b)\n',
+    'E41.md': '# E41 half elements\n\nMerged: 1111111, 2026-01-01\n\n- [ ] left\n',
+    'E42.md': '# E42 silent\n',
+    ...Object.fromEntries(
+      Array.from({ length: 20 }, (_, index) => [
+        `E${index + 50}.md`,
+        `# E${index + 50} filler\n\nMerged: aaaa${index + 100}, 2026-02-${String(index + 1).padStart(2, '0')}\n`,
+      ]),
+    ),
+  },
+  log: [logLine('6666666', 6, 'merge: six')],
+  ancestors: ['6666666'],
+}
+
+const type = async (ui: Mounted, text: string) => {
+  await ui.input({ key: 'mission:search', text, kind: 'change' })
+  await settle()
+}
+
+for (const surface of SURFACES) {
+  test(`R4 search by Id, sub-mission Id and title, whatever the group, fold or page (${surface})`, async ($, on) => {
+    const seen = await start($, on, SEARCH)
+    const ui = await board($, surface)
+    // Beyond the first page and inside folded groups.
+    expect(await opens(ui)).not.toContain('E40')
+    expect(await opens(ui)).not.toContain('E42')
+    const read = [seen.reads.length, seen.logs.length]
+
+    await type(ui, 'E33f')
+    expect(await opens(ui)).toEqual(['E33'])
+    await type(ui, 'e40B')
+    expect(await opens(ui)).toEqual(['E40'])
+    await type(ui, 'ELEMENTS')
+    expect(await opens(ui)).toEqual(['E40', 'E41'])
+    expect(await labelOf(ui, 'E40')).toContain(' · Merged · ')
+    expect(await labelOf(ui, 'E41')).toContain(' · Still open · ')
+    await type(ui, 'silent')
+    expect(await opens(ui)).toEqual(['E42'])
+    expect(await labelOf(ui, 'E42')).toContain(' · No result recorded · ')
+    await type(ui, 'merged ROW')
+    expect(await opens(ui)).toEqual(['E6'])
+    expect(await shows(ui, /^Matches$/)).toBe(true)
+    expect([seen.reads.length, seen.logs.length]).toEqual(read)
+
+    await type(ui, 'nothing like it')
+    expect(await opens(ui)).toEqual([])
+    expect(await shows(ui, /^No mission matches "nothing like it"\.$/)).toBe(true)
+
+    await press(ui, 'mission:search:clear')
+    expect(await shows(ui, /^Matches$/)).toBe(false)
+    expect(await opens(ui)).toContain('E33')
+    expect(await keys(ui)).not.toContain('mission:search:clear')
+    await ui.unmount()
+  })
+}
+
+test('R4 the search is not stored with the preferences', async ($, on) => {
+  const stored: string[] = []
+  on('store.set', (_, e, next) => {
+    stored.push(JSON.stringify(e))
+
+    return next(e)
+  })
+  await start($, on, SEARCH)
+  const ui = await board($)
+  await type(ui, 'findme')
+
+  expect(stored.filter(entry => entry.includes('findme'))).toEqual([])
+  await ui.unmount()
+})
