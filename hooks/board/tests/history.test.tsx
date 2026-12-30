@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { HistoryMerge, HistoryRow } from '../../../types/board'
-import { factsOf, parseMerges, placeHistory } from '../history'
+import { factsOf, mergesById, parseMerges, placeHistory } from '../history'
 
 const full = (short: string) => short.padEnd(40, '0')
 const merge = (short: string, day: number, subject = `merge: ${short}`): HistoryMerge => ({
@@ -269,4 +269,63 @@ test('H23 a rule label beside a child does not cost the link', () => {
     [merge('7777777', 7, 'merge: a part (E4k2)')],
   )
   expect(ids(places.finished)).toEqual(['E4k'])
+})
+
+const byId = (
+  texts: Record<string, string>,
+  merges: HistoryMerge[] | null,
+  rows: HistoryRow[] = [],
+  isComplete = true,
+  isJudged = true,
+) => mergesById({ notes: facts(texts), merges, rows, isComplete, isJudged })
+
+const short = (entries: { hash: string; sub: string | null }[]) =>
+  entries.map(one => [one.hash.slice(0, 7), one.sub])
+
+test('H24 a mission of the table has its merges by its row, its Merged: lines and a sub-mission', () => {
+  const merges = [
+    merge('1111111', 1, 'merge: the base (E3)'),
+    merge('2222222', 2),
+    merge('3333333', 3, 'merge: a part (E3b)'),
+    merge('4444444', 4, 'merge: another part (E3c)'),
+    merge('5555555', 5),
+  ]
+  const of = byId(
+    { E3: 'Merged: 2222222, 2026-01-02 (E3a)\n', E7: 'Mergé (`5555555`)\n' },
+    merges,
+    [row('E3', true, '1111111', '3333333', '4444444', '9999999'), row('E7', false)],
+  )
+  // The hash of the row that is no merge (a plain commit) is no result beside real ones.
+  expect(short(of('E3'))).toEqual([
+    ['4444444', 'E3c'],
+    ['3333333', 'E3b'],
+    ['2222222', 'E3a'],
+    ['1111111', null],
+  ])
+  expect(short(of('E7'))).toEqual([['5555555', null]])
+  expect(of('E8')).toEqual([])
+})
+
+test('H25 a merge about a sister is refused for a mission of the table too', () => {
+  const merges = [merge('1111111', 1, 'merge: the other (E5b)'), merge('2222222', 2, 'merge: the other (E5b)')]
+  const of = byId(
+    { E5a: 'Mergé (`1111111`)\n', E5b: 'Nothing.\n' },
+    merges,
+    [row('E5a', true, '2222222')],
+  )
+  expect(of('E5a')).toEqual([])
+})
+
+test('H26 a row hash git does not know is kept when the row has no other merge', () => {
+  const rows = [row('E3', true, '9999999'), row('E4', false, '1111111')]
+  const of = byId({}, [merge('1111111', 1)], rows)
+  expect(of('E3')).toEqual([{ hash: '9999999', at: null, sub: null, isKnown: false }])
+  expect(of('E4')).toEqual([])
+  expect(byId({}, null, rows, false)('E3')[0].isKnown).toBe(null)
+})
+
+test('H27 a range row gives the merges it cites to the id it names', () => {
+  const rows = [{ ...row('E3-E5', true, '1111111'), isRange: true }]
+  const of = byId({}, [merge('1111111', 1, 'merge: the last (E5)')], rows)
+  expect(short(of('E3-E5'))).toEqual([['1111111', null]])
 })
