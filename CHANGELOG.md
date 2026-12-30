@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: a mission opens on what it delivered (`Result`: its merges, with or without a row in the state table) and on the questions asked about it with their answers, read from `notes/answered-questions.md`. The Missions tab has a search on Id, sub-mission Id and title. A project that records no mission shows its latest merges, or its latest commits when git has no merge. Nothing is guessed: what is not recorded or could not be read is said.
+
 - Board: the Missions tab keeps every mission that has notes, even once the state table has no row for it: under `Finished` when its notes prove a merge (a `Merged:` line, or, in older notes, a sentence naming a merge of the base that no other mission claims), else under `Still open` or `No result recorded`, with the merges no mission claims under `Other merges`. Each opens on its notes. Nothing is guessed: what could not be read is said.
 
 - Board: in the Settings tab, a refused value and the result of `Apply` show under the setting they concern, no longer at the bottom of the tab.

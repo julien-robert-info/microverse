@@ -166,7 +166,7 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 | Tab | Shows |
 |---|---|
 | Cockpit | the quota card (5-hour window, and week with its points ahead of or behind the pace), the missions and context tiles, the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents and, on no mission, the work of this conversation and of other sessions |
-| Missions | missions in progress and finished ones, latest first; then, from the notes files and the merges of the base, the missions the state table no longer lists (`Still open`, `No result recorded`, `Other merges`), each opening on its notes; what was merged since the last report |
+| Missions | missions in progress and finished ones, latest first; then, from the notes files and the merges of the base, the missions the state table no longer lists (`Still open`, `No result recorded`, `Other merges`), each opening on its notes; what was merged since the last report. A search by Id, sub-mission Id or title; a project that records no mission shows its latest merges, or commits |
 | Quota | the week's curve against the expected pace, the 5-hour and weekly windows, how many agents fit, the cost per mission and model |
 | Settings | the plugin options, each with its value and the file it comes from |
 
@@ -175,7 +175,9 @@ running agents and a timeline; the working notes are under `Technical notes`,
 and a line says when the mission was merged on a later day than the summary.
 Without a summary it opens on an `Overview` with the first paragraph of the
 notes and the decisions taken, and the notes are under `Design notes`. Agent
-runs and reviews have their own tabs. A tile's colour always comes with words saying the same thing.
+runs and reviews have their own tabs. Every mission also lists its merges
+(`Result`) and its questions with the answers of `notes/answered-questions.md`.
+A tile's colour always comes with words saying the same thing.
 
 When this conversation itself works in a worktree, its mission shows as being
 built by the `conversation`, with the time since the Board first saw it there in
