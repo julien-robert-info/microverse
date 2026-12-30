@@ -125,11 +125,18 @@ export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 export const runsWord = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`
 
+export const joinSpend = (spends: Spend[]): Spend => ({
+  cents: spends.reduce((sum, one) => sum + one.cents, 0),
+  runs: spends.flatMap(one => one.runs),
+  time: spends.reduce((sum, one) => sum + one.time, 0),
+  unpriced: spends.reduce((sum, one) => sum + one.unpriced, 0),
+})
+
 // The amount of a set of runs: a run without a price is said, never counted as
-// free.
-export const spendWords = ({ cents, runs, unpriced }: Spend) => {
+// free. `olderCents` is an amount known without its runs.
+export const spendWords = ({ cents, runs, unpriced }: Spend, olderCents = 0) => {
   const missing = unpriced === 0 ? null : `${runsWord(unpriced)} without a price`
-  const amount = unpriced > 0 && unpriced === runs.length ? null : money(cents)
+  const amount = olderCents === 0 && unpriced > 0 && unpriced === runs.length ? null : money(cents + olderCents)
 
   return [amount, missing].filter(part => part !== null).join(' · ')
 }

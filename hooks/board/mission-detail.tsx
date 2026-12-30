@@ -11,11 +11,14 @@ import {
   roleProps,
   widthOf,
 } from './kit'
+import { runsWord, spendWords } from './costs'
 import {
   captionOf,
+  costsNotice,
   gitReading,
   historyFacts,
   historyOf,
+  isOneMission,
   mergesOf,
   nameOf,
   progressOf,
@@ -31,6 +34,7 @@ import {
   STEP_AT,
   TYPE_LABELS,
   avatarOf,
+  costsOf,
   fileHref,
   firstParagraph,
   kindOf,
@@ -423,6 +427,20 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
   const spent = runs.reduce((sum, run) => sum + (run.ended - run.started), 0)
   // Totals of runs not read yet are a gap, not zero.
   const known = status !== undefined
+  // Once read, the costs of the last days replace the figures of the runs
+  // listed, for a mission with a row or without.
+  const split = costsOf(board)
+  const spend = id === undefined ? undefined : split?.byMission.get(id)
+  const spentFacts =
+    split === null || (view !== undefined && !isOneMission(board, view))
+      ? null
+      : spend === undefined
+        ? ['Cost not recorded']
+        : [
+            spendWords(spend),
+            `${minutes(spend.time)} of agent time`,
+            `${runsWord(spend.runs.length)} since ${shortDate(split.since)}`,
+          ]
 
   const standing =
     view === undefined
@@ -439,18 +457,21 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
   const decided = counts.find(one => one.type === 'decided')?.items ?? []
   const facts =
     view === undefined
-      ? [past.group === null ? null : GROUP_WORDS[past.group], ...historyFacts(past.entry)].filter(
-          part => part !== null,
-        )
+      ? [
+          past.group === null ? null : GROUP_WORDS[past.group],
+          ...historyFacts(past.entry),
+          ...(spentFacts ?? []),
+        ].filter(part => part !== null)
       : [
           captionOf(context, { view, standing }),
-          ...(known && runs.length > 0
-            ? [
-                `$${costs.toFixed(2)}`,
-                `${minutes(spent)} of agent time`,
-                `${runs.length} ${runs.length === 1 ? 'run' : 'runs'}`,
-              ]
-            : []),
+          ...(spentFacts ??
+            (known && runs.length > 0
+              ? [
+                  `$${costs.toFixed(2)}`,
+                  `${minutes(spent)} of agent time`,
+                  `${runs.length} ${runs.length === 1 ? 'run' : 'runs'}`,
+                ]
+              : [])),
         ]
   const gauge = widthOf(columns)
   // A row has its state whatever the notes say; a mission of the history is
@@ -492,6 +513,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
         <Text {...roleProps(ui, 'caption')} wrap="wrap">
           {facts.join(' · ')}
         </Text>
+        {costsNotice(context)}
       </Box>
       {view !== undefined && (
         <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>
