@@ -190,3 +190,14 @@ test('H13 each group is ordered by its date', () => {
   expect(ids(places.none)).toEqual(['E2', 'E1'])
   expect(ids(places.open)).toEqual(['E4', 'E3'])
 })
+
+test('H14 a sentence links nothing until git has judged the rows', () => {
+  const texts = { E1: 'fusionné en `1111111`.\n' }
+  const merges = [merge('1111111', 11)]
+  const rows = [row('E2', false, '1111111')]
+  expect(ids(place(texts, merges, rows, true, false).finished)).toEqual([])
+  expect(place(texts, merges, rows, true, false).others).toEqual([])
+  // Judged merged, the row claims the hash; unmerged, it claims nothing.
+  expect(ids(place(texts, merges, [row('E2', true, '1111111')]).finished)).toEqual([])
+  expect(ids(place(texts, merges, rows).finished)).toEqual(['E1'])
+})
