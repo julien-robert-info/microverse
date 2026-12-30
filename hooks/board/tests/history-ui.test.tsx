@@ -512,6 +512,7 @@ const QUESTIONS: Scene = {
       '- Q7 (notes/E2.md, 2026-01-06):c, unlike Q9',
       '  carried on',
       '- Q8 (notes/E2c.md) : of another file',
+      'Answered: Q11 (notes/E2.md)',
       '',
     ].join('\n'),
   },
