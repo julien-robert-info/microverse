@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: `Where the cost goes` and `Who runs when` move from the Quota tab to the Missions tab, as two folds under the total. The first now reads the same figures as the rest of the tab: the 30 days once the costs are loaded, else the agents of the running series, with their period. The Quota tab keeps the week and the quota.
+
 - Board: the Missions tab and a mission's detail tell what its agents cost over the last 30 days, finished missions included, read on demand (`Load costs`, or a finished mission opened). The total is the attributed part plus `Not attributed`; a run without a price is said, never counted as free, and a sub-mission counted in its table mission says which. A description naming two missions no longer links the run to the first. `orch-usage --agents --json` takes `--limit <n>` (200 by default).
 
 - Board: a mission opens on what it delivered (`Result`: its merges, with or without a row in the state table) and on the questions asked about it with their answers, read from `notes/answered-questions.md`. The Missions tab has a search on Id, sub-mission Id and title. A project that records no mission shows its latest merges, or its latest commits when git has no merge. Nothing is guessed: what is not recorded or could not be read is said.
