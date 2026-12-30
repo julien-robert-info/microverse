@@ -270,3 +270,37 @@ test("an agent on a model without a known price has its cost estimated, and name
   const { runs } = json(args, env).out;
   assert.deepEqual(runs.map((r) => r.pricedAs ?? null).sort(), ["claude-opus-5-6", null]);
 });
+
+// `count` agent runs of 1000 input tokens each, one second apart.
+function manyRuns(env, project, count) {
+  const sub = subagentsOf(env, project);
+  for (let i = 0; i < count; i++) {
+    const id = `b${String(i).padStart(3, "0")}`;
+    const at = new Date(Date.parse("2026-10-11T00:00:00.000Z") + i * 1000).toISOString();
+    writeFileSync(join(sub, `agent-${id}.jsonl`), JSON.stringify({ timestamp: at, requestId: `r-${id}`, message: { id, model: "claude-sonnet-5-5", usage: { input_tokens: 1e4, output_tokens: 0 } } }) + "\n");
+  }
+}
+
+test("orch-usage --agents --json lists the 200 latest runs, or as many as --limit asks", () => {
+  const { env, project } = fixture();
+  manyRuns(env, project, 205);
+  const args = ["--project", project, "--since", "2026-10-01", "--agents"];
+  const byDefault = json(args, env).out;
+  assert.equal(byDefault.runs.length, 200);
+  assert.equal(byDefault.runs[199].agentId, "b204");
+  const all = json([...args, "--limit", "100000"], env).out;
+  assert.equal(all.runs.length, 206);
+  assert.equal(all.runs[0].agentId, "a1");
+  assert.deepEqual(json([...args, "--limit", "2"], env).out.runs.map((r) => r.agentId), ["b203", "b204"]);
+  // The total covers every run, listed or not.
+  assert.deepEqual(byDefault.total, all.total);
+});
+
+test("orch-usage refuses a --limit that is not a positive integer", () => {
+  const { env, project } = fixture();
+  const args = ["--project", project, "--agents"];
+  for (const value of [["0"], ["-3"], ["1.5"], ["many"], []]) {
+    const bad = json([...args, "--limit", ...value], env);
+    assert.deepEqual([bad.code, bad.out.v, /invalid limit/.test(bad.out.error)], [2, 1, true], value[0] ?? "no value");
+  }
+});
