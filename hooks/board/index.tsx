@@ -39,7 +39,7 @@ import {
 } from './observe'
 import { GESTURE_TEXT, instructText } from './gestures'
 import { renderProjects } from './projects'
-import { EDITABLE, footAfterWrite, isWritable, validateValue } from './settings'
+import { EDITABLE, answerAfterWrite, isWritable, validateValue } from './settings'
 import { failQuota, isDue, offerQuota, readQuota, sendQuota } from './quota'
 import {
   blockOf,
@@ -136,7 +136,7 @@ const activityAtom = atom({ plugin: 'microverse', key: 'activity' } as const, {}
   shape: 'activity-1',
 })
 // The Settings tab: the last `orch-config` reading, the value waiting for
-// Apply and the line at the foot. Kept here because a write reloads the module.
+// Apply and what a change came to. Kept here because a write reloads the module.
 const settingsAtom = atom(
   { plugin: 'microverse', key: 'settings' } as const,
   {} as SettingsState,
@@ -895,9 +895,9 @@ async function settingsDraft($: EngineInterface, key: string, raw: string) {
   }
   const checked = validateValue(key, option, raw)
   await update($, settingsAtom, (current: SettingsState) => {
-    const { draft: _draft, foot: _foot, ...rest } = current
+    const { draft: _draft, answer: _answer, ...rest } = current
 
-    return 'why' in checked ? { ...rest, foot: checked.why } : { ...rest, draft: { key, value: checked.value } }
+    return 'why' in checked ? { ...rest, answer: { key, text: checked.why } } : { ...rest, draft: { key, value: checked.value } }
   })
 }
 
@@ -905,15 +905,15 @@ async function settingsDraft($: EngineInterface, key: string, raw: string) {
 // refusal, a throw or a lock leaves the value as it was and says why.
 async function settingsApply($: EngineInterface) {
   const { draft, locked } = await read($, settingsAtom)
-  const finish = (foot: string, lock = false) =>
-    update($, settingsAtom, (current: SettingsState) => {
-      const { draft: _draft, ...rest } = current
-
-      return { ...rest, foot, ...(lock && draft !== undefined ? { locked: [...(locked ?? []), draft.key] } : {}) }
-    })
   if (draft === undefined) {
     return
   }
+  const finish = (text: string, lock = false) =>
+    update($, settingsAtom, (current: SettingsState) => {
+      const { draft: _draft, ...rest } = current
+
+      return { ...rest, answer: { key: draft.key, text }, ...(lock ? { locked: [...(locked ?? []), draft.key] } : {}) }
+    })
   if (!isWritable(draft.key, await engineRowsOf($), locked)) {
     await finish(`${draft.key}: change it with /config`)
 
@@ -932,7 +932,7 @@ async function settingsApply($: EngineInterface) {
     return
   }
   const fresh = await readSettings($, await $.session.root())
-  await finish(footAfterWrite(draft.key, draft.value, fresh?.options[draft.key]))
+  await finish(answerAfterWrite(draft.key, draft.value, fresh?.options[draft.key]))
 }
 
 const refreshLight = async ($: EngineInterface, run: Run, root: string) => {

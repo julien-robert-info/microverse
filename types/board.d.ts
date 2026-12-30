@@ -389,15 +389,16 @@ export type OrchConfig = {
   quoca?: { root: string }
 }
 
-// What the Settings tab keeps. `foot` lives here, not in the module: a
-// successful write reloads the module. `locked` lists the options whose
-// `$.config.set` threw, shown read-only from then on.
+// What the Settings tab keeps. `answer` is what the last change of `key` came
+// to, shown under that setting; it lives here, not in the module: a successful
+// write reloads the module. `locked` lists the options whose `$.config.set`
+// threw, shown read-only from then on.
 export type SettingsState = {
   config?: OrchConfig
   at?: number
   error?: string
   draft?: { key: string; value: string | number }
-  foot?: string
+  answer?: { key: string; text: string }
   locked?: string[]
 }
 

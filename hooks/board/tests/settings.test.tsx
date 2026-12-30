@@ -212,6 +212,10 @@ const shows = async (ui: Mounted, text: RegExp | string) =>
 
 const has = async (ui: Mounted, key: string) => (await ui.find({ key })) !== undefined
 
+// Whether the text is drawn within the lines of that setting.
+const showsUnder = async (ui: Mounted, name: string, text: string) =>
+  (await ui.find({ key: `setting:${name}` }))?.text.includes(text) ?? false
+
 for (const surface of SURFACES) {
   test(`T1 the tab shows a card per group with the sources (${surface})`, async ($, on) => {
     const { ui } = await opened($, on, surface)
@@ -234,7 +238,8 @@ for (const surface of SURFACES) {
 
     await ui.input({ key: 'settings:input:week_target', text: '101' })
     await settle()
-    expect(await shows(ui, /week_target: 101 is outside 0\.\.100/)).toBe(true)
+    expect(await showsUnder(ui, 'week_target', 'week_target: 101 is outside 0..100')).toBe(true)
+    expect(await showsUnder(ui, 'max_agents', 'outside')).toBe(false)
     expect(await has(ui, 'settings:apply')).toBe(false)
     expect(seen.sets).toEqual([])
     await ui.unmount()
@@ -262,7 +267,7 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'settings:apply' })
     await settle()
     expect(seen.sets).toHaveLength(1)
-    expect(await shows(ui, 'refused: locked')).toBe(true)
+    expect(await showsUnder(ui, 'week_target', 'refused: locked')).toBe(true)
     expect(await shows(ui, '98')).toBe(true)
     expect(await shows(ui, /^saved/)).toBe(false)
     await ui.unmount()
@@ -286,7 +291,7 @@ for (const surface of SURFACES) {
     await settle()
     expect(await has(ui, 'settings:input:week_target')).toBe(false)
     expect(await has(ui, 'settings:input:max_agents')).toBe(true)
-    expect(await shows(ui, /week_target: change it with \/config/)).toBe(true)
+    expect(await showsUnder(ui, 'week_target', 'week_target: change it with /config')).toBe(true)
     await ui.unmount()
   })
 
@@ -332,7 +337,7 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'settings:input:week_target', text: '95' })
     await ui.press({ key: 'settings:apply' })
     await settle()
-    expect(await shows(ui, 'written, but .claude/settings.local.json overrides it')).toBe(true)
+    expect(await showsUnder(ui, 'week_target', 'written, but .claude/settings.local.json overrides it')).toBe(true)
     expect(await shows(ui, /saved/)).toBe(false)
     await ui.unmount()
   })

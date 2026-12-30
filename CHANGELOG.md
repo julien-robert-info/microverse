@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: in the Settings tab, a refused value and the result of `Apply` show under the setting they concern, no longer at the bottom of the tab.
+
 - Board: a mission opens on a summary written for you (`In brief`) when its notes file holds one, the working notes moving to `Technical notes`; a line says when a merge is later than the summary. The `rick` and the orchestrator write and update it.
 
 - Claude Code 2.1.341 or newer is required: the Board draws buttons that older versions refuse.
