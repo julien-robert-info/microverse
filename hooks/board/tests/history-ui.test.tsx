@@ -731,6 +731,7 @@ test('R5 a failed git read is said and never falls back to commits', async ($, o
   const seen = await start($, on, { notes: {}, isLogBroken: true, commits: many(2, 'b', 'commit') })
   const ui = await board($)
 
+  expect(await shows(ui, /^No mission recorded here\.$/)).toBe(true)
   expect(await shows(ui, /^Merges could not be read$/)).toBe(true)
   expect(await shows(ui, /^Recent (merges|commits)$/)).toBe(false)
   expect(seen.logs.filter(line => !line.includes('--merges'))).toEqual([])
@@ -745,5 +746,13 @@ test('R5 while notes are still to read nothing is concluded', async ($, on) => {
   expect(await shows(ui, /^Reading notes…$/)).toBe(true)
   expect(await shows(ui, /No mission recorded here|Recent commits/)).toBe(false)
   expect(seen.logs.filter(line => !line.includes('--merges'))).toEqual([])
+  await ui.unmount()
+})
+
+test('R5 a state file that could not be read is not a project without missions', async ($, on) => {
+  await start($, on, { state: 'x'.repeat(4 * 1024 * 1024 + 1), notes: {}, log: many(2, 'a', 'merge: change') })
+  const ui = await board($)
+
+  expect(await shows(ui, /No mission recorded here|Recent merges/)).toBe(false)
   await ui.unmount()
 })
