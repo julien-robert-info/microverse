@@ -3,6 +3,9 @@ import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type {
   History,
+  BoardData,
+  CostRun,
+  Costs,
   Activity,
   AnswerPick,
   AnswerState,
@@ -25,8 +28,9 @@ import type {
 import { safeBranch } from './brief'
 import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
-import { readAnswers, readFacts, readHistory, readMissions, readOpened } from './notes'
+import { briefBranch, readAnswers, readFacts, readHistory, readMissions, readOpened } from './notes'
 import { ownTreeOf } from './link'
+import { isFinishedMission } from './mission-list'
 import { keepLast } from './redraw'
 import {
   captureBrief,
@@ -79,6 +83,7 @@ import { freshSigns, readSigns, writeSign, type Held } from './talks'
 import {
   autoOpenOf,
   modeOf,
+  readCosts,
   readHeavy,
   readHub,
   readHubBlock,
@@ -125,6 +130,9 @@ const outboxAtom = atom(
   { items: [] } as Outbox,
   { shape: 'outbox-2' },
 )
+const costsAtom = atom({ plugin: 'microverse', key: 'costs' } as const, null as Costs | null, {
+  shape: 'costs-1',
+})
 // Kept in an atom: a reload of the module must not forget that a turn runs.
 const mainTurnAtom = atom({ plugin: 'microverse', key: 'mainTurn' } as const, null as string | null, {
   shape: 'mainTurn-1',
@@ -174,6 +182,8 @@ type Run = {
   isHeavyRunning: boolean
   isLightRunning: boolean
   isHistoryRunning: boolean
+  // The roots whose costs are being read.
+  costsRunning: Set<string>
   lastHeavyAt: number | undefined
   isQuotaRunning: boolean
   lastQuotaAt: number | undefined
@@ -284,6 +294,7 @@ const versionsOf = async ($: EngineInterface) => {
     $.state.get({ plugin: 'microverse', key: 'talk' }),
     $.state.get({ plugin: 'microverse', key: 'mainTurn' }),
     $.state.get({ plugin: 'microverse', key: 'history' }),
+    $.state.get({ plugin: 'microverse', key: 'costs' }),
   ])
   return [...held.map(({ version }) => version), held[0].value?.at]
 }
@@ -1075,6 +1086,70 @@ const refreshHistory = async ($: EngineInterface, run: Run, root: string, isOpen
   }
 }
 
+const briefsOf = async ($: EngineInterface, runs: CostRun[]) => {
+  const held = await Promise.all(runs.map(async run => [run.agentId, await briefBranch($, run.agentId)]))
+
+  return Object.fromEntries(held.filter((one): one is [string, string] => one[1] !== null))
+}
+
+// What the agents of the last days cost, read on demand. No hook waits for it:
+// the script may take longer than a dispatch has.
+const refreshCosts = async ($: EngineInterface, run: Run, root: string) => {
+  // Taken before the first await, as in refreshHeavy.
+  if (run.costsRunning.has(root)) {
+    return
+  }
+  run.costsRunning.add(root)
+  try {
+    await update($, costsAtom, (current: Costs | null) => ({
+      root,
+      isLoading: true,
+      error: null,
+      reading: current?.root === root ? current.reading : null,
+    }))
+    const result = await readCosts($, root)
+    const reading =
+      'reading' in result
+        ? { ...result.reading, briefs: await briefsOf($, result.reading.runs) }
+        : null
+    // A folder that changed meanwhile must not get the figures of the old one.
+    const isSame = samePath(await $.session.root(), root)
+    await update($, costsAtom, (current: Costs | null) => {
+      if (current === null || current.root !== root) {
+        return current
+      }
+
+      return isSame
+        ? {
+            root,
+            isLoading: false,
+            error: 'error' in result ? result.error : null,
+            reading: reading ?? current.reading,
+          }
+        : null
+    })
+  } finally {
+    run.costsRunning.delete(root)
+  }
+}
+
+// The detail of a finished mission reads the costs when none were read yet.
+const readCostsOfFinished = async (
+  $: EngineInterface,
+  run: Run,
+  root: string,
+  board: BoardData,
+  id: string,
+) => {
+  if (!isFinishedMission(board, id)) {
+    return
+  }
+  const costs = await read($, costsAtom)
+  if (costs === null || !samePath(costs.root, root) || costs.reading === null) {
+    await refreshCosts($, run, root)
+  }
+}
+
 // The quota on its own, at the heavy rhythm but under its own lock: it shows
 // as soon as `orch-quota` answers.
 const refreshQuota = async (
@@ -1528,6 +1603,7 @@ export const register: Register = (on, options) => {
     isHeavyRunning: false,
     isLightRunning: false,
     isHistoryRunning: false,
+    costsRunning: new Set(),
     lastHeavyAt: undefined,
     isQuotaRunning: false,
     lastQuotaAt: undefined,
@@ -1811,6 +1887,27 @@ export const register: Register = (on, options) => {
     ]
     const quota = await read($, quotaAtom)
     const history = await read($, historyAtom)
+    const costs = await read($, costsAtom)
+    // Another folder's figures are never drawn, nor a reading no longer running.
+    const drawnCosts =
+      costs !== null && light !== null && samePath(costs.root, light.root)
+        ? { ...costs, isLoading: costs.isLoading && run.costsRunning.has(costs.root) }
+        : null
+    const board: BoardData = {
+      light,
+      heavy,
+      quota,
+      history,
+      view,
+      checks,
+      answer,
+      outbox,
+      activity: activity as Record<string, Activity>,
+      settings,
+      engineRows,
+      talk: talk !== null && talk.turnId === mainTurn ? talk : null,
+      costs: drawnCosts,
+    }
     const actions: BoardActions = {
       refresh: () =>
         guarded($, 'refresh', async () => {
@@ -1824,8 +1921,21 @@ export const register: Register = (on, options) => {
               ...(view.tab === 'settings' ? [readSettings($, root)] : []),
             ])
             await refreshHistory($, run, root)
+            const held = await read($, costsAtom)
+            // Read again only what was read once.
+            if (held !== null && held.reading !== null && samePath(held.root, root)) {
+              void guarded($, 'costs', () => refreshCosts($, run, root))
+            }
           }
         }),
+      loadCosts: () => {
+        void guarded($, 'costs', async () => {
+          const root = await ensure($, run)
+          if (root !== undefined) {
+            await refreshCosts($, run, root)
+          }
+        })
+      },
       setTab: tab =>
         guarded($, 'tab', async () => {
           // On a narrow panel a detail takes the tab's place: left open, it would hide the tab.
@@ -1857,11 +1967,15 @@ export const register: Register = (on, options) => {
           scrollTo($, { key: DETAIL_KEY })
           if (kind === 'mission') {
             const root = await $.session.root()
+            void guarded($, 'costs', () => readCostsOfFinished($, run, root, board, id))
             if (view.tab === 'missions') {
               await Promise.all([loadOpened($, root, true), loadAnswers($, root)])
             } else {
               await refreshHistory($, run, root, true)
               await loadAnswers($, root)
+              // Only now may the history tell that the mission is finished.
+              const later = { ...board, history: await read($, historyAtom) }
+              void guarded($, 'costs', () => readCostsOfFinished($, run, root, later, id))
             }
           }
         }),
@@ -1914,20 +2028,7 @@ export const register: Register = (on, options) => {
       key,
       renderCockpit({
         ui,
-        board: {
-          light,
-          heavy,
-          quota,
-          history,
-          view,
-          checks,
-          answer,
-          outbox,
-          activity: activity as Record<string, Activity>,
-          settings,
-          engineRows,
-          talk: talk !== null && talk.turnId === mainTurn ? talk : null,
-        },
+        board,
         columns,
         actions,
         look: lookFor(e.surface, theme),

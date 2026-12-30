@@ -1,6 +1,8 @@
 import type { AgentInfo, EngineInterface, PluginOptions } from 'claude-code'
 
 import type {
+  AgentsJson,
+  CostReading,
   Heavy,
   HubState,
   HubStatus,
@@ -24,6 +26,11 @@ const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/
 export const FINISHED = ['completed', 'failed', 'killed']
 const HEAVY_TIMEOUT_MS = 60_000
 const QUOTA_TIMEOUT_MS = 30_000
+const COSTS_TIMEOUT_MS = 20_000
+const COSTS_PERIOD_MS = 30 * 24 * 60 * 60 * 1000
+// Far above what a period holds, and within what `$.process.run` keeps of an
+// output.
+const COSTS_LIMIT = 5000
 // Same variable as orch-status's own git calls: a read must not take the
 // index lock a running agent may need.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0' }
@@ -449,6 +456,60 @@ export async function readHeavy(
     status: { value: json, at: await $.clock.now() },
     failure: null,
   }
+}
+
+const isCostsJson = (json: unknown): json is AgentsJson & { v: 1 } => {
+  const { v, since, runs, total } = (json ?? {}) as Partial<AgentsJson> & { v?: unknown }
+
+  return v === 1 && typeof since === 'number' && Array.isArray(runs) && typeof total?.cost === 'number'
+}
+
+// The agent runs of the last days with their cost; a failed reading is one line.
+// The briefs are the caller's to add.
+export async function readCosts(
+  $: Engine,
+  root: string,
+): Promise<{ reading: Omit<CostReading, 'briefs'> } | { error: string }> {
+  let out: { exitCode: number; stdout: string; isStdoutTruncated: boolean }
+  try {
+    const since = new Date((await $.clock.now()) - COSTS_PERIOD_MS).toISOString()
+    out = await $.process.run(
+      [
+        'node',
+        `${$.plugin.root}/bin/orch-usage`,
+        '--agents',
+        '--json',
+        '--since',
+        since,
+        '--limit',
+        String(COSTS_LIMIT),
+      ],
+      { cwd: root, timeoutMs: COSTS_TIMEOUT_MS },
+    )
+  } catch (error) {
+    return { error: reasonOf(error) }
+  }
+  if (out.isStdoutTruncated) {
+    return { error: 'output cut: too long to read' }
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(out.stdout.trim())
+  } catch {
+    return { error: 'unreadable output' }
+  }
+  const message = (json as { error?: unknown } | null)?.error
+  if (typeof message === 'string') {
+    return { error: reasonOf(message) }
+  }
+  if (out.exitCode !== 0) {
+    return { error: `exit ${out.exitCode}` }
+  }
+  if (!isCostsJson(json)) {
+    return { error: 'unreadable output' }
+  }
+
+  return { reading: { since: json.since, runs: json.runs, total: json.total.cost } }
 }
 
 // What the Cockpit reads of an `orch-quota` answer. `orch-status` also prints

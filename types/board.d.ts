@@ -725,6 +725,8 @@ export type BoardData = {
   talk?: Talk | null
   // Absent or null until the Missions tab asked for it.
   history?: History | null
+  // Absent or null: not loaded.
+  costs?: Costs | null
   light: Light | null
   heavy: Heavy | null
   // Optional: absent means the quota was not read apart.
@@ -761,6 +763,8 @@ export type BoardActions = {
   refresh: () => unknown
   setTab: (tab: View['tab']) => unknown
   closeDetail: () => unknown
+  // Starts a reading of what the agents cost, without waiting for it.
+  loadCosts: () => unknown
   openDetail: (kind: DetailKind, id: string) => unknown
   // Flips a fold from its default: adds the key to `view.toggled`, or removes it.
   toggle: (key: string) => unknown
@@ -891,6 +895,7 @@ declare module 'claude-code' {
       activity: Shaped<Record<string, Activity>>
       settings: Shaped<SettingsState>
       history: Shaped<History | null>
+      costs: Shaped<Costs | null>
     }
   }
 }

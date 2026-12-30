@@ -123,5 +123,5 @@ export const linkAgent = (agent: LinkAgent, rows: LinkRow[], trees: LinkTree[]):
   const { ids } = indexOf(rows)
   const named = new Set(tokensOf(agent.description).flatMap(token => missionOfToken(token, ids) ?? []))
 
-  return named.size === 1 ? [...named][0] : null
+  return named.size === 1 ? ([...named][0] ?? null) : null
 }

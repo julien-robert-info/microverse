@@ -77,7 +77,7 @@ const attribute = (agent: LinkAgent, missions: Missions, trees: LinkTree[]): str
     agent.description.split(/[^A-Za-z0-9-]+/).flatMap(word => missionsOfWord(word, missions)),
   )
 
-  return named.size === 1 ? [...named][0] : null
+  return named.size === 1 ? ([...named][0] ?? null) : null
 }
 
 export const centsOf = (dollars: number) => Math.round(dollars * 100)

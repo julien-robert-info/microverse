@@ -499,6 +499,15 @@ export const mergesOf = (board: BoardData, all: Standing[]): ((id: string) => Hi
   return input === null ? () => [] : mergesById(input)
 }
 
+export const isFinishedMission = (board: BoardData, id: string) => {
+  const { all } = standingsOf(board)
+
+  return (
+    all.some(({ view }) => view.row.id === id && view.column === 'merged') ||
+    historyOf(board, all).finished.some(entry => entry.id === id)
+  )
+}
+
 // Case and accents aside.
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
