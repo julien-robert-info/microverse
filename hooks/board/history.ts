@@ -1,6 +1,7 @@
 // The history of the missions, from text alone: no engine call, no `.tsx`
 // import, so that plain Node can run this module on real notes.
 import type {
+  AnswerLine,
   HistoryClaim,
   HistoryEntry,
   HistoryMerge,
@@ -12,6 +13,8 @@ import type {
 export const MAIN_NOTES = /^[A-Z]{1,4}\d+[A-Za-z0-9-]*\.md$/
 export const MERGE_CAP = 500
 export const NOTES_CAP = 200
+// Merges, or commits, shown by a project that records no mission.
+export const RECENT_SHOWN = 20
 export const PASS_FILES = 25
 
 const IDS = /(?<![A-Za-z0-9-])[A-Z]{1,4}\d+[A-Za-z0-9-]*/g
@@ -136,8 +139,40 @@ export type PlaceInput = {
   isJudged: boolean
 }
 
-// Where each mission without a row of its own goes, and the merges none claims.
-export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: PlaceInput): HistoryPlaces => {
+const ANSWER_LINE = /^[-*]\s+(Q\d+(?:\([^)]*\)|[^:(])*):\s*(.*)$/
+const QUESTION = /\bQ\d+\b/g
+
+// The lines `- Q<n> (notes/<X>.md) : <answer>`. Questions are counted outside
+// parentheses: an answer or a remark may name others. An indented line carries
+// its answer on.
+export const parseAnswers = (text: string): AnswerLine[] => {
+  const lines: AnswerLine[] = []
+  let last: AnswerLine | null = null
+  for (const line of text.split(/\r?\n/)) {
+    const found = ANSWER_LINE.exec(line)
+    if (found !== null) {
+      const [, head, answer] = found
+      const numbers = head.replace(/\([^)]*\)/g, ' ').match(QUESTION) ?? []
+      last = {
+        numbers,
+        file: /\([^)]*?\bnotes\/([^\s,;)`]+\.md)[^)]*\)/.exec(head)?.[1] ?? null,
+        text: numbers.length === 1 ? answer.trim() : null,
+      }
+      lines.push(last)
+    } else if (last !== null && /^\s+\S/.test(line)) {
+      if (last.text !== null) {
+        last.text = `${last.text}\n${line.trim()}`
+      }
+    } else {
+      last = null
+    }
+  }
+
+  return lines
+}
+
+// The proofs and refusals shared by the groups and by the merges of one mission.
+const attributionOf = ({ notes, merges, rows, isComplete, isJudged }: PlaceInput) => {
   const files = Object.keys(notes)
     .filter(name => MAIN_NOTES.test(name))
     .map(name => ({ id: name.slice(0, -3), facts: notes[name] }))
@@ -204,21 +239,45 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
     }
   }
 
-  const places: HistoryPlaces = { finished: [], open: [], none: [], others: [] }
-  for (const { id, facts, mentions } of said) {
-    if (withRow.has(id)) {
-      continue
+  // Kind b, for the detail of one mission: a merged row's own hashes. A hash
+  // that is no merge read is a result only when the row has no other.
+  const rowProofs = (id: string) => {
+    const found: HistoryClaim[] = []
+    const unknown: HistoryClaim[] = []
+    for (const row of rows.filter(one => one.id === id && one.isMerged)) {
+      for (const hash of row.hashes) {
+        const merge = mergeOf(known, hash)
+        if (merge === undefined) {
+          unknown.push({ hash, at: null, sub: null })
+          continue
+        }
+        const named = merge.subject.match(IDS) ?? []
+        // A range row speaks for all the missions it lists.
+        if (!withRow.has(id) || !isAboutAnother(named, id)) {
+          found.push({ hash, at: null, sub: named.find(name => name !== id && isChild(name, id)) ?? null })
+        }
+      }
     }
-    const proofs = [
-      ...facts.claims,
+    const isAnyMerge = rows.some(
+      row => row.id === id && row.isMerged && row.hashes.some(hash => mergeOf(known, hash) !== undefined),
+    )
+
+    return isAnyMerge ? found : unknown
+  }
+
+  const linkedOf = (id: string, proofs: HistoryClaim[]): HistoryEntry['merges'] => {
+    const file = said.find(one => one.id === id)
+    const all = [
+      ...(file?.facts.claims ?? []),
       ...(isLinkable
-        ? mentions
+        ? (file?.mentions ?? [])
             .filter(mention => [...(claimants.get(mergeOf(known, mention.hash)!.hash) ?? [])].every(one => one === id))
             .map(mention => ({ hash: mention.hash, at: null, sub: mention.sub }))
         : []),
+      ...proofs,
     ]
     const linked: HistoryEntry['merges'] = []
-    for (const proof of proofs) {
+    for (const proof of all) {
       const merge = mergeOf(known, proof.hash)
       const hash = merge?.hash ?? proof.hash
       const same = linked.find(one => one.hash === hash)
@@ -233,7 +292,31 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
         isKnown: merges === null ? null : merge !== undefined,
       })
     }
-    linked.sort((one, other) => (other.at ?? 0) - (one.at ?? 0))
+
+    return linked.sort((one, other) => (other.at ?? 0) - (one.at ?? 0))
+  }
+
+  return { single, withRow, known, claimants, cited, isLinkable, said, rowProofs, linkedOf }
+}
+
+// The merges attributed to a mission, latest first, with or without a row.
+export const mergesById = (input: PlaceInput) => {
+  const { rowProofs, linkedOf } = attributionOf(input)
+
+  return (id: string) => linkedOf(id, rowProofs(id))
+}
+
+// Where each mission without a row of its own goes, and the merges none claims.
+export const placeHistory = (input: PlaceInput): HistoryPlaces => {
+  const { isComplete, isJudged } = input
+  const { single, withRow, known, claimants, cited, isLinkable, said, linkedOf } = attributionOf(input)
+
+  const places: HistoryPlaces = { finished: [], open: [], none: [], others: [] }
+  for (const { id, facts } of said) {
+    if (withRow.has(id)) {
+      continue
+    }
+    const linked = linkedOf(id, [])
     const entry: HistoryEntry = {
       id,
       title: facts.title,

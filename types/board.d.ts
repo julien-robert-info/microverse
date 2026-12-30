@@ -167,6 +167,13 @@ export type OpenedNotes = {
   files: Record<string, NotesFile>
 }
 
+// A line of `notes/answered-questions.md`: `text` is null on a line that
+// answers several questions at once.
+export type AnswerLine = { numbers: string[]; file: string | null; text: string | null }
+
+// That file, read when a mission is opened. No file is an empty one.
+export type AnswersRead = { stamp: string; isFailed: boolean; lines: AnswerLine[] }
+
 // The reading behind the Missions tab, filled in passes of a few files.
 export type History = {
   root: string
@@ -181,6 +188,11 @@ export type History = {
   isNotesCapped: boolean
   isMergesCapped: boolean
   opened: OpenedNotes | null
+  // Absent until a mission is opened.
+  answers?: AnswersRead
+  // The last commits, read only for a project with no mission and no merge;
+  // null when git failed.
+  commits?: HistoryMerge[] | null
 }
 
 // What `git` says about the hashes the table cites.
@@ -425,6 +437,8 @@ export type View = {
   // The question opened in the list. Absent or null: the first one without an
   // answer.
   question?: string | null
+  // What the Missions tab is searched for; kept for the session only.
+  filter?: string
 }
 
 // `orch-config --json`: the plugin options as the scripts read them.
@@ -728,6 +742,8 @@ export type BoardActions = {
   openDetail: (kind: DetailKind, id: string) => unknown
   // Flips a fold from its default: adds the key to `view.toggled`, or removes it.
   toggle: (key: string) => unknown
+  // The text the Missions tab is searched for; empty leaves the search.
+  setFilter: (text: string) => unknown
   // Opens the detail of a question and, once, reads the notes files for its block.
   openQuestion: (id: string) => unknown
   // Unfolds the context of a question in the list, or folds it back; reads the

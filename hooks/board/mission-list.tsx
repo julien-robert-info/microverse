@@ -21,7 +21,7 @@ import {
   stateBox,
 } from './kit'
 import { followUp } from './gestures'
-import { MERGE_CAP, NOTES_CAP, placeHistory } from './history'
+import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN, mergesById, placeHistory, type PlaceInput } from './history'
 import { rowOfText } from './link'
 import { STEPS, STEP_AT, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
 import { gestureSend } from './outbox'
@@ -427,20 +427,23 @@ export const historyFacts = (entry: HistoryEntry) => {
 }
 
 // One mission of the history, pressed whole like a row of the table. Only a
-// finished one has a pill: the other groups already say their state.
-const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group): Line => ({
+// finished one has a pill: the other groups already say their state, which a
+// search result, out of its group, says itself.
+const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group, isFound = false): Line => ({
   id: entry.id,
   draw: () => {
     const { ui, actions } = context
     const { Box, Button, Text } = ui
     const heading = `${entry.id} ${entry.title ?? ''}`.trim()
     const facts = historyFacts(entry)
+    const state =
+      group === 'finished' ? 'Merged' : !isFound ? null : group === 'open' ? 'Still open' : 'No result recorded'
 
     return (
       <Button
         key={`open:${entry.id}`}
         plain
-        label={[heading, ...(group === 'finished' ? ['Merged'] : []), ...facts].join(' · ')}
+        label={[heading, ...(state === null ? [] : [state]), ...facts].join(' · ')}
         onPress={() => actions.openDetail('mission', entry.id)}
       >
         <Box flexDirection="row" gap={1} alignItems="center" minWidth={0} paddingY={air(ui, 0.5)}>
@@ -450,21 +453,25 @@ const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group): 
               {facts.join(', ')}
             </Text>
           </Box>
-          {group === 'finished' && <Box flexShrink={0}>{Pill(ui, { label: 'Merged', hue: STATE.well })}</Box>}
+          {state !== null && (
+            <Box flexShrink={0}>
+              {Pill(ui, { label: state, hue: group === 'finished' ? STATE.well : TONE.muted })}
+            </Box>
+          )}
         </Box>
       </Button>
     )
   },
 })
 
-// The history as placed against the table, and whether it is all read.
-export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
+// What the history and the table give to attribute the merges.
+const placeInputOf = (board: BoardData, all: Standing[]): PlaceInput | null => {
   const history = board.history
   if (history === undefined || history === null) {
-    return { finished: [], open: [], none: [], others: [] }
+    return null
   }
 
-  return placeHistory({
+  return {
     notes: history.notes,
     merges: history.merges,
     rows: all.map(({ view }) => ({
@@ -475,8 +482,30 @@ export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
     })),
     isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
     isJudged: gitReading(board) === 'read',
-  })
+  }
 }
+
+// The history as placed against the table, and whether it is all read.
+export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? { finished: [], open: [], none: [], others: [] } : placeHistory(input)
+}
+
+// The merges attributed to any mission, with or without a row.
+export const mergesOf = (board: BoardData, all: Standing[]): ((id: string) => HistoryEntry['merges']) => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? () => [] : mergesById(input)
+}
+
+// Case and accents aside.
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+// A mission answers a search by its Id, its title, or the Id of a sub-mission
+// one of its merges names.
+const searchFor = (query: string) => (id: string, title: string, merges: HistoryEntry['merges']) =>
+  [`${id} ${title}`, ...merges.flatMap(merge => merge.sub ?? [])].some(text => plain(text).includes(query))
 
 // A group folded until asked for; its key in `toggled` unfolds it.
 const foldCard = (context: BoardContext, key: string, title: string, count: number, body: () => unknown) => {
@@ -553,6 +582,41 @@ const historyNotices = ({ ui, board }: BoardContext) => {
         {line}
       </Text>
     ))
+}
+
+// A project that records no mission shows its latest git work: the merges, or
+// the commits once git has answered that there is no merge. A read that failed
+// stands for neither.
+const recentCard = (context: BoardContext) => {
+  const { ui, board } = context
+  const { Box, Text } = ui
+  const history = board.history
+  const merges = history?.merges ?? []
+  const card = (title: string, own: HistoryMerge[]) =>
+    Card(ui, {
+      children: (
+        <Box flexDirection="column" minWidth={0}>
+          <Text {...roleProps(ui, 'heading')}>{title}</Text>
+          {otherLines(context, own.slice(0, RECENT_SHOWN))}
+        </Box>
+      ),
+    })
+  if (merges.length > 0) {
+    return card('Recent merges', merges)
+  }
+  if (history?.mergesFailed === true) {
+    return null
+  }
+  const commits = history?.commits
+  if (commits === undefined || commits === null) {
+    return (
+      <Text {...roleProps(ui, 'secondary')}>
+        {commits === null ? 'Commits could not be read' : 'Reading notes…'}
+      </Text>
+    )
+  }
+
+  return commits.length > 0 && card('Recent commits', commits)
 }
 
 const reportCard = (context: BoardContext) => {
@@ -659,7 +723,7 @@ const notesCard = (context: BoardContext, all: Standing[]) => {
 
 export const renderMissions = (context: BoardContext) => {
   const { ui, board, actions } = context
-  const { Box, Text } = ui
+  const { Box, Text, Input } = ui
   if (board.light?.missions === undefined) {
     return null
   }
@@ -667,10 +731,28 @@ export const renderMissions = (context: BoardContext) => {
   // Until git is read the rows say nothing of where they stand; what the notes
   // state of themselves still shows.
   const isUnread = all.length > 0 && gitReading(board) !== 'read'
-  const rows = isUnread ? [] : all
+  const placed = historyOf(board, all)
+  // While searched, only what answers is listed, whatever its group, fold or
+  // page. It reads nothing more than the list does.
+  const filter = board.view.filter ?? ''
+  const query = plain(filter.trim())
+  const isSearching = query !== ''
+  const answers = searchFor(query)
+  const merges = isSearching ? mergesOf(board, all) : null
+  const rows = (isUnread ? [] : all).filter(
+    ({ view }) => merges === null || answers(view.row.id, nameOf(context, view), merges(view.row.id)),
+  )
+  const found = (own: HistoryEntry[]) =>
+    isSearching ? own.filter(entry => answers(entry.id, entry.title ?? '', entry.merges)) : own
+  const places = {
+    finished: found(placed.finished),
+    open: found(placed.open),
+    none: found(placed.none),
+    others: placed.others,
+  }
+  const hasMissions = all.length + placed.finished.length + placed.open.length + placed.none.length > 0
   const open = rows.filter(one => one.view.column !== 'merged')
   const current = [...open.filter(one => !one.view.row.isRange), ...open.filter(one => one.view.row.isRange)]
-  const places = historyOf(board, all)
   // Latest merge first; rows without a date keep the table's order, newest
   // line first.
   const finished = [
@@ -685,18 +767,73 @@ export const renderMissions = (context: BoardContext) => {
     pages += 1
   }
   const shown = finished.slice(0, pages * FINISHED_PAGE)
+  const matches = isSearching
+    ? [
+        ...current.map(standingLine(context)),
+        ...finished,
+        ...places.open.map(entry => historyLine(context, entry, 'open', true)),
+        ...places.none.map(entry => historyLine(context, entry, 'none', true)),
+      ]
+    : []
+  const search = Input !== undefined && (hasMissions || filter !== '') && (
+    <Box flexDirection="row" gap={1} alignItems="center" minWidth={0}>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+        <Input
+          key="mission:search"
+          label="Search"
+          placeholder="Id or title"
+          value={filter}
+          onInput={(text: string) => actions.setFilter(text)}
+          onSubmit={(text: string) => actions.setFilter(text)}
+        />
+      </Box>
+      {filter !== '' && (
+        <Box flexShrink={0}>
+          {Action(ui, { keyName: 'mission:search:clear', label: 'Clear', onPress: () => actions.setFilter('') })}
+        </Box>
+      )}
+    </Box>
+  )
   const history = board.history
   const hasNoNotes =
     history?.pending === 0 && !history.listFailed && Object.keys(history.notes).length === 0
+  // No row, no notes file and all read; a state file that could not be read
+  // says nothing of its rows.
+  const isOrdinary =
+    all.length === 0 &&
+    hasNoNotes &&
+    (history.merges !== null || history.mergesFailed) &&
+    !board.light.failures.some(failure => failure.startsWith('missions:'))
   const group = (key: Group, title: string, own: HistoryEntry[]) =>
     foldCard(context, `history:${key}`, title, own.length, () =>
       linesOf(context, own.map(entry => historyLine(context, entry, key))),
     )
 
+  // What is still to read stays said, so that no match never looks final.
+  if (isSearching) {
+    return (
+      <Box flexDirection="column" gap={1} minWidth={0}>
+        {search}
+        {isUnread && unread(context)}
+        {historyNotices(context)}
+        {matches.length > 0 ? (
+          linesCard(context, 'Matches', matches, matches.length)
+        ) : (
+          <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+            {`No mission matches "${filter.trim()}".`}
+          </Text>
+        )}
+      </Box>
+    )
+  }
+
   return (
     <Box flexDirection="column" gap={1} minWidth={0}>
+      {search}
       {all.length === 0 && hasNoNotes && (
-        <Text {...roleProps(ui, 'secondary')}>No mission table in the state file.</Text>
+        <Text {...roleProps(ui, 'secondary')}>
+          {isOrdinary ? 'No mission recorded here.' : 'No mission table in the state file.'}
+        </Text>
       )}
       {isUnread && unread(context)}
       {historyNotices(context)}
@@ -723,9 +860,11 @@ export const renderMissions = (context: BoardContext) => {
         )}
       {group('open', 'Still open', places.open)}
       {group('none', 'No result recorded', places.none)}
-      {foldCard(context, 'history:others', 'Other merges', places.others.length, () =>
-        otherLines(context, places.others),
-      )}
+      {isOrdinary
+        ? recentCard(context)
+        : foldCard(context, 'history:others', 'Other merges', places.others.length, () =>
+            otherLines(context, places.others),
+          )}
       {!isUnread && reportCard(context)}
       {!isUnread && notesCard(context, all)}
       {!isUnread && loose > 0 && (
