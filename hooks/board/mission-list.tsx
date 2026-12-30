@@ -507,16 +507,22 @@ const otherLines = (context: BoardContext, merges: HistoryMerge[]) => {
   const { ui } = context
   const { Box, Text } = ui
 
-  return merges.map(merge => (
-    <Box key={`other:${merge.hash}`} flexDirection="row" gap={1} minWidth={0}>
-      <Box flexGrow={1} flexShrink={1} minWidth={0}>
-        <Text wrap="truncate">{merge.subject.replace(/^merge:\s*/, '')}</Text>
-      </Box>
-      <Box flexShrink={0}>
-        <Text {...roleProps(ui, 'caption')}>{shortDate(merge.at)}</Text>
-      </Box>
+  // The lines of the other groups pad themselves; here only the first one needs
+  // to stand off the folding button.
+  return (
+    <Box flexDirection="column" minWidth={0} paddingTop={air(ui, 0.5)}>
+      {merges.map(merge => (
+        <Box key={`other:${merge.hash}`} flexDirection="row" gap={1} minWidth={0}>
+          <Box flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text wrap="truncate">{merge.subject.replace(/^merge:\s*/, '')}</Text>
+          </Box>
+          <Box flexShrink={0}>
+            <Text {...roleProps(ui, 'caption')}>{shortDate(merge.at)}</Text>
+          </Box>
+        </Box>
+      ))}
     </Box>
-  ))
+  )
 }
 
 // What the history could not read or has not read yet, so that a short list is
