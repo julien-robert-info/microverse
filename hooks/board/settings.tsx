@@ -125,8 +125,8 @@ export const mismatchOf = (
 const tailOf = (file: string | undefined) =>
   file === undefined ? 'another source' : file.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
 
-// The foot after a write that went through, from the value read back.
-export const footAfterWrite = (name: string, written: number | string, read: OrchOption | undefined) => {
+// The answer after a write that went through, from the value read back.
+export const answerAfterWrite = (name: string, written: number | string, read: OrchOption | undefined) => {
   if (read === undefined) {
     return `written, but ${name} could not be read back`
   }
@@ -221,6 +221,9 @@ export const renderSettings = (context: SettingsContext) => {
             primary: true,
             onPress: () => actions.settingsApply(),
           })}
+        {settings.answer?.key === name && (
+          <Text key={`settings:answer:${name}`} {...roleProps(ui, 'caption')} wrap="wrap">{settings.answer.text}</Text>
+        )}
       </Box>
     )
   }
@@ -290,7 +293,6 @@ export const renderSettings = (context: SettingsContext) => {
       {config !== undefined && config.notes.map((note, at) => (
         <Text key={`note:${at}`} {...roleProps(ui, 'caption')} wrap="truncate">{`note: ${note}`}</Text>
       ))}
-      {settings.foot !== undefined && <Text {...roleProps(ui, 'caption')} wrap="wrap">{settings.foot}</Text>}
     </Box>
   )
 }
