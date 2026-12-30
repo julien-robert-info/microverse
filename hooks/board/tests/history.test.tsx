@@ -249,7 +249,7 @@ test('H20 the merge of a parent is not that of its child', () => {
 })
 
 test('H21 one more digit after a number makes another mission, not a child', () => {
-  const places = place({ E3: 'E33 mergé (`4444444`)\n' }, [merge('4444444', 4)])
+  const places = place({ E3: 'E33 mergé (`4444444`)\n', E33a: 'Notes.\n' }, [merge('4444444', 4)])
   expect(ids(places.finished)).toEqual([])
 })
 
@@ -261,4 +261,12 @@ test('H22 a child without notes is kept, after a hyphen or a letter', () => {
   expect(ids(places.finished)).toEqual(['E9j', 'E8l'])
   expect(proofs(places, 'E8l').map(one => one.sub)).toEqual(['E8l-A'])
   expect(proofs(places, 'E9j').map(one => one.sub)).toEqual(['E9j2'])
+})
+
+test('H23 a rule label beside a child does not cost the link', () => {
+  const places = place(
+    { E4k: 'E4k2 mergé (`7777777`), R17 et B5 appliquées.\n' },
+    [merge('7777777', 7, 'merge: a part (E4k2)')],
+  )
+  expect(ids(places.finished)).toEqual(['E4k'])
 })

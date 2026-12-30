@@ -177,11 +177,13 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
   const isLinkable = isComplete && merges !== null && (isJudged || rows.length === 0)
   // A sentence or a subject that names Ids without this mission speaks of it
   // only through children that have no notes of their own. After a digit, one
-  // more digit makes another number (E33 is no child of E3).
+  // more digit makes another number (E33 is no child of E3). A name of no known
+  // family is a label such as a rule number, not an Id.
   const isChild = (name: string, id: string) =>
     name.length > id.length && name.startsWith(id) && !(/\d$/.test(id) && /\d/.test(name[id.length]))
   const isAboutAnother = (named: string[], id: string) =>
-    !named.includes(id) && !named.every(name => isChild(name, id) && !stems.has(name))
+    !named.includes(id) &&
+    !named.filter(name => families.has(familyOf(name))).every(name => isChild(name, id) && !stems.has(name))
   const said = files.map(({ id, facts }) => ({
     id,
     facts,
