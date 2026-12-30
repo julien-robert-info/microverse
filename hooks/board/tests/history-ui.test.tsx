@@ -79,20 +79,39 @@ const world = (on: Kit[1], scene: Scene) => {
       norm(e.path) in files ||
       Object.keys(files).some(path => path.startsWith(`${norm(e.path)}/`)),
   }))
-  on('fs.stat', (_, e) => ({
-    value: { kind: 'file', size: (files[norm(e.path)] ?? '').length, mtimeMs: 7, isLink: false },
-  }))
-  on('fs.list', (_, e) => ({
-    value: Object.entries(files)
-      .filter(([path]) => path.startsWith(`${norm(e.path)}/`))
-      .map(([path, text]) => ({
+  // A missing file or folder fails, as on disk.
+  const under = (path: string) =>
+    Object.entries(files).filter(([name]) => name.startsWith(`${norm(path)}/`))
+  on('fs.stat', (_, e) => {
+    const text = files[norm(e.path)]
+    if (text === undefined && under(e.path).length === 0) {
+      throw new Error('ENOENT')
+    }
+
+    return {
+      value: {
+        kind: text === undefined ? 'directory' : 'file',
+        size: text?.length ?? 0,
+        mtimeMs: 7,
+        isLink: false,
+      },
+    }
+  })
+  on('fs.list', (_, e) => {
+    if (under(e.path).length === 0) {
+      throw new Error('ENOENT')
+    }
+
+    return {
+      value: under(e.path).map(([path, text]) => ({
         name: path.slice(norm(e.path).length + 1),
         kind: 'file' as const,
         size: text.length,
         mtimeMs: 7,
         isLink: false,
       })),
-  }))
+    }
+  })
   on('fs.read', async (_, e) => {
     if (norm(e.path).startsWith(`${ROOT}/notes/`)) {
       reads.push(norm(e.path).slice(`${ROOT}/notes/`.length))
@@ -455,7 +474,7 @@ for (const surface of SURFACES) {
   })
 }
 
-test('R2 No result recorded once all is read, and a failed git is said instead', async ($, on) => {
+test('R2 No result recorded once notes and git are read and nothing is attributed', async ($, on) => {
   await start($, on, RESULT)
   const ui = await board($)
   await press(ui, 'open:E7')
@@ -492,6 +511,7 @@ const QUESTIONS: Scene = {
     '## Questions',
     '',
     '- Q10 (notes/E2.md) : still open',
+    '- Answered: Q11 (notes/E2.md)',
     '',
   ].join('\n'),
   notes: {
@@ -512,7 +532,6 @@ const QUESTIONS: Scene = {
       '- Q7 (notes/E2.md, 2026-01-06):c, unlike Q9',
       '  carried on',
       '- Q8 (notes/E2c.md) : of another file',
-      'Answered: Q11 (notes/E2.md)',
       '',
     ].join('\n'),
   },
@@ -543,6 +562,32 @@ test('R3 the questions of a mission and what was answered, as written', async ($
   ])
   // Q10 is only where it is answered; no other file's question is shown.
   expect(texts.filter(text => /^Q(8|9|10)( |$)/.test(text))).toEqual(['Q10'])
+  await ui.unmount()
+})
+
+test('R3 a line citing the mission notes wins over one of the same number elsewhere', async ($, on) => {
+  await start($, on, {
+    ...QUESTIONS,
+    notes: {
+      ...QUESTIONS.notes,
+      [ANSWERS]: '- Q4 (notes/E9.md) : of the other\n- Q4 (notes/E2.md) : of this one\n',
+    },
+  })
+  const ui = await board($)
+  await press(ui, 'open:E2')
+
+  expect(await shows(ui, /^of this one$/)).toBe(true)
+  expect(await shows(ui, /^of the other$/)).toBe(false)
+  await ui.unmount()
+})
+
+test('R2 a mission opens with no notes folder', async ($, on) => {
+  await start($, on, { state: TABLE('| E7 | `feat/seven` | en cours |'), notes: {}, log: [] })
+  const ui = await board($)
+  await press(ui, 'open:E7')
+
+  expect(await shows(ui, /^No result recorded$/)).toBe(true)
+  expect(await shows(ui, /Questions and answers|could not be read|^Reading notes…$/)).toBe(false)
   await ui.unmount()
 })
 
@@ -664,6 +709,10 @@ for (const surface of SURFACES) {
     expect(await opens(ui)).toEqual(['E6'])
     expect(await shows(ui, /^Matches$/)).toBe(true)
     expect([seen.reads.length, seen.logs.length]).toEqual(read)
+
+    // More matches than a page holds: all are drawn.
+    await type(ui, 'e')
+    expect(await opens(ui)).toHaveLength(25)
 
     await type(ui, 'nothing like it')
     expect(await opens(ui)).toEqual([])

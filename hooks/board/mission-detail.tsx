@@ -300,8 +300,10 @@ const answersCard = (context: BoardContext, id: string, texts: string[]) => {
     if (answers.isFailed) {
       return ['The answered questions could not be read']
     }
-    const written = lines
-      .filter(line => line.numbers.includes(number))
+    // Two notes files may use one number: the lines citing this one win.
+    const cited = lines.filter(line => line.numbers.includes(number))
+    const own = cited.filter(line => line.file === `${id}.md`)
+    const written = (own.length > 0 ? own : cited)
       .flatMap(line => (line.text === null || line.text === '' ? [] : [line.text]))
 
     return written.length === 0 ? ['Answer not recorded'] : written
