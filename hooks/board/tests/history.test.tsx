@@ -326,6 +326,6 @@ test('H26 a row hash git does not know is kept when the row has no other merge',
 
 test('H27 a range row gives the merges it cites to the id it names', () => {
   const rows = [{ ...row('E3-E5', true, '1111111'), isRange: true }]
-  const of = byId({}, [merge('1111111', 1, 'merge: the last (E5)')], rows)
+  const of = byId({ E5: 'Notes.\n' }, [merge('1111111', 1, 'merge: the last (E5)')], rows)
   expect(short(of('E3-E5'))).toEqual([['1111111', null]])
 })
