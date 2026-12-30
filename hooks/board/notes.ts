@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type {
+  AnswersRead,
   History,
   MissionRow,
   MissionsHeavy,
@@ -18,6 +19,7 @@ import {
   NOTES_CAP,
   PASS_FILES,
   factsOf,
+  parseAnswers,
   parseMerges,
   unreadFacts,
 } from './history'
@@ -28,6 +30,8 @@ type Engine = EngineInterface
 const STATE_FILE = 'CLAUDE.local.md'
 const NOTES_FILE = 'NOTES.local.md'
 const NOTES_DIR = 'notes'
+const ANSWERS_FILE = 'answered-questions.md'
+const COMMITS_SHOWN = 20
 // `$.fs.read` refuses more than this.
 const READ_LIMIT = 4 * 1024 * 1024
 const BRANCH_PREFIXES = /^(?:feat|fix|docs|chore|refactor|test|perf)\//
@@ -527,6 +531,7 @@ export async function readHistory(
     isNotesCapped: earlier?.isNotesCapped ?? false,
     isMergesCapped: earlier?.isMergesCapped ?? false,
     opened: earlier?.opened ?? null,
+    answers: earlier?.answers,
   }
   if (base !== null) {
     const read = await readMerges($, root, base)
@@ -589,7 +594,61 @@ export async function readHistory(
   }
   history.pending = Math.max(0, changed.length - PASS_FILES)
 
+  // A project with no mission shows its commits when it has no merge to show.
+  // A failed merge read is not a project without merges.
+  if (
+    base !== null &&
+    !history.mergesFailed &&
+    history.merges?.length === 0 &&
+    mains.length === 0 &&
+    light !== undefined &&
+    light.rows.length === 0
+  ) {
+    history.commits = await readCommits($, root, base)
+  }
+
   return history
+}
+
+async function readCommits($: Engine, root: string, base: string) {
+  try {
+    const run = await $.process.run(
+      ['git', 'log', '-n', String(COMMITS_SHOWN), '--format=%H%x09%ct%x09%s', base, '--'],
+      { cwd: root, env: GIT_ENV },
+    )
+
+    return run.exitCode === 0 && !run.isStdoutTruncated ? parseMerges(run.stdout) : null
+  } catch {
+    return null
+  }
+}
+
+// The answers file, read again only once its stamp moved. It is looked up in the
+// listing, so that only a file that is there and cannot be read is a failure.
+export async function readAnswers(
+  $: Engine,
+  root: string,
+  previous: AnswersRead | undefined,
+): Promise<AnswersRead> {
+  const failed: AnswersRead = { stamp: '', isFailed: true, lines: [] }
+  const none: AnswersRead = { stamp: '', isFailed: false, lines: [] }
+  const directory = at(root, NOTES_DIR)
+  try {
+    const entry = (await $.fs.list(directory)).find(one => one.kind === 'file' && one.name === ANSWERS_FILE)
+    if (entry === undefined) {
+      return none
+    }
+    const stamp = stampOf(entry)
+    if (previous?.stamp === stamp && !previous.isFailed) {
+      return previous
+    }
+
+    return entry.size > READ_LIMIT
+      ? failed
+      : { stamp, isFailed: false, lines: parseAnswers(String(await $.fs.read(at(root, `${NOTES_DIR}/${ANSWERS_FILE}`)))) }
+  } catch {
+    return (await $.fs.exists(directory).catch(() => true)) ? failed : none
+  }
 }
 
 // The text of one mission the light reading does not hold, for its detail.

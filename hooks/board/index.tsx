@@ -25,7 +25,7 @@ import type {
 import { safeBranch } from './brief'
 import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
-import { readFacts, readHistory, readMissions, readOpened } from './notes'
+import { readAnswers, readFacts, readHistory, readMissions, readOpened } from './notes'
 import { ownTreeOf } from './link'
 import { keepLast } from './redraw'
 import {
@@ -1015,14 +1015,37 @@ const loadOpened = async ($: EngineInterface, root: string, isForced: boolean) =
   )
 }
 
-// One pass of the history, only while the Missions tab is shown.
-const refreshHistory = async ($: EngineInterface, run: Run, root: string) => {
+// The answered questions, for the detail of a mission.
+const loadAnswers = async ($: EngineInterface, root: string) => {
+  const history = await read($, historyAtom)
+  if (history === null || history.root !== root) {
+    return
+  }
+  const answers = await readAnswers($, root, history.answers)
+  await update($, historyAtom, (current: History | null) =>
+    current === null ? null : { ...current, answers },
+  )
+}
+
+// Whether a pass has nothing left to do.
+const isHistoryRead = (history: History | null, root: string) =>
+  history !== null &&
+  history.root === root &&
+  history.pending === 0 &&
+  (history.merges !== null || history.mergesFailed)
+
+// One pass of the history, while the Missions tab is shown, or a mission is open
+// whose history is not read to the end. `isOpening` is the pass of a detail that
+// was just opened elsewhere.
+const refreshHistory = async ($: EngineInterface, run: Run, root: string, isOpening = false) => {
   if (run.isHistoryRunning) {
     return
   }
   run.isHistoryRunning = true
   try {
-    if ((await read($, viewAtom)).tab !== 'missions') {
+    const view = await read($, viewAtom)
+    const isAsked = view.detail?.kind === 'mission' && (isOpening || !isHistoryRead(await read($, historyAtom), root))
+    if (view.tab !== 'missions' && !isAsked) {
       return
     }
     const heavy = await read($, heavyAtom)
@@ -1037,8 +1060,16 @@ const refreshHistory = async ($: EngineInterface, run: Run, root: string) => {
       await read($, historyAtom),
     )
     // A detail opened while the pass ran keeps what it read.
-    await update($, historyAtom, (current: History | null) => ({ ...next, opened: current?.opened ?? null }))
+    await update($, historyAtom, (current: History | null) => ({
+      ...next,
+      opened: current?.opened ?? null,
+      answers: current?.root === root ? current.answers : undefined,
+    }))
     await loadOpened($, root, false)
+    const after = await read($, viewAtom)
+    if (after.detail?.kind === 'mission' && (await read($, historyAtom))?.answers === undefined) {
+      await loadAnswers($, root)
+    }
   } finally {
     run.isHistoryRunning = false
   }
@@ -1825,7 +1856,13 @@ export const register: Register = (on, options) => {
           await update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id } }))
           scrollTo($, { key: DETAIL_KEY })
           if (kind === 'mission') {
-            await loadOpened($, await $.session.root(), true)
+            const root = await $.session.root()
+            if (view.tab === 'missions') {
+              await Promise.all([loadOpened($, root, true), loadAnswers($, root)])
+            } else {
+              await refreshHistory($, run, root, true)
+              await loadAnswers($, root)
+            }
           }
         }),
       toggle: key =>

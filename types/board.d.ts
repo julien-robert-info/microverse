@@ -167,6 +167,13 @@ export type OpenedNotes = {
   files: Record<string, NotesFile>
 }
 
+// A line of `notes/answered-questions.md`: `text` is null on a line that
+// answers several questions at once.
+export type AnswerLine = { numbers: string[]; file: string | null; text: string | null }
+
+// That file, read when a mission is opened. No file is an empty one.
+export type AnswersRead = { stamp: string; isFailed: boolean; lines: AnswerLine[] }
+
 // The reading behind the Missions tab, filled in passes of a few files.
 export type History = {
   root: string
@@ -181,6 +188,11 @@ export type History = {
   isNotesCapped: boolean
   isMergesCapped: boolean
   opened: OpenedNotes | null
+  // Absent until a mission is opened.
+  answers?: AnswersRead
+  // The last commits, read only for a project with no mission and no merge;
+  // null when git failed.
+  commits?: HistoryMerge[] | null
 }
 
 // What `git` says about the hashes the table cites.

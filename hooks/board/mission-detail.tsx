@@ -13,8 +13,10 @@ import {
 } from './kit'
 import {
   captionOf,
+  gitReading,
   historyFacts,
   historyOf,
+  mergesOf,
   nameOf,
   progressOf,
   renderInstruct,
@@ -37,6 +39,8 @@ import {
   shortType,
   viewsOf,
 } from './missions'
+import { MERGE_CAP, NOTES_CAP } from './history'
+import { parseBlocks } from './questions'
 import { NOTE_TYPES, filesOf, summaryFor, withoutSummary } from './notes'
 import { PALETTE } from './tokens'
 
@@ -212,26 +216,117 @@ const pastOf = (context: BoardContext, id: string): { entry: HistoryEntry; group
       }
 }
 
-// Every merge the notes prove, in the place of the timeline of a row.
-const mergesCard = (context: BoardContext, entry: HistoryEntry) => {
-  const { ui } = context
+// What a mission delivered: every merge proved for it, latest first. `No result
+// recorded` is said only once the notes and git are read.
+const resultCard = (context: BoardContext, id: string) => {
+  const { ui, board } = context
   const { Box, Text } = ui
+  const history = board.history
+  const { all } = standingsOf(board)
+  const merges = mergesOf(board, all)(id)
+  const subjects = new Map((history?.merges ?? []).map(merge => [merge.hash, merge.subject]))
+  const note = history?.notes[`${id}.md`]
+  const git = gitReading(board)
+  const gaps = [
+    history === undefined || history === null || history.pending > 0 ? 'Reading notes…' : null,
+    history?.merges === null && !history.mergesFailed ? 'Merges not read yet' : null,
+    history?.mergesFailed === true ? 'Merges could not be read' : null,
+    history?.listFailed === true ? 'The notes could not be listed' : null,
+    note?.isUnread === true ? 'The notes file could not be read' : null,
+    merges.length === 0 && history?.isNotesCapped === true && note === undefined
+      ? `Only the ${NOTES_CAP} notes changed last are read`
+      : null,
+    merges.length === 0 && history?.isMergesCapped === true ? `Only the ${MERGE_CAP} latest merges are read` : null,
+    // Until git says which rows are merged, their merges are not attributed.
+    all.length > 0 && git === 'loading' ? 'The state of the rows is not read yet' : null,
+    all.length > 0 && git === 'failed' ? 'The state of the rows could not be read' : null,
+  ].filter(line => line !== null)
 
   return Card(ui, {
     children: (
       <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
-        <Text {...roleProps(ui, 'heading')}>Merges</Text>
-        {entry.merges.map(merge => (
+        <Text {...roleProps(ui, 'heading')}>Result</Text>
+        {merges.map(merge => (
           <Text key={`merge:${merge.hash}`} wrap="wrap">
             {[
               merge.hash.slice(0, 7),
               shortDate(merge.at),
+              subjects.get(merge.hash)?.replace(/^merge:\s*/, '') ?? null,
               merge.sub,
               merge.isKnown === false ? 'not among the merges read' : null,
             ]
               .filter(part => part !== null)
               .join(' · ')}
           </Text>
+        ))}
+        {gaps.map(line => (
+          <Text key={`gap:${line}`} {...roleProps(ui, 'secondary')} wrap="wrap">
+            {line}
+          </Text>
+        ))}
+        {merges.length === 0 && gaps.length === 0 && (
+          <Text {...roleProps(ui, 'secondary')}>No result recorded</Text>
+        )}
+      </Box>
+    ),
+  })
+}
+
+// The questions of a mission and what was answered, as written: those whose
+// answer cites its notes file and those its notes hold a block for. A pending
+// one is left to where it is answered.
+const answersCard = (context: BoardContext, id: string, texts: string[]) => {
+  const { ui, board } = context
+  const { Box, Text } = ui
+  const answers = board.history?.answers
+  const lines = answers?.lines ?? []
+  const blocks = texts.flatMap(text => parseBlocks(text))
+  const pending = new Set((board.light?.questions?.pending ?? []).map(question => question.id))
+  const numbers = [
+    ...new Set([
+      ...lines.filter(line => line.file === `${id}.md`).flatMap(line => line.numbers),
+      ...blocks.map(block => block.id),
+    ]),
+  ]
+    .filter(number => !pending.has(number))
+    .sort((one, other) => Number(one.slice(1)) - Number(other.slice(1)))
+  if (numbers.length === 0 && answers?.isFailed !== true) {
+    return null
+  }
+  const answersOf = (number: string) => {
+    if (answers === undefined) {
+      return ['Reading notes…']
+    }
+    if (answers.isFailed) {
+      return ['The answered questions could not be read']
+    }
+    const written = lines
+      .filter(line => line.numbers.includes(number))
+      .flatMap(line => (line.text === null || line.text === '' ? [] : [line.text]))
+
+    return written.length === 0 ? ['Answer not recorded'] : written
+  }
+
+  return Card(ui, {
+    children: (
+      <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>
+        <Text {...roleProps(ui, 'heading')}>Questions and answers</Text>
+        {numbers.length === 0 && (
+          <Text {...roleProps(ui, 'secondary')} wrap="wrap">
+            The answered questions could not be read
+          </Text>
+        )}
+        {numbers.map(number => (
+          <Box key={`qa:${number}`} flexDirection="column" minWidth={0}>
+            <Text weight="semibold" wrap="wrap">
+              {`${number} ${blocks.find(block => block.id === number)?.title ?? ''}`.trim()}
+            </Text>
+            {answersOf(number).map((line, index) => (
+              <Text key={`qa:${number}:${index}`} {...roleProps(ui, 'secondary')} wrap="wrap">
+                {line}
+              </Text>
+            ))}
+          </Box>
         ))}
       </Box>
     ),
@@ -445,7 +540,12 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
                 </Box>
               ),
             })}
-          {view === undefined && past.entry.merges.length > 0 && mergesCard(context, past.entry)}
+          {resultCard(context, id)}
+          {answersCard(
+            context,
+            id,
+            files.map(name => notes[name].raw),
+          )}
           {view !== undefined && Card(ui, {
             children: (
               <Box flexDirection="column" minWidth={0} rowGap={air(ui, 0.5)}>

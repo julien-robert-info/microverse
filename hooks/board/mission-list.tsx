@@ -21,7 +21,7 @@ import {
   stateBox,
 } from './kit'
 import { followUp } from './gestures'
-import { MERGE_CAP, NOTES_CAP, placeHistory } from './history'
+import { MERGE_CAP, NOTES_CAP, mergesById, placeHistory, type PlaceInput } from './history'
 import { rowOfText } from './link'
 import { STEPS, STEP_AT, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
 import { gestureSend } from './outbox'
@@ -457,14 +457,14 @@ const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group): 
   },
 })
 
-// The history as placed against the table, and whether it is all read.
-export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
+// What the history and the table give to attribute the merges.
+const placeInputOf = (board: BoardData, all: Standing[]): PlaceInput | null => {
   const history = board.history
   if (history === undefined || history === null) {
-    return { finished: [], open: [], none: [], others: [] }
+    return null
   }
 
-  return placeHistory({
+  return {
     notes: history.notes,
     merges: history.merges,
     rows: all.map(({ view }) => ({
@@ -475,7 +475,21 @@ export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
     })),
     isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
     isJudged: gitReading(board) === 'read',
-  })
+  }
+}
+
+// The history as placed against the table, and whether it is all read.
+export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? { finished: [], open: [], none: [], others: [] } : placeHistory(input)
+}
+
+// The merges attributed to any mission, with or without a row.
+export const mergesOf = (board: BoardData, all: Standing[]): ((id: string) => HistoryEntry['merges']) => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? () => [] : mergesById(input)
 }
 
 // A group folded until asked for; its key in `toggled` unfolds it.

@@ -1,6 +1,7 @@
 // The history of the missions, from text alone: no engine call, no `.tsx`
 // import, so that plain Node can run this module on real notes.
 import type {
+  AnswerLine,
   HistoryClaim,
   HistoryEntry,
   HistoryMerge,
@@ -134,6 +135,38 @@ export type PlaceInput = {
   isComplete: boolean
   // Whether `isMerged` of the rows can be trusted.
   isJudged: boolean
+}
+
+const ANSWER_LINE = /^[-*]\s+(Q\d+(?:\([^)]*\)|[^:(])*):\s*(.*)$/
+const QUESTION = /\bQ\d+\b/g
+
+// The lines `- Q<n> (notes/<X>.md) : <answer>`. Questions are counted outside
+// parentheses: an answer or a remark may name others. An indented line carries
+// its answer on.
+export const parseAnswers = (text: string): AnswerLine[] => {
+  const lines: AnswerLine[] = []
+  let last: AnswerLine | null = null
+  for (const line of text.split(/\r?\n/)) {
+    const found = ANSWER_LINE.exec(line)
+    if (found !== null) {
+      const [, head, answer] = found
+      const numbers = head.replace(/\([^)]*\)/g, ' ').match(QUESTION) ?? []
+      last = {
+        numbers,
+        file: /\([^)]*?\bnotes\/([^\s,;)`]+\.md)[^)]*\)/.exec(head)?.[1] ?? null,
+        text: numbers.length === 1 ? answer.trim() : null,
+      }
+      lines.push(last)
+    } else if (last !== null && /^\s+\S/.test(line)) {
+      if (last.text !== null) {
+        last.text = `${last.text}\n${line.trim()}`
+      }
+    } else {
+      last = null
+    }
+  }
+
+  return lines
 }
 
 // The proofs and refusals shared by the groups and by the merges of one mission.

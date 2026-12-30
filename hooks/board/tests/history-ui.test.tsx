@@ -357,7 +357,7 @@ for (const surface of SURFACES) {
         'E2.md': '# E2 proved\n\nWhat was done.\n\n## Decisions\n\n- keep it\n\nMerged: 2222222, 2026-01-02 (E2a)\n',
         'E2.review-1.md': '# review\n\n## Risks\n\n- a risk\n',
       },
-      log: [logLine('2222222', 12)],
+      log: [logLine('2222222', 12, 'merge: the work')],
     })
     const ui = await board($, surface)
     const release = seen.hold()
@@ -374,7 +374,7 @@ for (const surface of SURFACES) {
     expect(await shows(ui, /^E2 proved$/)).toBe(true)
     expect(await shows(ui, /^What was done\.$/)).toBe(true)
     expect(await shows(ui, /^Merged · Jan 12 · E2a$/)).toBe(true)
-    expect(await shows(ui, /^2222222 · Jan 12 · E2a$/)).toBe(true)
+    expect(await shows(ui, /^2222222 · Jan 12 · the work · E2a$/)).toBe(true)
     expect(await shows(ui, /not in the state file/)).toBe(false)
     expect((await keys(ui)).filter(key => key.startsWith('mission:tab:runs'))).toEqual([])
     await press(ui, 'mission:tab:notes:E2')
@@ -416,3 +416,195 @@ for (const tab of ['cockpit', 'usage'] as const) {
     await ui.unmount()
   })
 }
+
+const ANSWERS = 'answered-questions.md'
+const RESULT: Scene = {
+  state: TABLE('| E1 | `feat/one` | mergé (`6666666`) |', '| E7 | `feat/seven` | en cours |'),
+  notes: {
+    'E1.md': '# E1 first\n\nMerged: 2222222, 2026-01-02 (E1a)\nMerged: 9999999, 2026-01-01\n',
+    'E7.md': '# E7 seventh\n\nNothing yet.\n',
+  },
+  log: [logLine('6666666', 16, 'merge: the whole'), logLine('2222222', 12, 'merge: a part')],
+  ancestors: ['6666666'],
+}
+
+const textsOf = async (ui: Mounted) =>
+  (await ui.findAll({ type: 'Text' })).map(one => one.text)
+
+for (const surface of SURFACES) {
+  test(`R2 a mission of the table lists its merges, latest first (${surface})`, async ($, on) => {
+    await start($, on, RESULT)
+    const ui = await board($, surface)
+    await press(ui, 'open:E1')
+
+    const lines = (await textsOf(ui)).filter(text => /^[0-9a-f]{7} · /.test(text))
+    expect(lines).toEqual([
+      '6666666 · Jan 16 · the whole',
+      '2222222 · Jan 12 · a part · E1a',
+      '9999999 · Jan 1 · not among the merges read',
+    ])
+    expect(await shows(ui, /^Result$/)).toBe(true)
+    expect(await shows(ui, /^No result recorded$/)).toBe(false)
+    await ui.unmount()
+  })
+}
+
+test('R2 No result recorded once all is read, and a failed git is said instead', async ($, on) => {
+  await start($, on, RESULT)
+  const ui = await board($)
+  await press(ui, 'open:E7')
+
+  expect(await shows(ui, /^No result recorded$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('R2 a failed git read never says that nothing was delivered', async ($, on) => {
+  await start($, on, { ...RESULT, isLogBroken: true })
+  const ui = await board($)
+  await press(ui, 'open:E7')
+
+  expect(await shows(ui, /^Merges could not be read$/)).toBe(true)
+  expect(await shows(ui, /^No result recorded$/)).toBe(false)
+  await ui.unmount()
+})
+
+test('R2 while notes are still to read the result is not decided', async ($, on) => {
+  const notes = Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`E${index + 10}.md`, '# n\n']))
+  await start($, on, { state: TABLE('| E10 | `feat/x` | en cours |'), notes })
+  const ui = await board($)
+  await press(ui, 'open:E10')
+
+  expect(await shows(ui, /^Reading notes…$/)).toBe(true)
+  expect(await shows(ui, /^No result recorded$/)).toBe(false)
+  await ui.unmount()
+})
+
+const QUESTIONS: Scene = {
+  state: [
+    TABLE('| E2 | `feat/two` | en cours |'),
+    '',
+    '## Questions',
+    '',
+    '- Q10 (notes/E2.md) : still open',
+    '',
+  ].join('\n'),
+  notes: {
+    'E2.md': [
+      '# E2 second',
+      '',
+      '### Q4. Which way?',
+      '### Q5. Second one?',
+      '### Q6. Third one?',
+      '### Q10. Pending one?',
+      '### Q11. Lost one?',
+      '',
+    ].join('\n'),
+    [ANSWERS]: [
+      '- Q3 (notes/E2.md) : a (2026-01-05)',
+      '- Q4 (2026-01-05): someone picks b',
+      '- Q5 a, Q6 b (2026-01-05, someone) : both at once',
+      '- Q7 (notes/E2.md, 2026-01-06):c, unlike Q9',
+      '  carried on',
+      '- Q8 (notes/E2c.md) : of another file',
+      '',
+    ].join('\n'),
+  },
+  log: [],
+}
+
+test('R3 the questions of a mission and what was answered, as written', async ($, on) => {
+  await start($, on, QUESTIONS)
+  const ui = await board($)
+  await press(ui, 'open:E2')
+
+  const texts = await textsOf(ui)
+  const from = texts.indexOf('Questions and answers')
+  expect(from).toBeGreaterThan(-1)
+  expect(texts.slice(from + 1, from + 13)).toEqual([
+    'Q3',
+    'a (2026-01-05)',
+    'Q4 Which way?',
+    'someone picks b',
+    'Q5 Second one?',
+    'Answer not recorded',
+    'Q6 Third one?',
+    'Answer not recorded',
+    'Q7',
+    'c, unlike Q9\ncarried on',
+    'Q11 Lost one?',
+    'Answer not recorded',
+  ])
+  // Q10 is only where it is answered; no other file's question is shown.
+  expect(texts.filter(text => /^Q(8|9|10)( |$)/.test(text))).toEqual(['Q10'])
+  await ui.unmount()
+})
+
+test('R3 no answers file and no block draws no section and no error', async ($, on) => {
+  await start($, on, RESULT)
+  const ui = await board($)
+  await press(ui, 'open:E1')
+
+  expect(await shows(ui, /^Result$/)).toBe(true)
+  expect(await shows(ui, /Questions and answers|answered questions/)).toBe(false)
+  await ui.unmount()
+})
+
+test('R3 an answers file over the read limit is said, not taken as no answer', async ($, on) => {
+  const seen = await start($, on, {
+    ...QUESTIONS,
+    notes: { ...QUESTIONS.notes, [ANSWERS]: `- Q4 : b\n${'x'.repeat(4 * 1024 * 1024)}` },
+  })
+  const ui = await board($)
+  await press(ui, 'open:E2')
+
+  expect(seen.reads).not.toContain(ANSWERS)
+  expect(await shows(ui, /^The answered questions could not be read$/)).toBe(true)
+  expect(await shows(ui, /^Answer not recorded$/)).toBe(false)
+  await ui.unmount()
+})
+
+test('R6 the answers are read when a detail opens, again only once the file moved', async ($, on) => {
+  const seen = await start($, on, QUESTIONS)
+  const ui = await board($)
+  const count = () => seen.reads.filter(name => name === ANSWERS).length
+  expect(count()).toBe(0)
+
+  await press(ui, 'open:E2')
+  expect(count()).toBe(1)
+  await press(ui, 'open:E2')
+  await seen.clock.advance(60_000)
+  await settle()
+  expect(count()).toBe(1)
+
+  seen.files[`${ROOT}/notes/${ANSWERS}`] = '- Q4 : changed\n'
+  await press(ui, 'open:E2')
+  expect(count()).toBe(2)
+  expect(await shows(ui, /^changed$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('R6 a detail opened from the Cockpit reads the history once, and says so meanwhile', async ($, on) => {
+  const seen = await start($, on, {
+    ...RESULT,
+    state: TABLE('| E7 | `feat/seven` | en cours |'),
+    notes: { 'E7.md': '# E7 seventh\n\nMerged: 2222222, 2026-01-02\n', 'E8.md': '# E8\n', [ANSWERS]: '- Q4 (notes/E7.md) : b\n' },
+  })
+  const ui = await $.ui.mount(pane('desktop', 160))
+  const release = seen.hold()
+  const pressed = ui.press({ key: 'open:E7' })
+  await settle()
+  expect(await shows(ui, /^Reading notes…$/)).toBe(true)
+  expect(await shows(ui, /^No result recorded$/)).toBe(false)
+  release()
+  await pressed
+  await settle()
+
+  expect(await shows(ui, /^2222222 · Jan 12 · a part$/)).toBe(true)
+  expect(await shows(ui, /^Q4$/)).toBe(true)
+  expect(await shows(ui, /^Reading notes…$/)).toBe(false)
+  const passes = seen.logs.length
+  await seen.clock.advance(120_000)
+  await settle()
+  expect(seen.logs.length).toBe(passes)
+  await ui.unmount()
+})
