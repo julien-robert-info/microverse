@@ -1,4 +1,11 @@
-import type { BoardContext, BoardData, PendingQuestion } from '../../types/board'
+import type {
+  BoardContext,
+  BoardData,
+  HistoryEntry,
+  HistoryMerge,
+  HistoryPlaces,
+  PendingQuestion,
+} from '../../types/board'
 import {
   Action,
   Card,
@@ -14,6 +21,7 @@ import {
   stateBox,
 } from './kit'
 import { followUp } from './gestures'
+import { MERGE_CAP, NOTES_CAP, placeHistory } from './history'
 import { rowOfText } from './link'
 import { STEPS, STEP_AT, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
 import { gestureSend } from './outbox'
@@ -131,7 +139,7 @@ export const readyToLaunch = (all: Standing[]) =>
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 // `Dec 22`, in UTC like the other dates of the Board.
-const shortDate = (ms: number | null) =>
+export const shortDate = (ms: number | null) =>
   ms === null ? null : `${MONTHS[new Date(ms).getUTCMonth()]} ${new Date(ms).getUTCDate()}`
 
 const minutes = (ms: number) => `${Math.max(0, Math.round(ms / 60_000))} min`
@@ -368,7 +376,22 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
   )
 }
 
-const linesCard = (context: BoardContext, title: string, own: Standing[], total: number, tail?: unknown) => {
+// A line of a card, drawn only when its card shows it.
+type Line = { id: string; draw: () => unknown }
+
+const standingLine = (context: BoardContext) => (one: Standing): Line => ({
+  id: one.view.row.id,
+  draw: () => missionLine(context, one),
+})
+
+// The lines of a card, one split line between two.
+const linesOf = (context: BoardContext, own: Line[]) =>
+  own.flatMap((one, index) => [
+    index === 0 ? null : SplitLine(context.ui, `line:${one.id}`),
+    one.draw(),
+  ])
+
+const linesCard = (context: BoardContext, title: string, own: Line[], total: number, tail?: unknown) => {
   const { ui } = context
   const { Box, Text } = ui
 
@@ -379,10 +402,7 @@ const linesCard = (context: BoardContext, title: string, own: Standing[], total:
           <Text {...roleProps(ui, 'heading')}>{title}</Text>
           <Text {...roleProps(ui, 'secondary')}>{`${total}`}</Text>
         </Box>
-        {own.flatMap((one, index) => [
-          index === 0 ? null : SplitLine(ui, `line:${one.view.row.id}`),
-          missionLine(context, one),
-        ])}
+        {linesOf(context, own)}
         {tail}
       </Box>
     ),
@@ -390,6 +410,140 @@ const linesCard = (context: BoardContext, title: string, own: Standing[], total:
 }
 
 const pageKey = (page: number) => `finished:page:${page}`
+
+export type Group = 'finished' | 'open' | 'none'
+
+// What is known of a mission without a row: its latest merge, the sub-missions
+// its merges name, or when its notes moved.
+export const historyFacts = (entry: HistoryEntry) => {
+  const subs = [...new Set(entry.merges.map(one => one.sub).filter(sub => sub !== null))]
+
+  return [
+    entry.at === null ? `notes changed ${shortDate(entry.changedAt)}` : shortDate(entry.at),
+    subs.length === 0 ? null : subs.join(', '),
+    entry.merges.some(one => one.isKnown === false) ? 'not among the merges read' : null,
+    entry.isUnread ? 'notes could not be read' : null,
+  ].filter(part => part !== null)
+}
+
+// One mission of the history, pressed whole like a row of the table. Only a
+// finished one has a pill: the other groups already say their state.
+const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group): Line => ({
+  id: entry.id,
+  draw: () => {
+    const { ui, actions } = context
+    const { Box, Button, Text } = ui
+    const heading = `${entry.id} ${entry.title ?? ''}`.trim()
+    const facts = historyFacts(entry)
+
+    return (
+      <Button
+        key={`open:${entry.id}`}
+        plain
+        label={[heading, ...(group === 'finished' ? ['Merged'] : []), ...facts].join(' · ')}
+        onPress={() => actions.openDetail('mission', entry.id)}
+      >
+        <Box flexDirection="row" gap={1} alignItems="center" minWidth={0} paddingY={air(ui, 0.5)}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text wrap="truncate">{heading}</Text>
+            <Text {...roleProps(ui, 'caption')} wrap="truncate">
+              {facts.join(', ')}
+            </Text>
+          </Box>
+          {group === 'finished' && <Box flexShrink={0}>{Pill(ui, { label: 'Merged', hue: STATE.well })}</Box>}
+        </Box>
+      </Button>
+    )
+  },
+})
+
+// The history as placed against the table, and whether it is all read.
+export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
+  const history = board.history
+  if (history === undefined || history === null) {
+    return { finished: [], open: [], none: [], others: [] }
+  }
+
+  return placeHistory({
+    notes: history.notes,
+    merges: history.merges,
+    rows: all.map(({ view }) => ({
+      id: view.row.id,
+      isRange: view.row.isRange,
+      isMerged: view.column === 'merged',
+      hashes: view.row.hashes,
+    })),
+    isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
+    isJudged: gitReading(board) === 'read',
+  })
+}
+
+// A group folded until asked for; its key in `toggled` unfolds it.
+const foldCard = (context: BoardContext, key: string, title: string, count: number, body: () => unknown) => {
+  const { ui, board, actions } = context
+  const { Box } = ui
+  const isOpen = board.view.toggled.includes(key)
+
+  return (
+    count > 0 &&
+    Card(ui, {
+      children: (
+        <Box flexDirection="column" minWidth={0}>
+          {FoldHeader(ui, {
+            keyName: `fold:${key}`,
+            open: isOpen,
+            label: title,
+            count,
+            onPress: () => actions.toggle(key),
+          })}
+          {isOpen && body()}
+        </Box>
+      ),
+    })
+  )
+}
+
+const otherLines = (context: BoardContext, merges: HistoryMerge[]) => {
+  const { ui } = context
+  const { Box, Text } = ui
+
+  return merges.map(merge => (
+    <Box key={`other:${merge.hash}`} flexDirection="row" gap={1} minWidth={0}>
+      <Box flexGrow={1} flexShrink={1} minWidth={0}>
+        <Text wrap="truncate">{merge.subject.replace(/^merge:\s*/, '')}</Text>
+      </Box>
+      <Box flexShrink={0}>
+        <Text {...roleProps(ui, 'caption')}>{shortDate(merge.at)}</Text>
+      </Box>
+    </Box>
+  ))
+}
+
+// What the history could not read or has not read yet, so that a short list is
+// never taken for the whole one.
+const historyNotices = ({ ui, board }: BoardContext) => {
+  const { Text } = ui
+  const history = board.history
+  const isReading =
+    history === undefined ||
+    history === null ||
+    history.pending > 0 ||
+    (history.merges === null && !history.mergesFailed)
+
+  return [
+    isReading ? 'Reading notes…' : null,
+    history?.mergesFailed === true ? 'Merges could not be read' : null,
+    history?.listFailed === true ? 'The notes could not be listed' : null,
+    history?.isMergesCapped === true ? `Only the ${MERGE_CAP} latest merges are read` : null,
+    history?.isNotesCapped === true ? `Only the ${NOTES_CAP} notes changed last are read` : null,
+  ]
+    .filter(line => line !== null)
+    .map(line => (
+      <Text key={`notice:${line}`} {...roleProps(ui, 'secondary')} wrap="wrap">
+        {line}
+      </Text>
+    ))
+}
 
 const reportCard = (context: BoardContext) => {
   const { ui, board } = context
@@ -500,30 +654,47 @@ export const renderMissions = (context: BoardContext) => {
     return null
   }
   const { all, loose } = standingsOf(board)
-  if (all.length > 0 && gitReading(board) !== 'read') {
-    return unread(context)
-  }
-  const open = all.filter(one => one.view.column !== 'merged')
+  // Until git is read the rows say nothing of where they stand; what the notes
+  // state of themselves still shows.
+  const isUnread = all.length > 0 && gitReading(board) !== 'read'
+  const rows = isUnread ? [] : all
+  const open = rows.filter(one => one.view.column !== 'merged')
   const current = [...open.filter(one => !one.view.row.isRange), ...open.filter(one => one.view.row.isRange)]
+  const places = historyOf(board, all)
   // Latest merge first; rows without a date keep the table's order, newest
   // line first.
-  const finished = all
-    .filter(one => one.view.column === 'merged')
-    .reverse()
-    .sort((one, other) => (other.view.mergedAt ?? 0) - (one.view.mergedAt ?? 0))
+  const finished = [
+    ...rows
+      .filter(one => one.view.column === 'merged')
+      .reverse()
+      .map(one => ({ ...standingLine(context)(one), at: one.view.mergedAt ?? 0 })),
+    ...places.finished.map(entry => ({ ...historyLine(context, entry, 'finished'), at: entry.at ?? 0 })),
+  ].sort((one, other) => other.at - one.at)
   let pages = 1
   while (board.view.toggled.includes(pageKey(pages))) {
     pages += 1
   }
   const shown = finished.slice(0, pages * FINISHED_PAGE)
+  const history = board.history
+  const hasNoNotes =
+    history?.pending === 0 && !history.listFailed && Object.keys(history.notes).length === 0
+  const group = (key: Group, title: string, own: HistoryEntry[]) =>
+    foldCard(context, `history:${key}`, title, own.length, () =>
+      linesOf(context, own.map(entry => historyLine(context, entry, key))),
+    )
 
   return (
     <Box flexDirection="column" gap={1} minWidth={0}>
-      {all.length === 0 && <Text {...roleProps(ui, 'secondary')}>No mission table in the state file.</Text>}
-      {all.length > 0 && current.length === 0 && (
+      {all.length === 0 && hasNoNotes && (
+        <Text {...roleProps(ui, 'secondary')}>No mission table in the state file.</Text>
+      )}
+      {isUnread && unread(context)}
+      {historyNotices(context)}
+      {rows.length > 0 && current.length === 0 && (
         <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>
       )}
-      {current.length > 0 && linesCard(context, 'In progress', current, current.length)}
+      {current.length > 0 &&
+        linesCard(context, 'In progress', current.map(standingLine(context)), current.length)}
       {finished.length > 0 &&
         linesCard(
           context,
@@ -540,9 +711,14 @@ export const renderMissions = (context: BoardContext) => {
             </Box>
           ),
         )}
-      {reportCard(context)}
-      {notesCard(context, all)}
-      {loose > 0 && (
+      {group('open', 'Still open', places.open)}
+      {group('none', 'No result recorded', places.none)}
+      {foldCard(context, 'history:others', 'Other merges', places.others.length, () =>
+        otherLines(context, places.others),
+      )}
+      {!isUnread && reportCard(context)}
+      {!isUnread && notesCard(context, all)}
+      {!isUnread && loose > 0 && (
         <Text {...roleProps(ui, 'caption')}>
           {`${loose} ${loose === 1 ? 'run' : 'runs'} not attributed to a mission`}
         </Text>

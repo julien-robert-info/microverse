@@ -172,8 +172,9 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
     }
   }
 
-  // Kind c needs every claimant: a file not read yet may be a second one.
-  const isLinkable = isComplete && merges !== null
+  // Kind c needs every claimant: a file not read yet may be a second one, and
+  // so may a row while git has not said whether it is merged.
+  const isLinkable = isComplete && merges !== null && (isJudged || rows.length === 0)
   const said = files.map(({ id, facts }) => ({
     id,
     facts,
@@ -239,7 +240,7 @@ export const placeHistory = ({ notes, merges, rows, isComplete, isJudged }: Plac
   places.finished.sort((one, other) => (other.at ?? 0) - (one.at ?? 0))
   places.open.sort((one, other) => other.changedAt - one.changedAt)
   places.none.sort((one, other) => other.changedAt - one.changedAt)
-  if (isLinkable && (isJudged || rows.length === 0)) {
+  if (isLinkable) {
     places.others = known.filter(merge => !claimants.has(merge.hash) && !cited.has(merge.hash))
   }
 
