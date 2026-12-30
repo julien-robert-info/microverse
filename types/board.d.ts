@@ -374,7 +374,8 @@ export type AgentRun = {
   ended: number
   requests: number
   tokens: TokenCounts
-  cost: number
+  // Null when the model has no price.
+  cost: number | null
   advisor: { calls: number; cost: number }
   finished: boolean
 }
@@ -385,8 +386,7 @@ export type AgentsJson = {
   total: { cost: number; advisor: { calls: number; cost: number } }
 }
 
-// A run whose model has no price has a null cost.
-export type CostRun = Omit<AgentRun, 'cost'> & { cost: number | null }
+export type CostRun = AgentRun
 
 // What the agents of the last 30 days cost, as `orch-usage` listed it.
 export type CostReading = {
@@ -453,7 +453,7 @@ export type DetailKind = 'mission' | 'question' | 'agent'
 
 export type View = {
   tab: 'cockpit' | 'missions' | 'usage' | 'settings'
-  detail: { kind: DetailKind; id: string } | null
+  detail: { kind: DetailKind; id: string; from?: string } | null
   // Keys of the folds flipped from their default.
   toggled: string[]
   // The question opened in the list. Absent or null: the first one without an
@@ -765,7 +765,9 @@ export type BoardActions = {
   closeDetail: () => unknown
   // Starts a reading of what the agents cost, without waiting for it.
   loadCosts: () => unknown
-  openDetail: (kind: DetailKind, id: string) => unknown
+  // `from` is the key of what was pressed, when it is not the list's own: closing
+  // the detail scrolls back to it.
+  openDetail: (kind: DetailKind, id: string, from?: string) => unknown
   // Flips a fold from its default: adds the key to `view.toggled`, or removes it.
   toggle: (key: string) => unknown
   // The text the Missions tab is searched for; empty leaves the search.

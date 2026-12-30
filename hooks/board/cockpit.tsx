@@ -1,5 +1,4 @@
 import type {
-  AgentsJson,
   BoardContext,
   ErrorJson,
   QuotaMetered,
@@ -124,37 +123,6 @@ const promoPill = (event: Promo, now: number) => {
 
 export const thousands = (tokens: number) =>
   tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens)
-
-export const family = (model: string) =>
-  /opus/i.test(model)
-    ? 'Opus'
-    : /sonnet/i.test(model)
-      ? 'Sonnet'
-      : /haiku/i.test(model)
-        ? 'Haiku'
-        : model
-
-export const FAMILY_HUE: Record<string, string> = {
-  Opus: PALETTE.violet,
-  Sonnet: PALETTE.teal,
-  Haiku: PALETTE.blue,
-}
-
-// Series cost per model family, as a share of the cost of the runs.
-export const costShares = (agents: AgentsJson) => {
-  const byFamily = new Map<string, number>()
-  for (const run of agents.runs) {
-    byFamily.set(family(run.model), (byFamily.get(family(run.model)) ?? 0) + run.cost)
-  }
-  const sum = [...byFamily.values()].reduce((one, other) => one + other, 0)
-
-  return sum > 0
-    ? [...byFamily].map(([name, cost]) => ({
-        name,
-        share: Math.round((cost / sum) * 100),
-      }))
-    : []
-}
 
 export const adviceOf = (quota: QuotaMetered) =>
   quota.advice.level === 'launch' && quota.advice.more > 0

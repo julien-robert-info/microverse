@@ -3,6 +3,7 @@
 import type { CostReading, CostRun } from '../../types/board'
 
 import { missionOfBranch, missionOfToken, type LinkAgent, type LinkRow, type LinkTree } from './link'
+import { MODEL_KEYS, modelOf, type ModelKey } from './models'
 
 export type CostInput = {
   // The runs the status script listed for the report or for the last days.
@@ -19,6 +20,8 @@ export type CostInput = {
 
 export type Spend = {
   cents: number
+  // The same cents by model family: they add up to `cents`.
+  models: Record<ModelKey, number>
   runs: CostRun[]
   // Milliseconds of agent time.
   time: number
@@ -99,16 +102,33 @@ const attribute = (agent: LinkAgent, missions: Missions, trees: LinkTree[]): str
 
 export const centsOf = (dollars: number) => Math.round(dollars * 100)
 
-const noSpend = (): Spend => ({ cents: 0, runs: [], time: 0, unpriced: 0 })
+// The cents of one run; none without a price.
+const priceOf = (run: CostRun) => (typeof run.cost === 'number' && Number.isFinite(run.cost) ? centsOf(run.cost) : null)
+
+const noModels = (): Spend['models'] => ({ Opus: 0, Sonnet: 0, Haiku: 0, Other: 0 })
+
+const noSpend = (): Spend => ({ cents: 0, models: noModels(), runs: [], time: 0, unpriced: 0 })
 
 const add = (spend: Spend, run: CostRun) => {
   spend.runs.push(run)
-  spend.time += run.ended - run.started
-  if (run.cost === null) {
+  // A run whose times are garbled adds no time, never NaN.
+  spend.time += Math.max(0, run.ended - run.started) || 0
+  const cents = priceOf(run)
+  if (cents === null) {
     spend.unpriced += 1
   } else {
-    spend.cents += centsOf(run.cost)
+    spend.cents += cents
+    spend.models[modelOf(run.model)] += cents
   }
+}
+
+export const spendOf = (runs: CostRun[]): Spend => {
+  const spend = noSpend()
+  for (const run of runs) {
+    add(spend, run)
+  }
+
+  return spend
 }
 
 export const splitCosts = ({ live, reading, rows, stems, trees, briefs }: CostInput): CostSplit => {
@@ -138,9 +158,9 @@ export const splitCosts = ({ live, reading, rows, stems, trees, briefs }: CostIn
       byMission.set(mission, spend)
     }
     add(spend, run)
-    totalCents += run.cost === null ? 0 : centsOf(run.cost)
+    totalCents += priceOf(run) ?? 0
   }
-  const listed = reading.runs.reduce((sum, run) => sum + (run.cost === null ? 0 : centsOf(run.cost)), 0)
+  const listed = reading.runs.reduce((sum, run) => sum + (priceOf(run) ?? 0), 0)
   const olderCents = Math.max(0, centsOf(reading.total) - listed)
   const countedIn = new Map<string, string>()
   for (const stem of missions.historyIds) {
@@ -159,6 +179,13 @@ export const runsWord = (count: number) => `${count} ${count === 1 ? 'run' : 'ru
 
 export const joinSpend = (spends: Spend[]): Spend => ({
   cents: spends.reduce((sum, one) => sum + one.cents, 0),
+  models: spends.reduce((sum, one) => {
+    for (const key of MODEL_KEYS) {
+      sum[key] += one.models[key]
+    }
+
+    return sum
+  }, noModels()),
   runs: spends.flatMap(one => one.runs),
   time: spends.reduce((sum, one) => sum + one.time, 0),
   unpriced: spends.reduce((sum, one) => sum + one.unpriced, 0),

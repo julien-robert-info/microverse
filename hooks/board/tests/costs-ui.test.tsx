@@ -64,6 +64,8 @@ type Scene = {
   live?: ReturnType<typeof agentRun>[]
   isStatusBroken?: boolean
   isCut?: boolean
+  // What `agent.list` answers.
+  roster?: { id: string; type: string; description: string; status: string }[]
 }
 
 const world = (on: Kit[1], scene: Scene) => {
@@ -85,6 +87,7 @@ const world = (on: Kit[1], scene: Scene) => {
     calls: [] as string[][],
     // The time each of them is given.
     timeouts: [] as (number | undefined)[],
+    logs: [] as string[],
     gate: Promise.resolve() as Promise<unknown>,
     hold() {
       let release = () => {}
@@ -142,11 +145,15 @@ const world = (on: Kit[1], scene: Scene) => {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.panes', () => ({ value: [{ id: 'microverse-board' }] as never }))
   on('ui.status', () => ({ value: undefined }))
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_, e) => {
+    seen.logs.push(e.text)
+
+    return { value: undefined }
+  })
   on('session.usage', () => ({
     value: { startedAt: 0, context: { window: 200_000, percent: 1 }, rateLimits: [] },
   }))
-  on('agent.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: (scene.roster ?? []) as never }))
   on('process.run', async (_, e) => {
     if (e.argv[1]?.endsWith('orch-usage') === true && e.argv.includes('--agents')) {
       seen.calls.push([...e.argv])
@@ -568,5 +575,83 @@ test('a reading given 20 s whose output is cut says so', async ($, on) => {
   expect(seen.timeouts).toEqual([20_000])
   expect(await shows(ui, /^Costs not read: output cut: too long to read$/)).toBe(true)
   expect(await shows(ui, /Total \$|Cost not recorded/)).toBe(false)
+  await ui.unmount()
+})
+
+const WHERE = /^\$[\d.]+ .* · .*(since|last 7 days)/
+const noteOf = async (ui: Mounted) => (await textsOf(ui)).filter(text => WHERE.test(text))
+
+test('the two folds are closed under the total line, and hidden while searching', async ($, on) => {
+  const live = [agentRun('a1', 'E1 build', 1)]
+  const { seen, ui, press } = await open($, on, { costs: listed(RUNS), live })
+
+  // Who runs when is there without the costs loaded, and reads nothing.
+  expect(await has(ui, 'costs:fold:lanes')).toBe(true)
+  expect(await has(ui, 'lane:a1')).toBe(false)
+  await press('costs:fold:lanes')
+  expect(await has(ui, 'lane:a1')).toBe(true)
+  expect(seen.calls).toEqual([])
+
+  expect(await has(ui, 'costs:fold:where')).toBe(true)
+  expect(await has(ui, 'costs:open:E1')).toBe(false)
+  const words = (await textsOf(ui)).join('\n')
+  expect(words.indexOf('the last 90 minutes')).toBeLessThan(words.indexOf('feat/one'))
+
+  await ui.input({ key: 'mission:search', text: 'E1', kind: 'change' })
+  await settle()
+  expect(await has(ui, 'costs:fold:where')).toBe(false)
+  expect(await has(ui, 'costs:fold:lanes')).toBe(false)
+  await ui.unmount()
+})
+
+test('the breakdown is the live split until the costs are loaded, then theirs alone', async ($, on) => {
+  const { ui, press } = await open($, on, { costs: listed(RUNS), live: [agentRun('a9', 'E1 build', 1)] })
+  await press('costs:fold:where')
+
+  expect(await noteOf(ui)).toEqual(['$1.00 · 1 run · last 7 days'])
+  expect(await labelOf(ui, 'open:E1')).toContain(' · $1.00')
+
+  await press('costs:load')
+  expect(await noteOf(ui)).toEqual(['$4.75 · 4 runs · since Nov 29'])
+  expect(await labelOf(ui, 'costs:loose')).toContain('Total $4.75 · attributed $4.50 · Not attributed $0.25')
+  expect(await labelOf(ui, 'open:E1')).toContain(' · $2.50')
+  const rest = await ui.find({ key: 'costs:row:unattributed' })
+  expect(wordsIn(rest as Node)).toContain('$0.25')
+  await ui.unmount()
+})
+
+test('a mission is opened from the list and from the breakdown, each closed back to its row', async ($, on) => {
+  const { seen, ui, press } = await open($, on, { costs: listed(RUNS), live: [agentRun('a1', 'E1 build', 1)] })
+  await press('costs:fold:where')
+  const after = async (key: string) => {
+    seen.logs.length = 0
+    await press(key)
+    await seen.clock.advance(100)
+    await settle()
+
+    // No surface scrolls under a test: the target is read in the refusal.
+    return seen.logs.flatMap(line => /scroll to (\S+) failed/.exec(line)?.[1] ?? [])
+  }
+
+  for (const key of ['open:E1', 'costs:open:E1']) {
+    expect(await has(ui, key)).toBe(true)
+    expect(await after(key)).toContain('detail')
+    expect(await has(ui, 'detail:close')).toBe(true)
+    expect(await after('detail:close')).toEqual([key])
+    expect(await has(ui, 'detail:close')).toBe(false)
+  }
+  await ui.unmount()
+})
+
+test('the agent detail says a live run has no price', async ($, on) => {
+  const { ui, press } = await open($, on, {
+    costs: listed(RUNS),
+    live: [{ ...agentRun('a1', 'tidy the tests', null), tokens: { input: 1, write5m: 0, write1h: 0, read: 0, output: 1 } } as never],
+    roster: [{ id: 'a1', type: 'microverse:morty', description: 'tidy the tests', status: 'running' }],
+  })
+  await press('tab:cockpit')
+  await press('agent:open:a1')
+
+  expect(await textsOf(ui)).toContain('no price')
   await ui.unmount()
 })

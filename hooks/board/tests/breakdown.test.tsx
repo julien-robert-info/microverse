@@ -1,0 +1,242 @@
+import { expect, test } from 'claude-code/testing'
+
+import type { BoardData } from '../../../types/board'
+import { laneOf, productivityOf, renderBreakdown, spendRows } from '../breakdown'
+import { lookFor } from '../kit'
+import { breakdownOf } from '../missions'
+import {
+  COLUMNS,
+  HOUR,
+  MINUTE,
+  NOW,
+  SURFACES,
+  all,
+  boardOf,
+  byKey,
+  fake,
+  keyOf,
+  kids,
+  texts,
+  type Node,
+  type Scene,
+} from './scene'
+
+const openBoard = (scene: Scene = {}): BoardData => {
+  const board = boardOf(scene)
+
+  return { ...board, view: { ...board.view, toggled: ['costs:where', 'costs:lanes'] } }
+}
+
+const drawBoard = (
+  surface: (typeof SURFACES)[number],
+  board: BoardData,
+  columns = COLUMNS,
+  isUnread = false,
+) =>
+  ({
+    type: 'Box',
+    children: renderBreakdown(
+      { ui: fake(surface), board, columns, actions: {} as never, look: lookFor(surface, 'dark') } as never,
+      isUnread,
+    ),
+  }) as Node
+
+const draw = (surface: (typeof SURFACES)[number], scene: Scene = {}, columns = COLUMNS) =>
+  drawBoard(surface, openBoard(scene), columns)
+
+const rowsOf = (board: BoardData) => spendRows(board, breakdownOf(board)!)
+const productivity = (scene: Scene) => productivityOf(openBoard(scene), breakdownOf(openBoard(scene))!)
+
+// The listed runs, and a total that goes beyond them when `total` says so.
+const withTotal = (board: BoardData, total: number): BoardData => {
+  const status = board.heavy!.status!.value as { agents: { total: { cost: number } } }
+  status.agents.total.cost = total
+
+  return board
+}
+
+for (const surface of SURFACES) {
+  test(`T1 the table sums cost per model, orders by cost, unattributed last (${surface})`, async () => {
+    const rows = rowsOf(openBoard())
+
+    expect(rows.map(one => one.key)).toEqual(['mission:E2', 'mission:E1', 'mission:E3', 'unattributed'])
+    expect(rows.map(one => one.total)).toEqual([600, 500, 50, 50])
+    expect(rows[1].spend.models).toEqual({ Opus: 400, Sonnet: 100, Haiku: 0, Other: 0 })
+    expect(rows[3].spend.models).toMatchObject({ Opus: 30, Haiku: 20 })
+    // 800 read of 1,000 input tokens; the output is counted in the tokens only.
+    expect(rows[1].cache).toBe(80)
+    expect(rows[1].tokens).toBe(1200)
+    expect(rows[0].cache).toBe(25)
+
+    const tree = draw(surface)
+    const own = (key: string) => texts(byKey(tree, `costs:row:${key}`)!)
+    expect(own('mission:E1')).toEqual(expect.arrayContaining(['$4.00', '$1.00', '$5.00', '1k', '80 %']))
+    expect(own('mission:E2')).toEqual(expect.arrayContaining(['$6.00', '25 %']))
+    expect(own('unattributed')).toEqual(expect.arrayContaining(['Not attributed', '$0.50', '2 runs']))
+    const order = all(tree)
+      .map(keyOf)
+      .filter(key => key.startsWith('costs:row:'))
+    expect(order).toEqual([
+      'costs:row:mission:E2',
+      'costs:row:mission:E1',
+      'costs:row:mission:E3',
+      'costs:row:unattributed',
+    ])
+    // The runs of the rest are listed by the total line, not here.
+    expect(texts(tree).join(' ')).not.toContain('misc one')
+    // Two finished missions (merged, to merge): (5 + 6) / 2.
+    expect(texts(byKey(tree, 'costs:tile:finished')!)).toContain('2')
+    expect(texts(byKey(tree, 'costs:tile:per-mission')!)).toContain('$5.50')
+    expect(texts(byKey(tree, 'costs:tile:time')!)).toContain('6 runs')
+  })
+
+  test(`T2 no finished mission gives a dash, not a division (${surface})`, async () => {
+    const tree = draw(surface, {
+      isFinishing: false,
+      runs: [{ id: 'c1', model: 'claude-haiku-4', description: 'E3 task', cost: 0.5 }],
+    })
+
+    expect(texts(byKey(tree, 'costs:tile:finished')!)).toContain('0')
+    expect(texts(byKey(tree, 'costs:tile:per-mission')!)).toContain('–')
+    // No cache token at all.
+    expect(texts(byKey(tree, 'costs:tile:cache')!)).toContain('–')
+    expect(texts(tree).join(' ')).not.toMatch(/NaN|Infinity/)
+  })
+
+  test(`T3 an empty quota history leaves the breakdown whole (${surface})`, async () => {
+    const tree = draw(surface, { history: [] })
+
+    expect(byKey(tree, 'costs:row:mission:E2')).toBeDefined()
+    expect(texts(byKey(tree, 'costs:tile:time')!)).toContain('6 runs')
+  })
+
+  test(`E33k-T5 finished missions with no listed run give a dash (${surface})`, async () => {
+    // E1 (merged) and E2 (to merge) are finished; the only run is E3's.
+    const scene = { runs: [{ id: 'c1', model: 'claude-haiku-4', description: 'E3 task', cost: 0.5 }] }
+
+    expect(productivity(scene)).toMatchObject({ finished: 2, perMission: null })
+    const tile = texts(byKey(draw(surface, scene), 'costs:tile:per-mission')!)
+    expect(tile).toContain('–')
+    expect(tile.join(' ')).not.toContain('$')
+  })
+
+  test(`E33k-T6 only finished missions with a costed run make the average (${surface})`, async () => {
+    const scene = {
+      runs: [
+        { id: 'b1', model: 'claude-sonnet-4', description: 'E2 task', cost: 6 },
+        { id: 'a2', model: 'claude-opus-4', description: 'E1 review', cost: 0 },
+      ],
+    }
+
+    // E1 and E2 are finished; E1 has no costed run.
+    expect(productivity(scene)).toMatchObject({ finished: 2, perMission: 600 })
+    expect(texts(byKey(draw(surface, scene), 'costs:tile:per-mission')!)).toContain('$6.00')
+  })
+
+  test(`T5 a run still going reaches now in the lanes (${surface})`, async () => {
+    const tree = draw(surface, {
+      runs: [
+        { id: 'g1', model: 'claude-opus-4', description: 'E2 task', cost: 1, started: NOW - 30 * MINUTE, ended: NOW - 10 * MINUTE, finished: false },
+        { id: 'g2', model: 'claude-opus-4', description: 'E2 task', cost: 1, started: NOW - 60 * MINUTE, ended: NOW - 40 * MINUTE },
+      ],
+    })
+    const track = byKey(tree, 'lane:track:g1')!
+    const widths = (key: string) => kids(byKey(tree, key)!).map(one => one.props?.width as number)
+    const total = track.props?.width as number
+    const end = (key: string) => widths(key).reduce((sum, one) => sum + one, 0)
+
+    expect(end('lane:track:g1')).toBe(total)
+    // Started 30 minutes ago: it begins two thirds of the way along the 90 minutes.
+    expect(Math.abs((byKey(tree, 'lane:gap:g1')?.props?.width as number) - total * (60 / 90))).toBeLessThanOrEqual(1)
+    // A finished run stops where it ended: 40 minutes ago.
+    expect(end('lane:track:g2')).toBeLessThan(total)
+    expect(laneOf({ started: NOW - 30 * MINUTE, ended: NOW - 10 * MINUTE }, true, NOW, 90)).toEqual({
+      offset: 60,
+      length: 30,
+    })
+    expect(laneOf({ started: NOW + MINUTE, ended: NOW + 2 * MINUTE }, true, NOW, 90)).toBeNull()
+  })
+
+  test(`T6 a run older than 90 minutes is not in the lanes but is in the table (${surface})`, async () => {
+    const tree = draw(surface, {
+      runs: [
+        { id: 'o1', model: 'claude-opus-4', description: 'E2 task', cost: 2.5, started: NOW - 3 * HOUR, ended: NOW - 2 * HOUR },
+        { id: 'n1', model: 'claude-opus-4', description: 'E2 task', cost: 1, started: NOW - 20 * MINUTE, ended: NOW - 5 * MINUTE },
+      ],
+    })
+
+    expect(byKey(tree, 'lane:o1')).toBeUndefined()
+    expect(byKey(tree, 'lane:n1')).toBeDefined()
+    expect(texts(byKey(tree, 'costs:row:mission:E2')!)).toContain('$3.50')
+    expect(texts(byKey(tree, 'costs:tile:time')!)).toContain('2 runs')
+  })
+
+  test(`model parts plus older runs equal the total in cents, an unpriced run said (${surface})`, async () => {
+    const board = withTotal(
+      openBoard({
+        runs: [
+          { id: 'a1', model: 'claude-opus-4', description: 'E1 task', cost: 0.333 },
+          { id: 'a2', model: 'claude-sonnet-4', description: 'E1 review', cost: 0.111 },
+          { id: 'b1', model: 'mystery-1', description: 'E2 task', cost: 0.075 },
+          { id: 'b2', model: 'mystery-2', description: 'E2 review', cost: null },
+          { id: 'x1', model: 'claude-haiku-4', description: 'misc', cost: 0.0149 },
+        ],
+      }),
+      2,
+    )
+    const split = breakdownOf(board)!
+    const rows = rowsOf(board)
+    const parts = rows.map(row => Object.values(row.spend.models).reduce((sum, one) => sum + one, row.olderCents))
+
+    expect(parts).toEqual(rows.map(row => row.total))
+    expect(rows.reduce((sum, row) => sum + row.total, 0)).toBe(split.totalCents)
+    expect(split.totalCents).toBe(200)
+
+    const tree = drawBoard(surface, board, 120)
+    const own = (key: string) => texts(byKey(tree, `costs:row:${key}`)!).join(' ')
+    expect(own('mission:E2')).toContain('1 run without a price')
+    expect(own('mission:E2')).not.toContain('$0.00')
+    // The older runs have no model: a part of their own, and no run listed for them.
+    expect(own('unattributed')).toContain('older runs $1.47, no model')
+    const bar = texts(byKey(tree, 'costs:models')!).join(' ')
+    for (const part of ['Opus $0.33', 'Sonnet $0.11', 'Haiku $0.01', 'Other $0.08', 'Older runs $1.47']) {
+      expect(bar).toContain(part)
+    }
+    expect(bar).toContain('1 run without a price, not in the bar')
+    expect(texts(tree).join(' ')).toContain('$2.00 · 1 run without a price · 5 runs and older runs')
+  })
+
+  test(`a mission with no priced run shows no amount (${surface})`, async () => {
+    const tree = draw(surface, { runs: [{ id: 'b1', model: 'mystery', description: 'E2 task', cost: null }] }, 120)
+    const own = texts(byKey(tree, 'costs:row:mission:E2')!)
+
+    expect(own).toContain('no price')
+    expect(own.join(' ')).not.toContain('$')
+  })
+
+  test(`no key is drawn twice with both folds open, and narrow rows stack (${surface})`, async () => {
+    const runs = [
+      { id: 'b1', model: 'claude-sonnet-4', description: 'E2 task', cost: 1, started: NOW - 20 * MINUTE },
+      { id: 'x1', model: 'mystery', description: 'misc', cost: 1, started: NOW - 20 * MINUTE },
+    ]
+    for (const columns of [48, 77, 120, 160]) {
+      const tree = draw(surface, { runs }, columns)
+      const keys = all(tree)
+        .filter(one => one.type === 'Button')
+        .map(keyOf)
+
+      expect(keys).toEqual([...new Set(keys)])
+      expect(all(tree).filter(one => keyOf(one) === 'costs:row:mission:E2')).toHaveLength(1)
+      expect(texts(tree).includes('Tokens')).toBe(columns >= 120)
+    }
+  })
+
+  test(`closed folds draw their title only, and unread git hides the states (${surface})`, async () => {
+    const closed = drawBoard(surface, boardOf({ runs: [] }))
+    expect(byKey(closed, 'costs:table')).toBeUndefined()
+
+    const unread = drawBoard(surface, openBoard(), 120, true)
+    expect(texts(unread).join(' ')).not.toMatch(/To merge|Merged/)
+    expect(texts(byKey(unread, 'costs:tile:finished')!)).toContain('–')
+  })
+}
