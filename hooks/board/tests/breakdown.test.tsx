@@ -231,12 +231,45 @@ for (const surface of SURFACES) {
     }
   })
 
-  test(`closed folds draw their title only, and unread git hides the states (${surface})`, async () => {
-    const closed = drawBoard(surface, boardOf({ runs: [] }))
-    expect(byKey(closed, 'costs:table')).toBeUndefined()
+  test(`closed folds draw their title only (${surface})`, async () => {
+    const scene = {
+      runs: [{ id: 'b1', model: 'claude-opus-4', description: 'E2 task', cost: 1, started: NOW - 20 * MINUTE, ended: NOW - 5 * MINUTE }],
+    }
+    const drawn = (board: BoardData) => all(drawBoard(surface, board)).map(keyOf)
+    const inside = /^(costs:(table|models|facts|row:)|lane:)/
+
+    expect(drawn(openBoard(scene)).filter(key => inside.test(key)).length).toBeGreaterThan(0)
+    const closed = drawn(boardOf(scene))
+    expect(closed).toEqual(expect.arrayContaining(['costs:fold:where', 'costs:fold:lanes']))
+    expect(closed.filter(key => inside.test(key))).toEqual([])
+  })
+
+  test(`the rows say their state once git is read, not before (${surface})`, async () => {
+    const read = drawBoard(surface, openBoard(), 120)
+    expect(texts(byKey(read, 'costs:row:mission:E1')!)).toContain('Merged')
+    expect(texts(byKey(read, 'costs:row:mission:E2')!)).toContain('To merge')
 
     const unread = drawBoard(surface, openBoard(), 120, true)
     expect(texts(unread).join(' ')).not.toMatch(/To merge|Merged/)
     expect(texts(byKey(unread, 'costs:tile:finished')!)).toContain('–')
+  })
+
+  test(`at 48 and 77 columns the long texts wrap or are cut (${surface})`, async () => {
+    const runs = [
+      { id: 'b1', model: 'claude-opus-4', description: 'E2 task', cost: 0.5 },
+      { id: 'b2', model: 'mystery', description: 'E2 review', cost: null },
+      { id: 'x1', model: 'claude-haiku-4', description: 'misc', cost: 0.1 },
+    ]
+    for (const columns of [48, 77]) {
+      const tree = drawBoard(surface, withTotal(openBoard({ runs }), 2), columns)
+      const wrapOf = (words: string) =>
+        all(tree)
+          .filter(one => one.type === 'Text' && texts(one).join('').includes(words))
+          .map(one => one.props?.wrap)
+
+      expect(wrapOf('$2.00 · ')).toEqual(['wrap'])
+      expect(wrapOf('older runs $1.40, no model')).toEqual(['wrap'])
+      expect(wrapOf('Older runs $1.40 (')).toEqual(['truncate'])
+    }
   })
 }
