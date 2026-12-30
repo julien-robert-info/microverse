@@ -33,6 +33,8 @@ export type CostSplit = {
   loose: Spend
   // What the script totalled beyond the runs it listed.
   olderCents: number
+  // History missions whose runs go to a table mission that has some.
+  countedIn: Map<string, string>
   totalCents: number
 }
 
@@ -52,20 +54,35 @@ const missionsOf = (rows: LinkRow[], stems: string[]): Missions => {
   return { table, tableIds, historyIds: new Set(stems.filter(stem => !tableIds.has(stem))) }
 }
 
+const partsIn = (word: string, ids: Set<string>) =>
+  word.split('-').filter(Boolean).flatMap(part => missionOfToken(part, ids) ?? [])
+
+// The hyphenated Id a word is a sub-lot of: `E50-M2a` gives `E50-M2`.
+const hyphenStemOf = (word: string, ids: Set<string>): string | null => {
+  const at = word.lastIndexOf('-') + 1
+  const head = word.slice(0, at)
+  const lasts = new Set([...ids].filter(id => id.startsWith(head)).map(id => id.slice(at)))
+  const last = at === 0 ? null : missionOfToken(word.slice(at), lasts)
+
+  return last === null ? null : `${head}${last}`
+}
+
 // A hyphenated word such as `E33m-M13` is looked up in the table first, part by
 // part: the history mission of that very name comes after its table mission.
 const missionsOfWord = (word: string, { tableIds, historyIds }: Missions): string[] => {
   if (tableIds.has(word)) {
     return [word]
   }
-  const parts = word.split('-').filter(Boolean)
-  const within = (ids: Set<string>) => parts.flatMap(part => missionOfToken(part, ids) ?? [])
-  const inTable = within(tableIds)
+  const inTable = partsIn(word, tableIds)
   if (inTable.length > 0) {
     return inTable
   }
+  if (historyIds.has(word)) {
+    return [word]
+  }
+  const stem = hyphenStemOf(word, historyIds)
 
-  return historyIds.has(word) ? [word] : within(historyIds)
+  return stem === null ? partsIn(word, historyIds) : [stem]
 }
 
 const attribute = (agent: LinkAgent, missions: Missions, trees: LinkTree[]): string | null => {
@@ -95,8 +112,16 @@ const add = (spend: Spend, run: CostRun) => {
 }
 
 export const splitCosts = ({ live, reading, rows, stems, trees, briefs }: CostInput): CostSplit => {
-  // By agent Id, the live run over the one read: each run counts once.
-  const runs = new Map([...reading.runs, ...live].map(run => [run.agentId, run]))
+  // Each agent counts once. A list that starts at a date holds only the end of
+  // a run that straddles it, so the copy with the most requests is kept, the
+  // live one on a tie. A live run older than the period read is not part of it.
+  const runs = new Map(reading.runs.map(run => [run.agentId, run]))
+  for (const run of live) {
+    const read = runs.get(run.agentId)
+    if (run.ended >= reading.since && !(read !== undefined && read.requests > run.requests)) {
+      runs.set(run.agentId, run)
+    }
+  }
   const missions = missionsOf(rows, stems)
   const byMission = new Map<string, Spend>()
   const loose = noSpend()
@@ -117,8 +142,15 @@ export const splitCosts = ({ live, reading, rows, stems, trees, briefs }: CostIn
   }
   const listed = reading.runs.reduce((sum, run) => sum + (run.cost === null ? 0 : centsOf(run.cost)), 0)
   const olderCents = Math.max(0, centsOf(reading.total) - listed)
+  const countedIn = new Map<string, string>()
+  for (const stem of missions.historyIds) {
+    const [parent, ...others] = new Set(partsIn(stem, missions.tableIds))
+    if (parent !== undefined && others.length === 0 && byMission.has(parent)) {
+      countedIn.set(stem, parent)
+    }
+  }
 
-  return { since: reading.since, byMission, loose, olderCents, totalCents: totalCents + olderCents }
+  return { since: reading.since, byMission, loose, olderCents, countedIn, totalCents: totalCents + olderCents }
 }
 
 export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`

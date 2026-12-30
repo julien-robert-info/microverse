@@ -63,6 +63,7 @@ type Scene = {
   // The runs the status script lists.
   live?: ReturnType<typeof agentRun>[]
   isStatusBroken?: boolean
+  isCut?: boolean
 }
 
 const world = (on: Kit[1], scene: Scene) => {
@@ -82,6 +83,8 @@ const world = (on: Kit[1], scene: Scene) => {
     root: ROOT,
     // The orch-usage calls, as argument lists.
     calls: [] as string[][],
+    // The time each of them is given.
+    timeouts: [] as (number | undefined)[],
     gate: Promise.resolve() as Promise<unknown>,
     hold() {
       let release = () => {}
@@ -147,7 +150,11 @@ const world = (on: Kit[1], scene: Scene) => {
   on('process.run', async (_, e) => {
     if (e.argv[1]?.endsWith('orch-usage') === true && e.argv.includes('--agents')) {
       seen.calls.push([...e.argv])
+      seen.timeouts.push((e as { init?: { timeoutMs?: number } }).init?.timeoutMs)
       await seen.gate
+      if (scene.isCut === true) {
+        return { value: { ...output('{"v":1,"runs":[').value, isStdoutTruncated: true } }
+      }
 
       return typeof seen.costs === 'string'
         ? output(JSON.stringify({ error: seen.costs }), 1)
@@ -434,5 +441,59 @@ test('C9 a run both listed live and read counts once, the live one', async ($, o
 
   expect(await labelOf(ui, 'open:E1')).toContain(' · $3.00')
   expect(await shows(ui, /^Total \$3\.00 · attributed \$3\.00 · /)).toBe(true)
+  await ui.unmount()
+})
+
+test('a sub-mission counted in its table mission says so, in the list and its detail', async ($, on) => {
+  const { seen, ui, press } = await open($, on, { costs: listed(RUNS) })
+  for (const id of ['E1a', 'E6a']) {
+    seen.files[`${ROOT}/notes/${id}.md`] = `# ${id} part\n\nMerged: 2222222, 2026-01-02\n`
+  }
+  await seen.clock.advance(60_000)
+  await settle()
+  await press('costs:load')
+
+  expect(await labelOf(ui, 'open:E1a')).toContain(' · Cost counted in E1')
+  // E6 got no run: nothing to point to.
+  expect(await labelOf(ui, 'open:E6a')).toContain(' · Cost not recorded')
+
+  await press('open:E1a')
+  expect(await shows(ui, /· Cost counted in E1$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('the list and the detail side by side each have their own Retry', async ($, on) => {
+  const { seen, ui, press } = await open($, on, { costs: 'boom' }, 'desktop', 200)
+  await press('costs:load')
+  await press('open:E1')
+  expect((await textsOf(ui)).filter(text => text === 'Costs not read: boom')).toHaveLength(2)
+
+  await press('costs:retry')
+  await press('costs:retry:detail')
+  expect(seen.calls).toHaveLength(3)
+  await ui.unmount()
+})
+
+test('loaded costs change neither the Runs tab nor the state of a mission', async ($, on) => {
+  const { ui, press } = await open($, on, { costs: listed(RUNS) })
+  await press('open:E1')
+  await press('mission:tab:runs:E1')
+  const row = await labelOf(ui, 'open:E1')
+  const tab = await labelOf(ui, 'mission:tab:runs:E1')
+  await press('costs:load')
+
+  expect(await labelOf(ui, 'open:E1')).toBe(`${row} · $1.50`)
+  expect(await labelOf(ui, 'mission:tab:runs:E1')).toBe(tab)
+  expect(await shows(ui, /morty /)).toBe(false)
+  await ui.unmount()
+})
+
+test('a reading given 20 s whose output is cut says so', async ($, on) => {
+  const { seen, ui, press } = await open($, on, { costs: listed(RUNS), isCut: true })
+  await press('costs:load')
+
+  expect(seen.timeouts).toEqual([20_000])
+  expect(await shows(ui, /^Costs not read: output cut: too long to read$/)).toBe(true)
+  expect(await shows(ui, /Total \$|Cost not recorded/)).toBe(false)
   await ui.unmount()
 })

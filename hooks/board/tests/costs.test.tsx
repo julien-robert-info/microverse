@@ -65,7 +65,7 @@ test('what the total has beyond the listed runs is kept as older runs', async ()
   expect(sumOf(costs)).toBe(104)
 })
 
-test('the same agent in both sources counts once, the live run winning', async () => {
+test('the same agent in both sources counts once, the live run winning a tie', async () => {
   const costs = split([run('a1', 'E33 work', 2), run('a2', 'E34 work', 3)], {
     live: [run('a1', 'E34 work', 2.5), run('a3', 'E33 work', 4)],
   })
@@ -147,4 +147,52 @@ test('a run without a price is said and never counted as free', async () => {
   expect(costs.totalCents).toBe(150)
   expect(mixed?.time).toBe(120_000)
   expect(centsOf(0.1 + 0.2)).toBe(30)
+})
+
+const ids = (costs: CostSplit, id: string) => costs.byMission.get(id)?.runs.map(one => one.agentId)
+
+test('the same agent listed in part keeps the run with the most requests', async () => {
+  const whole = { ...run('a1', 'E33 work', 5), requests: 40 }
+  const tail = { ...run('a1', 'E33 work', 1), requests: 8 }
+  const newer = { ...run('a2', 'E34 work', 3), requests: 12 }
+  const older = { ...run('a2', 'E34 work', 2), requests: 9 }
+  const costs = split([whole, older], { live: [tail, newer] })
+
+  expect(cents(costs, 'E33')).toBe(500)
+  expect(cents(costs, 'E34')).toBe(300)
+  expect(costs.totalCents).toBe(800)
+  expect(sumOf(costs)).toBe(800)
+})
+
+test('a sub-lot of a hyphenated history mission goes to it, the table first', async () => {
+  const runs = [run('a1', 'E33m-M13a build'), run('a2', 'E50-M2a work'), run('a3', 'E50-M21 work')]
+  const stems = ['E33', 'E33m', 'E33m-M13', 'E50-M2']
+  const gone = split(runs, { rows: [row('E34')], stems })
+  const listed = split(runs, { rows: [row('E33')], stems })
+
+  expect(ids(gone, 'E33m-M13')).toEqual(['a1'])
+  expect(ids(gone, 'E50-M2')).toEqual(['a2'])
+  expect(gone.loose.runs.map(one => one.agentId)).toEqual(['a3'])
+  expect(ids(listed, 'E33')).toEqual(['a1'])
+})
+
+test('a history mission says which table mission takes its runs, once that one has some', async () => {
+  const stems = ['E33j', 'E33m-M13', 'E34a', 'E60']
+  const costs = split([run('a1', 'E33j build')], { stems })
+
+  expect([...costs.countedIn]).toEqual([
+    ['E33j', 'E33'],
+    ['E33m-M13', 'E33'],
+  ])
+})
+
+test('a live run ended before the period read is left out of the split and the total', async () => {
+  const at = (agentId: string, ended: number) => ({ ...run(agentId, 'E33 work', 3), started: ended - 1000, ended })
+  const costs = split([], {
+    reading: { since: 10_000, runs: [], total: 0, briefs: {} },
+    live: [at('a1', 9_999), at('a2', 10_000)],
+  })
+
+  expect(ids(costs, 'E33')).toEqual(['a2'])
+  expect(costs.totalCents).toBe(300)
 })

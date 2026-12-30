@@ -14,6 +14,7 @@ import {
 import { runsWord, spendWords } from './costs'
 import {
   captionOf,
+  costWords,
   costsNotice,
   gitReading,
   historyFacts,
@@ -435,7 +436,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
     split === null || (view !== undefined && !isOneMission(board, view))
       ? null
       : spend === undefined
-        ? ['Cost not recorded']
+        ? [costWords(split, id ?? '')]
         : [
             spendWords(spend),
             `${minutes(spend.time)} of agent time`,
@@ -513,7 +514,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
         <Text {...roleProps(ui, 'caption')} wrap="wrap">
           {facts.join(' · ')}
         </Text>
-        {costsNotice(context)}
+        {costsNotice(context, 'costs:retry:detail')}
       </Box>
       {view !== undefined && (
         <Box flexDirection="row" flexWrap="wrap" gap={1} minWidth={0}>

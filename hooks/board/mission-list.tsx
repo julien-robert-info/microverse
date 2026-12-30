@@ -390,12 +390,17 @@ export const isOneMission = (board: BoardData, view: MissionView) =>
 export const costWords = (split: CostSplit, id: string) => {
   const spend = split.byMission.get(id)
 
-  return spend === undefined ? 'Cost not recorded' : spendWords(spend)
+  if (spend !== undefined) {
+    return spendWords(spend)
+  }
+  const parent = split.countedIn.get(id)
+
+  return parent === undefined ? 'Cost not recorded' : `Cost counted in ${parent}`
 }
 
 // The reading under way, or why the last one failed. The last good figures stay
 // drawn beside either.
-export const costsNotice = ({ ui, board, actions }: BoardContext) => {
+export const costsNotice = ({ ui, board, actions }: BoardContext, retryKey = 'costs:retry') => {
   const { Box, Text } = ui
   const costs = board.costs
   if (costs?.isLoading === true) {
@@ -410,7 +415,7 @@ export const costsNotice = ({ ui, board, actions }: BoardContext) => {
       <Text {...roleProps(ui, 'secondary')} wrap="wrap">
         {`Costs not read: ${costs.error}`}
       </Text>
-      {Action(ui, { keyName: 'costs:retry', label: 'Retry', onPress: () => actions.loadCosts() })}
+      {Action(ui, { keyName: retryKey, label: 'Retry', onPress: () => actions.loadCosts() })}
     </Box>
   )
 }
