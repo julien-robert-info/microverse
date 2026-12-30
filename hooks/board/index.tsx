@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type {
+  History,
   Activity,
   AnswerPick,
   AnswerState,
@@ -24,7 +25,7 @@ import type {
 import { safeBranch } from './brief'
 import { DETAIL_KEY, renderCockpit } from './cockpit'
 import { lookFor, readTheme } from './kit'
-import { readFacts, readMissions } from './notes'
+import { readFacts, readHistory, readMissions, readOpened } from './notes'
 import { ownTreeOf } from './link'
 import { keepLast } from './redraw'
 import {
@@ -148,6 +149,10 @@ const hubAtom = atom(
   { status: null, readAt: null, error: null, open: null, blocks: {}, refusal: null } as HubState,
   { shape: 'hub-1' },
 )
+// The missions of the notes, for the Missions tab.
+const historyAtom = atom({ plugin: 'microverse', key: 'history' } as const, null as History | null, {
+  shape: 'history-1',
+})
 void [checksAtom, answerAtom, outboxAtom, mainTurnAtom, talkAtom, activityAtom, settingsAtom]
 
 const PANE = 'microverse-board'
@@ -168,6 +173,7 @@ type Run = {
   cancel: (() => void) | undefined
   isHeavyRunning: boolean
   isLightRunning: boolean
+  isHistoryRunning: boolean
   lastHeavyAt: number | undefined
   isQuotaRunning: boolean
   lastQuotaAt: number | undefined
@@ -277,6 +283,7 @@ const versionsOf = async ($: EngineInterface) => {
     $.state.get({ plugin: 'microverse', key: 'quota' }),
     $.state.get({ plugin: 'microverse', key: 'talk' }),
     $.state.get({ plugin: 'microverse', key: 'mainTurn' }),
+    $.state.get({ plugin: 'microverse', key: 'history' }),
   ])
   return [...held.map(({ version }) => version), held[0].value?.at]
 }
@@ -975,6 +982,68 @@ const refreshLight = async ($: EngineInterface, run: Run, root: string) => {
   }
 }
 
+// The text of the mission whose detail is open, when the light reading has
+// none: read when the detail opens, and again once its stamp moved.
+const loadOpened = async ($: EngineInterface, root: string, isForced: boolean) => {
+  const { detail } = await read($, viewAtom)
+  if (detail?.kind !== 'mission') {
+    return
+  }
+  const { id } = detail
+  const name = `${id}.md`
+  const light = await read($, lightAtom)
+  const history = await read($, historyAtom)
+  if (history === null || light?.missions?.notes[name] !== undefined) {
+    return
+  }
+  const held = history.opened?.id === id ? history.opened : null
+  const stamp = history.notes[name]?.stamp
+  const isCurrent = held !== null && !held.isLoading && held.files[name]?.stamp === stamp
+  if ((held === null && stamp === undefined) || (!isForced && isCurrent)) {
+    return
+  }
+  // The text already on screen stays while it is read again.
+  if (held === null) {
+    await update($, historyAtom, (current: History | null) =>
+      current === null ? null : { ...current, opened: { id, isLoading: true, isMissing: false, files: {} } },
+    )
+  }
+  const opened = await readOpened($, root, id)
+  // A late answer for a mission no longer asked for is dropped.
+  await update($, historyAtom, (current: History | null) =>
+    current === null || current.opened?.id !== id ? current : { ...current, opened },
+  )
+}
+
+// One pass of the history, only while the Missions tab is shown.
+const refreshHistory = async ($: EngineInterface, run: Run, root: string) => {
+  if (run.isHistoryRunning) {
+    return
+  }
+  run.isHistoryRunning = true
+  try {
+    if ((await read($, viewAtom)).tab !== 'missions') {
+      return
+    }
+    const heavy = await read($, heavyAtom)
+    const status = heavy?.status?.value
+    const light = await read($, lightAtom)
+    const next = await readHistory(
+      $,
+      root,
+      status?.base.name ?? null,
+      status === undefined && (heavy?.failure ?? null) !== null,
+      light?.missions,
+      await read($, historyAtom),
+    )
+    // A detail opened while the pass ran keeps what it read.
+    await update($, historyAtom, (current: History | null) => ({ ...next, opened: current?.opened ?? null }))
+    await loadOpened($, root, false)
+  } finally {
+    run.isHistoryRunning = false
+  }
+}
+
 // The quota on its own, at the heavy rhythm but under its own lock: it shows
 // as soon as `orch-quota` answers.
 const refreshQuota = async (
@@ -1396,6 +1465,9 @@ const gate = async ($: EngineInterface, run: Run) => {
           await (current.mode === 'project'
             ? refreshLight($, run, current.root)
             : refreshHub($, run, current.root, false))
+          if (current.mode === 'project') {
+            await refreshHistory($, run, current.root)
+          }
         }
       })
     })
@@ -1424,6 +1496,7 @@ export const register: Register = (on, options) => {
     cancel: undefined,
     isHeavyRunning: false,
     isLightRunning: false,
+    isHistoryRunning: false,
     lastHeavyAt: undefined,
     isQuotaRunning: false,
     lastQuotaAt: undefined,
@@ -1521,6 +1594,9 @@ export const register: Register = (on, options) => {
       await (current.mode === 'project'
         ? refreshLight($, run, current.root)
         : refreshHub($, run, current.root, true))
+      if (current.mode === 'project') {
+        await refreshHistory($, run, current.root)
+      }
       opened = true
     })
 
@@ -1542,6 +1618,8 @@ export const register: Register = (on, options) => {
           refreshQuota($, run, options, current.root, false),
           refreshHeavy($, run, options, current.root, false),
         ])
+        // After the status, which names the base whose merges are read.
+        await refreshHistory($, run, current.root)
       }
     })
 
@@ -1701,6 +1779,7 @@ export const register: Register = (on, options) => {
       await read($, settingsAtom),
     ]
     const quota = await read($, quotaAtom)
+    const history = await read($, historyAtom)
     const actions: BoardActions = {
       refresh: () =>
         guarded($, 'refresh', async () => {
@@ -1713,6 +1792,7 @@ export const register: Register = (on, options) => {
               refreshHeavy($, run, options, root, true),
               ...(view.tab === 'settings' ? [readSettings($, root)] : []),
             ])
+            await refreshHistory($, run, root)
           }
         }),
       setTab: tab =>
@@ -1726,6 +1806,9 @@ export const register: Register = (on, options) => {
           }
           if (tab === 'settings') {
             await readSettings($, await $.session.root())
+          }
+          if (tab === 'missions') {
+            await refreshHistory($, run, await $.session.root())
           }
         }),
       settingsDraft: (key, raw) => guarded($, 'settings', () => settingsDraft($, key, raw)),
@@ -1741,6 +1824,9 @@ export const register: Register = (on, options) => {
         guarded($, 'detail', async () => {
           await update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id } }))
           scrollTo($, { key: DETAIL_KEY })
+          if (kind === 'mission') {
+            await loadOpened($, await $.session.root(), true)
+          }
         }),
       toggle: key =>
         update($, viewAtom, (current: View) => ({
@@ -1794,6 +1880,7 @@ export const register: Register = (on, options) => {
           light,
           heavy,
           quota,
+          history,
           view,
           checks,
           answer,
