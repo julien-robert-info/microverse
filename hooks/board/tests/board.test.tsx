@@ -260,7 +260,7 @@ const world = (
   return { seen, clock: mock.clock(on, { now: START }) }
 }
 
-test('the Cockpit and the Quota tab share the pace, the context, the series cost and the agents', async ($, on) => {
+test('the Cockpit and the Quota tab share the pace, the context and the agents, the Missions tab the series cost', async ($, on) => {
   world(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   await $.turn.complete(done())
@@ -280,6 +280,8 @@ test('the Cockpit and the Quota tab share the pace, the context, the series cost
     expect(await ui.find({ type: 'Text', text: /Room for 2 more agents/ })).toBeDefined()
     // The host's reading is newer than the pace's: both tabs show it.
     expect(await ui.find({ type: 'Text', text: /41 % used, (40 % expected|expected 40 %)/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\$4\.00 · 2 runs/ })).toBeUndefined()
+    await ui.press({ key: 'tab:missions' })
     expect(await ui.find({ type: 'Text', text: /\$4\.00 · 2 runs/ })).toBeDefined()
     await ui.press({ key: 'tab:cockpit' })
     await ui.unmount()

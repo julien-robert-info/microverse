@@ -1,12 +1,17 @@
 import type {
   AgentRun,
+  AgentsJson,
   BoardContext,
   BoardData,
+  CostReading,
+  HistoryEntry,
+  HistoryPlaces,
   MissionRow,
   NoteType,
+  OrchStatus,
 } from '../../types/board'
 import { splitCosts, type CostSplit } from './costs'
-import { MAIN_NOTES } from './history'
+import { MAIN_NOTES, mergesById, placeHistory, type PlaceInput } from './history'
 import { Avatar } from './kit'
 import { folderName, isOwnTree, linkAgent, ownTreeOf, rowOfText, type LinkTree } from './link'
 import { filesOf } from './notes'
@@ -212,8 +217,7 @@ const readViews = (board: BoardData): Views => {
     trees,
   )
   const atWork = talking === null ? others : [talking, ...others]
-  const series = status?.report?.agents ?? status?.agents ?? undefined
-  const runs = series !== undefined && 'runs' in series ? series.runs : []
+  const runs = seriesOf(status)?.runs ?? []
 
   const live = (board.light?.agents?.value ?? []).map(agent => ({
     agent,
@@ -274,6 +278,40 @@ const readViews = (board: BoardData): Views => {
   }
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// `Dec 22`, in UTC like the other dates of the Board.
+export const shortDate = (ms: number | null) =>
+  ms === null ? null : `${MONTHS[new Date(ms).getUTCMonth()]} ${new Date(ms).getUTCDate()}`
+
+// The runs the status script listed for the report or for the last days.
+export const seriesOf = (status: OrchStatus | undefined): AgentsJson | undefined => {
+  const series = status?.report?.agents ?? status?.agents ?? undefined
+
+  return series === undefined || !('runs' in series) ? undefined : series
+}
+
+const liveRunsOf = (series: AgentsJson | undefined) =>
+  (series?.runs ?? []).filter(run => typeof run === 'object' && run !== null)
+
+// What `splitCosts` attributes runs with, whatever their source.
+const splitFor = (board: BoardData, live: AgentRun[], reading: CostReading): CostSplit => {
+  const missions = board.light?.missions
+  const status = board.heavy?.status?.value
+  const lightTrees = (board.light?.worktrees?.value ?? []).filter(tree => !tree.isMain)
+
+  return splitCosts({
+    live,
+    reading,
+    rows: viewsOf(board).views.map(view => view.row),
+    stems: Object.keys(board.history?.notes ?? {})
+      .filter(name => MAIN_NOTES.test(name))
+      .map(name => name.slice(0, -3)),
+    trees: [...lightTrees, ...(status?.worktrees ?? [])].map(tree => ({ branch: tree.branch, path: tree.path })),
+    briefs: { ...reading.briefs, ...board.heavy?.missions?.briefs, ...missions?.briefs },
+  })
+}
+
 const splitByBoard = new WeakMap<BoardData, CostSplit>()
 
 // What the agents cost, mission by mission, once their costs were read. The
@@ -288,26 +326,90 @@ export const costsOf = (board: BoardData): CostSplit | null => {
   if (cached !== undefined) {
     return cached
   }
-  const missions = board.light?.missions
-  const status = board.heavy?.status?.value
-  const series = status?.report?.agents ?? status?.agents ?? undefined
-  const lightTrees = (board.light?.worktrees?.value ?? []).filter(tree => !tree.isMain)
-  const split = splitCosts({
-    live: series !== undefined && 'runs' in series ? series.runs : [],
-    reading,
-    rows: viewsOf(board).views.map(view => view.row),
-    stems: Object.keys(board.history?.notes ?? {})
-      .filter(name => MAIN_NOTES.test(name))
-      .map(name => name.slice(0, -3)),
-    trees: [...lightTrees, ...(status?.worktrees ?? [])].map(tree => ({ branch: tree.branch, path: tree.path })),
-    briefs: { ...reading.briefs, ...board.heavy?.missions?.briefs, ...missions?.briefs },
-  })
+  const split = splitFor(board, liveRunsOf(seriesOf(board.heavy?.status?.value)), reading)
   splitByBoard.set(board, split)
 
   return split
 }
 
+const liveSplitByBoard = new WeakMap<BoardData, CostSplit>()
+
+// The split of the costs once read; until then the same one over the live runs
+// alone, whose total counts the runs the script did not list. Null while there
+// is neither.
+export const breakdownOf = (board: BoardData): CostSplit | null => {
+  const loaded = costsOf(board)
+  if (loaded !== null) {
+    return loaded
+  }
+  const cached = liveSplitByBoard.get(board)
+  if (cached !== undefined) {
+    return cached
+  }
+  const series = seriesOf(board.heavy?.status?.value)
+  if (series === undefined) {
+    return null
+  }
+  const split = splitFor(board, [], {
+    since: series.since,
+    runs: liveRunsOf(series),
+    total: series.total?.cost ?? 0,
+    briefs: {},
+  })
+  liveSplitByBoard.set(board, split)
+
+  return split
+}
+
 export { titleOf } from './history'
+
+// Git alone tells the merged missions: until it has been read once, every one
+// of them would show as under way. A later failure keeps the last reading.
+export const gitReading = (board: BoardData): 'read' | 'loading' | 'failed' =>
+  board.heavy?.status?.value !== undefined ? 'read' : board.heavy?.failure ? 'failed' : 'loading'
+
+// A range or grouped row names no mission of its own, unless a notes file does:
+// it gets no run, and so says nothing about costs.
+export const isOneMission = (board: BoardData, view: MissionView) =>
+  !view.row.isRange || board.history?.notes[`${view.row.id}.md`] !== undefined
+
+// What the history and the table give to attribute the merges.
+const placeInputOf = (board: BoardData, all: { view: MissionView }[]): PlaceInput | null => {
+  const history = board.history
+  if (history === undefined || history === null) {
+    return null
+  }
+
+  return {
+    notes: history.notes,
+    merges: history.merges,
+    rows: all.map(({ view }) => ({
+      id: view.row.id,
+      isRange: view.row.isRange,
+      isMerged: view.column === 'merged',
+      hashes: view.row.hashes,
+    })),
+    isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
+    isJudged: gitReading(board) === 'read',
+  }
+}
+
+// The history as placed against the table, and whether it is all read.
+export const historyOf = (board: BoardData, all: { view: MissionView }[]): HistoryPlaces => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? { finished: [], open: [], none: [], others: [] } : placeHistory(input)
+}
+
+// The merges attributed to any mission, with or without a row.
+export const mergesOf = (
+  board: BoardData,
+  all: { view: MissionView }[],
+): ((id: string) => HistoryEntry['merges']) => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? () => [] : mergesById(input)
+}
 
 export const firstParagraph = (raw: string) => {
   const lines = raw.split(/\r?\n/)

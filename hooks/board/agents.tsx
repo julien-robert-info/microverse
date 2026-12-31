@@ -446,7 +446,7 @@ export const renderAgentDetail = (context: BoardContext) => {
             {run === undefined && <Text dimColor>Not recorded yet.</Text>}
             {run !== undefined && (
               <Box flexDirection="column" minWidth={0}>
-                <Text {...roleProps(ui, 'figure')}>{`≈ $${run.cost.toFixed(2)}`}</Text>
+                <Text {...roleProps(ui, 'figure')}>{typeof run.cost === 'number' ? `≈ $${run.cost.toFixed(2)}` : 'no price'}</Text>
                 {StackedBar(ui, {
                   cells: cellsFor(context.columns),
                   parts: [

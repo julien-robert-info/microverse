@@ -16,16 +16,11 @@ import {
   captionOf,
   costWords,
   costsNotice,
-  gitReading,
   historyFacts,
-  historyOf,
-  isOneMission,
-  mergesOf,
   nameOf,
   progressOf,
   renderInstruct,
   renderMissionButtons,
-  shortDate,
   standingsOf,
   type Group,
 } from './mission-list'
@@ -35,12 +30,18 @@ import {
   STEP_AT,
   TYPE_LABELS,
   avatarOf,
+  breakdownOf,
   costsOf,
   fileHref,
   firstParagraph,
+  gitReading,
+  historyOf,
+  isOneMission,
   kindOf,
   label,
+  mergesOf,
   minutes,
+  shortDate,
   shortType,
   viewsOf,
 } from './missions'
@@ -424,14 +425,12 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
       await actions.toggle(tabKey(next, id))
     }
   }
-  const costs = runs.reduce((sum, run) => sum + run.cost, 0)
-  const spent = runs.reduce((sum, run) => sum + (run.ended - run.started), 0)
-  // Totals of runs not read yet are a gap, not zero.
-  const known = status !== undefined
   // Once read, the costs of the last days replace the figures of the runs
   // listed, for a mission with a row or without.
   const split = costsOf(board)
   const spend = id === undefined ? undefined : split?.byMission.get(id)
+  // Until then the live runs, attributed as in the list.
+  const live = split !== null || id === undefined ? undefined : breakdownOf(board)?.byMission.get(id)
   const spentFacts =
     split === null || (view !== undefined && !isOneMission(board, view))
       ? null
@@ -466,13 +465,9 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
       : [
           captionOf(context, { view, standing }),
           ...(spentFacts ??
-            (known && runs.length > 0
-              ? [
-                  `$${costs.toFixed(2)}`,
-                  `${minutes(spent)} of agent time`,
-                  `${runs.length} ${runs.length === 1 ? 'run' : 'runs'}`,
-                ]
-              : [])),
+            (live === undefined
+              ? []
+              : [spendWords(live), `${minutes(live.time)} of agent time`, runsWord(live.runs.length)])),
         ]
   const gauge = widthOf(columns)
   // A row has its state whatever the notes say; a mission of the history is

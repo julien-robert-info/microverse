@@ -3,7 +3,6 @@ import type {
   BoardData,
   HistoryEntry,
   HistoryMerge,
-  HistoryPlaces,
   PendingQuestion,
 } from '../../types/board'
 import {
@@ -21,10 +20,25 @@ import {
   stateBox,
 } from './kit'
 import { amountWords, centsOf, joinSpend, money, runsWord, spendWords, type CostSplit } from './costs'
+import { renderBreakdown } from './breakdown'
 import { followUp } from './gestures'
-import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN, mergesById, placeHistory, type PlaceInput } from './history'
+import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN } from './history'
 import { rowOfText } from './link'
-import { STEPS, STEP_AT, costsOf, firstParagraph, titleOf, viewsOf, type MissionView } from './missions'
+import {
+  STEPS,
+  STEP_AT,
+  breakdownOf,
+  costsOf,
+  firstParagraph,
+  gitReading,
+  historyOf,
+  isOneMission,
+  mergesOf,
+  shortDate,
+  titleOf,
+  viewsOf,
+  type MissionView,
+} from './missions'
 import { gestureSend } from './outbox'
 import { STATE, TONE, type State } from './tokens'
 
@@ -92,11 +106,6 @@ const questionsBy = (pending: PendingQuestion[], views: MissionView[]) => {
 
 export type Standing = { view: MissionView; standing: MissionState }
 
-// Git alone tells the merged missions: until it has been read once, every one
-// of them would show as under way. A later failure keeps the last reading.
-export const gitReading = (board: BoardData): 'read' | 'loading' | 'failed' =>
-  board.heavy?.status?.value !== undefined ? 'read' : board.heavy?.failure ? 'failed' : 'loading'
-
 const unread = ({ ui, board }: BoardContext) => {
   const { Text } = ui
 
@@ -139,12 +148,6 @@ export const underWay = (all: Standing[]) => {
 export const readyToLaunch = (all: Standing[]) =>
   all.filter(({ view, standing }) => !view.row.isRange && view.column === 'brief' && standing.state === undefined)
     .length
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-// `Dec 22`, in UTC like the other dates of the Board.
-export const shortDate = (ms: number | null) =>
-  ms === null ? null : `${MONTHS[new Date(ms).getUTCMonth()]} ${new Date(ms).getUTCDate()}`
 
 const minutes = (ms: number) => `${Math.max(0, Math.round(ms / 60_000))} min`
 
@@ -332,16 +335,19 @@ export const renderMissionCards = (context: BoardContext) => {
 const missionLine = (context: BoardContext, { view, standing }: Standing) => {
   const { ui, actions, board, columns } = context
   const { Box, Button, Text } = ui
-  const cost = view.runs.reduce((sum, run) => sum + (run.cost ?? 0), 0)
-  const split = costsOf(board)
+  // The line and the breakdown under the total read the same split.
+  const split = breakdownOf(board)
+  const spend = split?.byMission.get(view.row.id)
   const agent = view.running[0]
   const facts = [
     shortDate(view.column === 'merged' ? view.mergedAt : null),
-    split !== null && isOneMission(board, view)
-      ? costWords(split, view.row.id)
-      : cost > 0
-        ? `$${cost.toFixed(2)}`
-        : null,
+    !isOneMission(board, view)
+      ? null
+      : costsOf(board) !== null
+        ? costWords(split!, view.row.id)
+        : spend !== undefined && (spend.cents > 0 || spend.unpriced > 0)
+          ? spendWords(spend)
+          : null,
     agent === undefined
       ? null
       : `${agent.type.split(':').pop()} ${minutes((board.light?.at ?? 0) - agent.firstSeenAt)}`,
@@ -398,11 +404,6 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
     </Button>
   )
 }
-
-// A range or grouped row names no mission of its own, unless a notes file does:
-// it gets no run, and so says nothing about costs.
-export const isOneMission = (board: BoardData, view: MissionView) =>
-  !view.row.isRange || board.history?.notes[`${view.row.id}.md`] !== undefined
 
 export const costWords = (split: CostSplit, id: string) => {
   const spend = split.byMission.get(id)
@@ -596,41 +597,6 @@ const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group, i
     )
   },
 })
-
-// What the history and the table give to attribute the merges.
-const placeInputOf = (board: BoardData, all: Standing[]): PlaceInput | null => {
-  const history = board.history
-  if (history === undefined || history === null) {
-    return null
-  }
-
-  return {
-    notes: history.notes,
-    merges: history.merges,
-    rows: all.map(({ view }) => ({
-      id: view.row.id,
-      isRange: view.row.isRange,
-      isMerged: view.column === 'merged',
-      hashes: view.row.hashes,
-    })),
-    isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
-    isJudged: gitReading(board) === 'read',
-  }
-}
-
-// The history as placed against the table, and whether it is all read.
-export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
-  const input = placeInputOf(board, all)
-
-  return input === null ? { finished: [], open: [], none: [], others: [] } : placeHistory(input)
-}
-
-// The merges attributed to any mission, with or without a row.
-export const mergesOf = (board: BoardData, all: Standing[]): ((id: string) => HistoryEntry['merges']) => {
-  const input = placeInputOf(board, all)
-
-  return input === null ? () => [] : mergesById(input)
-}
 
 export const isFinishedMission = (board: BoardData, id: string) => {
   const { all } = standingsOf(board)
@@ -869,7 +835,8 @@ export const renderMissions = (context: BoardContext) => {
   if (board.light?.missions === undefined) {
     return null
   }
-  const { all, loose } = standingsOf(board)
+  const { all } = standingsOf(board)
+  const loose = breakdownOf(board)?.loose.runs.length ?? 0
   // Until git is read the rows say nothing of where they stand; what the notes
   // state of themselves still shows.
   const isUnread = all.length > 0 && gitReading(board) !== 'read'
@@ -980,6 +947,7 @@ export const renderMissions = (context: BoardContext) => {
       {isUnread && unread(context)}
       {historyNotices(context)}
       {costsBlock(context)}
+      {renderBreakdown(context, isUnread)}
       {rows.length > 0 && current.length === 0 && (
         <Text {...roleProps(ui, 'secondary')}>Nothing in progress.</Text>
       )}

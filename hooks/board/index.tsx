@@ -241,8 +241,8 @@ const scrollTo = ($: EngineInterface, to: 'start' | { key: string }) => {
 }
 
 // The key of what opened a detail, in the lists.
-const openerKey = ({ kind, id }: { kind: string; id: string }) =>
-  kind === 'question' ? `question:${id}` : kind === 'agent' ? `agent:open:${id}` : `open:${id}`
+const openerKey = ({ kind, id, from }: { kind: string; id: string; from?: string }) =>
+  from ?? (kind === 'question' ? `question:${id}` : kind === 'agent' ? `agent:open:${id}` : `open:${id}`)
 
 // Rule C1: from the main loop's end of turn only, with or without a profile.
 // A failed write is one line at the foot of the pane and is tried again at the
@@ -1964,9 +1964,9 @@ export const register: Register = (on, options) => {
             scrollTo($, { key: openerKey(view.detail) })
           }
         }),
-      openDetail: (kind, id) =>
+      openDetail: (kind, id, from) =>
         guarded($, 'detail', async () => {
-          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id } }))
+          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind, id, from } }))
           scrollTo($, { key: DETAIL_KEY })
           if (kind === 'mission') {
             const root = await $.session.root()
