@@ -4,12 +4,14 @@ import type {
   BoardContext,
   BoardData,
   CostReading,
+  HistoryEntry,
+  HistoryPlaces,
   MissionRow,
   NoteType,
   OrchStatus,
 } from '../../types/board'
 import { splitCosts, type CostSplit } from './costs'
-import { MAIN_NOTES } from './history'
+import { MAIN_NOTES, mergesById, placeHistory, type PlaceInput } from './history'
 import { Avatar } from './kit'
 import { folderName, isOwnTree, linkAgent, ownTreeOf, rowOfText, type LinkTree } from './link'
 import { filesOf } from './notes'
@@ -360,6 +362,54 @@ export const breakdownOf = (board: BoardData): CostSplit | null => {
 }
 
 export { titleOf } from './history'
+
+// Git alone tells the merged missions: until it has been read once, every one
+// of them would show as under way. A later failure keeps the last reading.
+export const gitReading = (board: BoardData): 'read' | 'loading' | 'failed' =>
+  board.heavy?.status?.value !== undefined ? 'read' : board.heavy?.failure ? 'failed' : 'loading'
+
+// A range or grouped row names no mission of its own, unless a notes file does:
+// it gets no run, and so says nothing about costs.
+export const isOneMission = (board: BoardData, view: MissionView) =>
+  !view.row.isRange || board.history?.notes[`${view.row.id}.md`] !== undefined
+
+// What the history and the table give to attribute the merges.
+const placeInputOf = (board: BoardData, all: { view: MissionView }[]): PlaceInput | null => {
+  const history = board.history
+  if (history === undefined || history === null) {
+    return null
+  }
+
+  return {
+    notes: history.notes,
+    merges: history.merges,
+    rows: all.map(({ view }) => ({
+      id: view.row.id,
+      isRange: view.row.isRange,
+      isMerged: view.column === 'merged',
+      hashes: view.row.hashes,
+    })),
+    isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
+    isJudged: gitReading(board) === 'read',
+  }
+}
+
+// The history as placed against the table, and whether it is all read.
+export const historyOf = (board: BoardData, all: { view: MissionView }[]): HistoryPlaces => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? { finished: [], open: [], none: [], others: [] } : placeHistory(input)
+}
+
+// The merges attributed to any mission, with or without a row.
+export const mergesOf = (
+  board: BoardData,
+  all: { view: MissionView }[],
+): ((id: string) => HistoryEntry['merges']) => {
+  const input = placeInputOf(board, all)
+
+  return input === null ? () => [] : mergesById(input)
+}
 
 export const firstParagraph = (raw: string) => {
   const lines = raw.split(/\r?\n/)

@@ -6,6 +6,7 @@ import { lookFor } from '../kit'
 import { breakdownOf } from '../missions'
 import {
   COLUMNS,
+  DAY,
   HOUR,
   MINUTE,
   NOW,
@@ -288,5 +289,122 @@ for (const surface of SURFACES) {
 
     expect(written).toContain('since Jan 5')
     expect(written).not.toContain('last 7 days')
+  })
+}
+
+// A merge per mission the history knows, at `at`; null states a merge of unknown
+// date, which is in no merge read.
+const historyWith = (missions: Record<string, number | null>) => {
+  const entries = Object.entries(missions).map(([id, at], index) => ({ id, at, hash: `abc000${index}` }))
+
+  return {
+    root: 'demo',
+    notes: Object.fromEntries(
+      entries.map(({ id, at, hash }) => [
+        `${id}.md`,
+        {
+          stamp: '1',
+          changedAt: NOW,
+          title: null,
+          hasOpenBox: false,
+          claims: [{ hash, at, sub: null }],
+          mentions: [],
+          isUnread: false,
+        },
+      ]),
+    ),
+    merges: entries.flatMap(({ at, hash }) => (at === null ? [] : [{ hash, at, subject: 'merge: work' }])),
+    pending: 0,
+    mergesFailed: false,
+    listFailed: false,
+    isNotesCapped: false,
+    isMergesCapped: false,
+    opened: null,
+  }
+}
+
+// The scene's board with a grouped row merged in the period, and its history.
+const groupedBoard = (scene: Scene, history: unknown, range: string | null = 'A1-A5'): BoardData => {
+  const board = openBoard(scene)
+  if (range !== null) {
+    const row = { id: range, isRange: true, branch: null, title: 'Grouped', hashes: ['h2'], sections: [] }
+    board.light!.missions!.rows.push(row)
+    board.heavy!.missions!.hashes.h2 = { ancestor: true, at: NOW - HOUR }
+  }
+
+  return { ...board, history: history as never }
+}
+
+const finishedOn = (board: BoardData) => productivityOf(board, breakdownOf(board)!)
+const tileOf = (surface: (typeof SURFACES)[number], board: BoardData, key: string) =>
+  texts(byKey(drawBoard(surface, board, 120), `costs:tile:${key}`)!)
+
+const RECENT = NOW - DAY
+const OLD = NOW - 30 * DAY
+
+for (const surface of SURFACES) {
+  test(`a grouped row gives way to the missions the history has of it (${surface})`, async () => {
+    const board = groupedBoard({}, historyWith({ A1: RECENT, A2: RECENT, A3: OLD, A4: null }))
+
+    // E1, E2, A1 and A2: A3 was merged before the period, A4 has no date.
+    expect(finishedOn(board).finished).toBe(4)
+    expect(tileOf(surface, board, 'finished')).toContain('4')
+    // With none of them in the history, the row is one mission.
+    expect(finishedOn(groupedBoard({}, historyWith({ B1: OLD }))).finished).toBe(3)
+    // Numbers outside the span are not its missions.
+    expect(finishedOn(groupedBoard({}, historyWith({ A10: RECENT }))).finished).toBe(4)
+    expect(finishedOn(groupedBoard({}, historyWith({ A9b: RECENT }), 'A9a-A9c')).finished).toBe(3)
+    expect(finishedOn(groupedBoard({}, historyWith({ A9d: RECENT }), 'A9a-A9c')).finished).toBe(4)
+    expect(finishedOn(groupedBoard({}, historyWith({ A7: RECENT }), 'A6, A7')).finished).toBe(3)
+  })
+
+  test(`an Id in the table and in the history counts once (${surface})`, async () => {
+    const board = groupedBoard({}, historyWith({ E1: RECENT, E2: RECENT }), null)
+    board.light!.missions!.rows.push({ ...board.light!.missions!.rows[0] })
+
+    expect(finishedOn(board).finished).toBe(2)
+    expect(tileOf(surface, board, 'finished')).toContain('2')
+  })
+
+  test(`a history not read gives a dash only when a grouped row could hide missions (${surface})`, async () => {
+    const unread = [
+      undefined,
+      null,
+      { ...historyWith({ A1: RECENT }), pending: 2 },
+      { ...historyWith({ A1: RECENT }), listFailed: true },
+      { ...historyWith({ A1: RECENT }), mergesFailed: true },
+      { ...historyWith({ A1: RECENT }), merges: null },
+    ]
+    for (const history of unread) {
+      const board = groupedBoard({}, history)
+
+      expect(finishedOn(board)).toMatchObject({ finished: null, perMission: null })
+      expect(tileOf(surface, board, 'finished')).toContain('–')
+      expect(tileOf(surface, board, 'per-mission')).toContain('–')
+    }
+    expect(finishedOn(groupedBoard({}, undefined, null)).finished).toBe(2)
+  })
+
+  test(`cost per mission is the mean over the finished missions with a price (${surface})`, async () => {
+    const scene = {
+      isFinishing: false,
+      runs: [
+        { id: 'a1', model: 'claude-opus-4', description: 'A1 task', cost: 10.75 },
+        { id: 'a2', model: 'claude-opus-4', description: 'A2 task', cost: 3.5 },
+        { id: 'a7', model: 'mystery', description: 'A2 review', cost: null },
+      ],
+    }
+    const board = groupedBoard(scene, historyWith({ A1: RECENT, A2: RECENT, A6: RECENT }), null)
+    board.light!.missions!.rows.length = 0
+
+    expect(finishedOn(board)).toMatchObject({ finished: 3, perMission: 712.5, unpriced: 1 })
+    expect(tileOf(surface, board, 'per-mission')).toEqual(expect.arrayContaining(['$7.13', 'agents only, 1 unpriced']))
+  })
+
+  test(`a long title leaves the Id whole on a wide list (${surface})`, async () => {
+    const tree = draw(surface, {}, 160)
+    const holder = all(tree).find(one => one.type === 'Box' && kids(one).some(kid => keyOf(kid) === 'costs:open:E1'))
+
+    expect(holder?.props?.flexShrink).toBe(0)
   })
 }

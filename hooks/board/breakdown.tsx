@@ -20,6 +20,8 @@ import {
   HUE_OF,
   breakdownOf,
   costsOf,
+  historyOf,
+  isOneMission,
   kindOf,
   label as columnLabel,
   seriesOf,
@@ -150,8 +152,63 @@ export const spendRows = (board: BoardContext['board'], split: CostSplit): Spend
     : rows
 }
 
+const ENDPOINT = /^(.*?)(\d+)([a-z]*)$/i
+
+// Whether a grouped row stands for this mission: `A1-A5` spans the numbers,
+// `E9a-E9d` the letters of one number, `A1, A3` names them one by one. A
+// sub-mission such as `A2b` belongs to its number.
+const isListedBy = (range: string, id: string) =>
+  range.split(/\s*(?:,|\bet\b)\s*/).some(part => {
+    const [first, last = first] = part.split(/\s*[-–]\s*/).map(one => ENDPOINT.exec(one))
+    if (!first || !last) {
+      return false
+    }
+    const [, stem, from, low] = first
+    const [, other, to, high] = last
+    const own = id.startsWith(stem) ? /^(\d+)([a-z]*)/i.exec(id.slice(stem.length)) : null
+    if (own === null || (other !== '' && other !== stem)) {
+      return false
+    }
+    const number = Number(own[1])
+    if (Number(from) !== Number(to)) {
+      return number >= Number(from) && number <= Number(to)
+    }
+
+    return number === Number(from) && (low === '' || (own[2] !== '' && own[2] >= low && own[2][0] <= (high || low)[0]))
+  })
+
+// The Ids of the missions finished, merged since the period began or waiting for
+// a merge: the rows of the table and the missions only the history knows, as the
+// Finished list shows them. A grouped row gives way to the missions the history
+// has of it. Null while such a row could hide missions not read yet.
+const finishedOf = (board: BoardContext['board'], since: number): string[] | null => {
+  const { views } = viewsOf(board)
+  const grouped = views.filter(view => !isOneMission(board, view))
+  const history = board.history
+  const isRead =
+    history != null &&
+    history.pending === 0 &&
+    !history.listFailed &&
+    history.merges !== null &&
+    !history.mergesFailed
+  if (grouped.length > 0 && !isRead) {
+    return null
+  }
+  const placed = historyOf(board, views.map(view => ({ view }))).finished
+  const given = new Set(grouped.filter(view => placed.some(entry => isListedBy(view.row.id, entry.id))))
+  const rows = views.filter(
+    view =>
+      !given.has(view) &&
+      (view.column === 'merge' || (view.column === 'merged' && view.mergedAt !== null && view.mergedAt >= since)),
+  )
+  const dated = placed.filter(entry => entry.at !== null && entry.at >= since)
+
+  return [...new Set([...rows.map(view => view.row.id), ...dated.map(entry => entry.id)])]
+}
+
 export type Productivity = {
-  finished: number
+  // Null when the history is needed to count and is not read.
+  finished: number | null
   // Cents; null when no finished mission has a priced run.
   perMission: number | null
   // Runs of the finished missions that the average cannot count.
@@ -163,20 +220,15 @@ export type Productivity = {
   runs: number
 }
 
-// Missions finished: merged since the period began, or waiting for a merge.
 export const productivityOf = (board: BoardContext['board'], split: CostSplit): Productivity => {
-  const done = viewsOf(board).views.filter(
-    view =>
-      view.column === 'merge' ||
-      (view.column === 'merged' && view.mergedAt !== null && view.mergedAt >= split.since),
-  )
-  const spends = done.flatMap(view => split.byMission.get(view.row.id) ?? [])
+  const done = finishedOf(board, split.since)
+  const spends = (done ?? []).flatMap(id => split.byMission.get(id) ?? [])
   // A mission with no cost would dilute the average with a zero.
   const costed = spends.filter(spend => spend.cents > 0)
   const all = joinSpend([...split.byMission.values(), split.loose])
 
   return {
-    finished: done.length,
+    finished: done?.length ?? null,
     perMission: costed.length > 0 ? joinSpend(costed).cents / costed.length : null,
     unpriced: joinSpend(spends).unpriced,
     ...tallyOf(all.runs),
@@ -445,7 +497,7 @@ const factsRow = (context: BoardContext, split: CostSplit, isUnread: boolean) =>
 
   return (
     <Box key="costs:facts" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={air(ui, 0.8)} minWidth={0}>
-      {fact('finished', 'Finished missions', isUnread ? '–' : String(prod.finished))}
+      {fact('finished', 'Finished missions', isUnread || prod.finished === null ? '–' : String(prod.finished))}
       {fact(
         'per-mission',
         'Cost per mission',

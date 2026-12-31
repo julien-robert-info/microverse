@@ -3,7 +3,6 @@ import type {
   BoardData,
   HistoryEntry,
   HistoryMerge,
-  HistoryPlaces,
   PendingQuestion,
 } from '../../types/board'
 import {
@@ -23,7 +22,7 @@ import {
 import { amountWords, centsOf, joinSpend, money, runsWord, spendWords, type CostSplit } from './costs'
 import { renderBreakdown } from './breakdown'
 import { followUp } from './gestures'
-import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN, mergesById, placeHistory, type PlaceInput } from './history'
+import { MERGE_CAP, NOTES_CAP, RECENT_SHOWN } from './history'
 import { rowOfText } from './link'
 import {
   STEPS,
@@ -31,6 +30,10 @@ import {
   breakdownOf,
   costsOf,
   firstParagraph,
+  gitReading,
+  historyOf,
+  isOneMission,
+  mergesOf,
   shortDate,
   titleOf,
   viewsOf,
@@ -102,11 +105,6 @@ const questionsBy = (pending: PendingQuestion[], views: MissionView[]) => {
 }
 
 export type Standing = { view: MissionView; standing: MissionState }
-
-// Git alone tells the merged missions: until it has been read once, every one
-// of them would show as under way. A later failure keeps the last reading.
-export const gitReading = (board: BoardData): 'read' | 'loading' | 'failed' =>
-  board.heavy?.status?.value !== undefined ? 'read' : board.heavy?.failure ? 'failed' : 'loading'
 
 const unread = ({ ui, board }: BoardContext) => {
   const { Text } = ui
@@ -407,11 +405,6 @@ const missionLine = (context: BoardContext, { view, standing }: Standing) => {
   )
 }
 
-// A range or grouped row names no mission of its own, unless a notes file does:
-// it gets no run, and so says nothing about costs.
-export const isOneMission = (board: BoardData, view: MissionView) =>
-  !view.row.isRange || board.history?.notes[`${view.row.id}.md`] !== undefined
-
 export const costWords = (split: CostSplit, id: string) => {
   const spend = split.byMission.get(id)
 
@@ -604,41 +597,6 @@ const historyLine = (context: BoardContext, entry: HistoryEntry, group: Group, i
     )
   },
 })
-
-// What the history and the table give to attribute the merges.
-const placeInputOf = (board: BoardData, all: Standing[]): PlaceInput | null => {
-  const history = board.history
-  if (history === undefined || history === null) {
-    return null
-  }
-
-  return {
-    notes: history.notes,
-    merges: history.merges,
-    rows: all.map(({ view }) => ({
-      id: view.row.id,
-      isRange: view.row.isRange,
-      isMerged: view.column === 'merged',
-      hashes: view.row.hashes,
-    })),
-    isComplete: history.pending === 0 && !history.listFailed && (history.merges !== null || history.mergesFailed),
-    isJudged: gitReading(board) === 'read',
-  }
-}
-
-// The history as placed against the table, and whether it is all read.
-export const historyOf = (board: BoardData, all: Standing[]): HistoryPlaces => {
-  const input = placeInputOf(board, all)
-
-  return input === null ? { finished: [], open: [], none: [], others: [] } : placeHistory(input)
-}
-
-// The merges attributed to any mission, with or without a row.
-export const mergesOf = (board: BoardData, all: Standing[]): ((id: string) => HistoryEntry['merges']) => {
-  const input = placeInputOf(board, all)
-
-  return input === null ? () => [] : mergesById(input)
-}
 
 export const isFinishedMission = (board: BoardData, id: string) => {
   const { all } = standingsOf(board)

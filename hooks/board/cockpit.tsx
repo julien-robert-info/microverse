@@ -20,9 +20,9 @@ import {
   type Look,
   type Stat,
 } from './kit'
-import { gitReading, readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
+import { readyToLaunch, renderMissionCards, renderMissions, standingsOf, underWay } from './mission-list'
 import { renderMissionDetail } from './mission-detail'
-import { viewsOf } from './missions'
+import { gitReading, viewsOf } from './missions'
 import { renderGestures } from './gestures'
 import { renderQuestionDetail, renderQuestions } from './questions'
 import {
