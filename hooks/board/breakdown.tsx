@@ -295,11 +295,13 @@ const missionTable = (context: BoardContext, split: CostSplit, isUnread: boolean
             {row.id === null ? (
               <Text wrap="truncate">{row.title}</Text>
             ) : (
-              <Button key={`costs:open:${row.id}`} plain onPress={press(row)}>
-                <Text mono weight="semibold">
-                  {row.id}
-                </Text>
-              </Button>
+              <Box flexShrink={0}>
+                <Button key={`costs:open:${row.id}`} plain onPress={press(row)}>
+                  <Text mono weight="semibold">
+                    {row.id}
+                  </Text>
+                </Button>
+              </Box>
             )}
             {row.id !== null && (
               <Box flexShrink={1} minWidth={0}>
