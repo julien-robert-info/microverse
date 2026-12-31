@@ -323,6 +323,14 @@ const historyWith = (missions: Record<string, number | null>) => {
   }
 }
 
+// A1 merged in the period, and the notes of `id` that could not be read.
+const withUnreadNote = (id: string) => {
+  const history = historyWith({ A1: RECENT })
+  const unread = { stamp: '', changedAt: NOW, title: null, hasOpenBox: false, claims: [], mentions: [], isUnread: true }
+
+  return { ...history, notes: { ...history.notes, [`${id}.md`]: unread } }
+}
+
 // The scene's board with a grouped row merged in the period, and its history.
 const groupedBoard = (scene: Scene, history: unknown, range: string | null = 'A1-A5'): BoardData => {
   const board = openBoard(scene)
@@ -374,6 +382,7 @@ for (const surface of SURFACES) {
       { ...historyWith({ A1: RECENT }), listFailed: true },
       { ...historyWith({ A1: RECENT }), mergesFailed: true },
       { ...historyWith({ A1: RECENT }), merges: null },
+      withUnreadNote('A2'),
     ]
     for (const history of unread) {
       const board = groupedBoard({}, history)
@@ -383,6 +392,9 @@ for (const surface of SURFACES) {
       expect(tileOf(surface, board, 'per-mission')).toContain('–')
     }
     expect(finishedOn(groupedBoard({}, undefined, null)).finished).toBe(2)
+    // A file the row does not list hides none of its missions.
+    // E1, E2 and A1.
+    expect(finishedOn(groupedBoard({}, withUnreadNote('B2'))).finished).toBe(3)
   })
 
   test(`cost per mission is the mean over the finished missions with a price (${surface})`, async () => {
@@ -392,13 +404,19 @@ for (const surface of SURFACES) {
         { id: 'a1', model: 'claude-opus-4', description: 'A1 task', cost: 10.75 },
         { id: 'a2', model: 'claude-opus-4', description: 'A2 task', cost: 3.5 },
         { id: 'a7', model: 'mystery', description: 'A2 review', cost: null },
+        { id: 'a3', model: 'claude-opus-4', description: 'A3 task', cost: 20 },
+        { id: 'a6', model: 'claude-opus-4', description: 'A6 task', cost: 6 },
       ],
     }
-    const board = groupedBoard(scene, historyWith({ A1: RECENT, A2: RECENT, A6: RECENT }), null)
-    board.light!.missions!.rows.length = 0
+    const board = groupedBoard(scene, historyWith({ A1: RECENT, A2: RECENT, A3: OLD, A5: RECENT }))
+    const own = { id: 'A6', isRange: false, branch: null, title: 'Own row', hashes: ['h3'], sections: [] }
+    board.light!.missions!.rows.push(own)
+    board.heavy!.missions!.hashes.h3 = { ancestor: true, at: NOW - HOUR }
 
-    expect(finishedOn(board)).toMatchObject({ finished: 3, perMission: 712.5, unpriced: 1 })
-    expect(tileOf(surface, board, 'per-mission')).toEqual(expect.arrayContaining(['$7.13', 'agents only, 1 unpriced']))
+    // A5 is finished with no run; A3 was merged before the period.
+    expect(finishedOn(board)).toMatchObject({ finished: 4, perMission: 675, unpriced: 1 })
+    expect(tileOf(surface, board, 'finished')).toContain('4')
+    expect(tileOf(surface, board, 'per-mission')).toEqual(expect.arrayContaining(['$6.75', 'agents only, 1 unpriced']))
   })
 
   test(`a long title leaves the Id whole on a wide list (${surface})`, async () => {

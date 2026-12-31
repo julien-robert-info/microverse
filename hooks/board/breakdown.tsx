@@ -191,7 +191,12 @@ const finishedOf = (board: BoardContext['board'], since: number): string[] | nul
     !history.listFailed &&
     history.merges !== null &&
     !history.mergesFailed
-  if (grouped.length > 0 && !isRead) {
+  // A notes file that failed to read states no merge, and nothing keeps it
+  // pending: under a grouped row it would lower the count.
+  const isHiding = Object.entries(history?.notes ?? {}).some(
+    ([name, facts]) => facts.isUnread && grouped.some(view => isListedBy(view.row.id, name.slice(0, -3))),
+  )
+  if (grouped.length > 0 && (!isRead || isHiding)) {
     return null
   }
   const placed = historyOf(board, views.map(view => ({ view }))).finished
