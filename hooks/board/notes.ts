@@ -13,6 +13,7 @@ import type {
   OpenedNotes,
   RowFolder,
 } from '../../types/board'
+import { group } from './groups'
 import {
   MAIN_NOTES,
   MERGE_CAP,
@@ -82,7 +83,7 @@ const cellsOf = (line: string): string[] =>
     .map(cell => cell.trim())
 
 const ticks = (text: string): string[] =>
-  [...text.matchAll(/`([^`]+)`/g)].map(match => match[1].trim())
+  [...text.matchAll(/`([^`]+)`/g)].map(match => group(match, 1).trim())
 
 const ID = /^[A-Za-z]+\d+[A-Za-z0-9]*$/
 const RANGE = /^[A-Za-z]+\d+[A-Za-z0-9]*(?:\s*(?:[-–,]|et)\s*[A-Za-z]*\d+[A-Za-z0-9]*)+$/
@@ -112,7 +113,8 @@ const foldersCited = (line: string): RowFolder[] => {
     if (line.slice(0, match.index).endsWith(':///')) {
       continue
     }
-    const path = (match[1] ?? match[2]).replace(/\\/g, '/').replace(/[\/.:!?*\]}]+$/, '')
+    // One side of the `|` matched.
+    const path = (match[1] ?? match[2] ?? '').replace(/\\/g, '/').replace(/[\/.:!?*\]}]+$/, '')
     // A root, a slash command and an elided path name no folder.
     if (path.includes('…') || !/^(?:[A-Za-z]:\/.|\/[^/]+\/.)/.test(path)) {
       continue
@@ -170,7 +172,7 @@ const headingsOf = (lines: string[]) => {
     }
     const heading = fence ? null : headingOf(line)
     if (heading !== null) {
-      headings.push({ index, level: heading[1].length, title: heading[2] })
+      headings.push({ index, level: group(heading, 1).length, title: group(heading, 2) })
     }
   })
 
@@ -192,7 +194,7 @@ const summarySpan = (lines: string[]) => {
       continue
     }
     let marker = heading.index + 1
-    while (marker < lines.length && lines[marker].trim() === '') {
+    while (marker < lines.length && lines[marker]?.trim() === '') {
       marker += 1
     }
     const match = MARKER.exec(lines[marker]?.trim() ?? '')
@@ -240,8 +242,8 @@ export const summaryOf = (markdown: string): NotesSummary | null => {
       continue
     }
     const heading = headingOf(line)
-    if (heading !== null && heading[1].length === 3) {
-      parts.push({ title: plain(heading[2]), lines: [] })
+    if (heading !== null && group(heading, 1).length === 3) {
+      parts.push({ title: plain(group(heading, 2)), lines: [] })
       isOpen = false
       continue
     }
@@ -250,7 +252,8 @@ export const summaryOf = (markdown: string): NotesSummary | null => {
       isOpen = false
       continue
     }
-    const own = parts[parts.length - 1].lines
+    // `parts` starts with one part: the fallback is never reached.
+    const own = parts[parts.length - 1]?.lines ?? []
     // The bullet goes first: `plain` would take a `*` bullet for emphasis.
     const bullet = /^[-*+]\s+/.exec(trimmed)
     const text = plain(trimmed.slice(bullet?.[0].length ?? 0))
@@ -284,7 +287,7 @@ export const itemsOf = (markdown: string): NotesItem[] => {
   const parents: { level: number; type: NoteType | null }[] = []
   const headings = headingsOf(lines)
   headings.forEach((heading, position) => {
-    while (parents.length > 0 && parents[parents.length - 1].level >= heading.level) {
+    while (parents.length > 0 && (parents[parents.length - 1]?.level ?? 0) >= heading.level) {
       parents.pop()
     }
     const own = typeOfTitle(heading.title)
@@ -328,8 +331,8 @@ const bulletItems = (markdown: string): NotesItem[] => {
     if (match !== null) {
       const text = plain(line.replace(/^[-*]\s+/, ''))
       items.push({
-        title: cut(text.split(/[:.]/)[0], TITLE_CUT),
-        type: /^v/i.test(match[1]) ? 'verified' : 'decided',
+        title: cut(text.split(/[:.]/)[0] ?? '', TITLE_CUT),
+        type: /^v/i.test(group(match, 1)) ? 'verified' : 'decided',
         text: cut(text, ITEM_CUT),
       })
     }
@@ -349,10 +352,14 @@ export const sectionsOf = (markdown: string): Record<string, { title: string; bo
     }
     const heading = fence ? null : /^##\s+(\d+)\.?\s*(.*)$/.exec(line)
     if (heading !== null) {
-      current = heading[1]
-      sections[current] = { title: plain(heading[2]), body: '' }
+      current = group(heading, 1)
+      sections[current] = { title: plain(group(heading, 2)), body: '' }
     } else if (current !== null) {
-      sections[current].body += `${line}\n`
+      // `current` is only set along with its section.
+      const section = sections[current]
+      if (section !== undefined) {
+        section.body += `${line}\n`
+      }
     }
   }
 

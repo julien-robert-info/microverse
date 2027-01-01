@@ -21,7 +21,8 @@ export const sendsDirectly = (version: unknown): boolean => {
   const numbers = found.slice(1).map(Number)
   const first = numbers.findIndex((one, index) => one !== DIRECT_FROM[index])
 
-  return first === -1 || numbers[first] > DIRECT_FROM[first]
+  // `first` indexes both lists of three: neither fallback is reached.
+  return first === -1 || (numbers[first] ?? 0) > (DIRECT_FROM[first] ?? 0)
 }
 
 // Whether `token` stands alone in `text`: `Q97 a` is not in `Q97 avant`, nor in

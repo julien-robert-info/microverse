@@ -15,6 +15,7 @@ import {
   roleProps,
   type Part,
 } from './kit'
+import { group } from './groups'
 import { FAMILY_HUE, MODELS, MODEL_KEYS, type ModelKey } from './models'
 import {
   HUE_OF,
@@ -163,8 +164,8 @@ const isListedBy = (range: string, id: string) =>
     if (!first || !last) {
       return false
     }
-    const [, stem, from, low] = first
-    const [, other, to, high] = last
+    const [stem, from, low] = [group(first, 1), group(first, 2), group(first, 3)]
+    const [other, to, high] = [group(last, 1), group(last, 2), group(last, 3)]
     const own = id.startsWith(stem) ? /^(\d+)([a-z]*)/i.exec(id.slice(stem.length)) : null
     if (own === null || (other !== '' && other !== stem)) {
       return false
@@ -174,7 +175,9 @@ const isListedBy = (range: string, id: string) =>
       return number >= Number(from) && number <= Number(to)
     }
 
-    return number === Number(from) && (low === '' || (own[2] !== '' && own[2] >= low && own[2][0] <= (high || low)[0]))
+    const suffix = group(own, 2)
+
+    return number === Number(from) && (low === '' || (suffix !== '' && suffix >= low && suffix.charAt(0) <= (high || low).charAt(0)))
   })
 
 // The Ids of the missions finished, merged since the period began or waiting for
