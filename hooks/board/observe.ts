@@ -263,8 +263,8 @@ export async function readBranch(
 
           return {
             path: name.join('\t'),
-            added: /^\d+$/.test(added) ? Number(added) : null,
-            removed: /^\d+$/.test(removed) ? Number(removed) : null,
+            added: /^\d+$/.test(added ?? '') ? Number(added) : null,
+            removed: /^\d+$/.test(removed ?? '') ? Number(removed) : null,
           }
         })
       }
@@ -321,7 +321,7 @@ export async function runAgentCheck($: Engine, root: string, branch: string): Pr
     return fail('unreadable output')
   }
   if (typeof json.error === 'string') {
-    return fail(oneLine(json.error.split('\n')[0], SUMMARY_CUT))
+    return fail(oneLine(json.error.split('\n')[0] ?? '', SUMMARY_CUT))
   }
   const verdict = json.verdict
   const list = json.checks

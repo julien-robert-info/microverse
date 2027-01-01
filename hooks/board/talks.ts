@@ -121,7 +121,7 @@ const rowOfFolder = (root: string, rows: MissionRow[]): string | null => {
   const found =
     citing.length > 1 ? citing.filter(one => one.folders.some(folder => folder.isSession)) : citing
 
-  return found.length === 1 ? found[0].id : null
+  return found.length === 1 ? (found[0]?.id ?? null) : null
 }
 
 export type Placed = { work: Talking; mission: string | null }

@@ -34,7 +34,8 @@ export const LIGHT_SURFACES = {
   border: '#d9d6cc',
 }
 
-export const AGENT_HUE: Record<string, string> = {
+// The three known kinds always have a hue; any other string may have none.
+export const AGENT_HUE: Record<'rick' | 'morty' | 'council', string> & Record<string, string> = {
   morty: PALETTE.teal,
   rick: PALETTE.violet,
   council: PALETTE.yellow,
@@ -116,7 +117,8 @@ export const tint = (hex: string, alpha = 0.15, over = PALETTE.base) => {
 
   return `#${top
     .map((value, index) =>
-      Math.round(below[index] * (1 - alpha) + value * alpha)
+      // Both have three channels: `below[index]` is always there.
+      Math.round((below[index] ?? 0) * (1 - alpha) + value * alpha)
         .toString(16)
         .padStart(2, '0'),
     )

@@ -9,6 +9,7 @@ import type {
   HistoryRow,
   NoteFacts,
 } from '../../types/board'
+import { group } from './groups'
 
 export const MAIN_NOTES = /^[A-Z]{1,4}\d+[A-Za-z0-9-]*\.md$/
 export const MERGE_CAP = 500
@@ -61,7 +62,7 @@ export const parseMerges = (stdout: string): HistoryMerge[] | null => {
     if (line.trim() === '') {
       continue
     }
-    const [hash, seconds, ...subject] = line.replace(/\r$/, '').split('\t')
+    const [hash = '', seconds, ...subject] = line.replace(/\r$/, '').split('\t')
     if (!/^[0-9a-f]{40,64}$/.test(hash) || !/^\d+$/.test(seconds ?? '') || subject.length === 0) {
       return null
     }
@@ -89,11 +90,11 @@ export const factsOf = (id: string, raw: string, stamp: string, changedAt: numbe
     const named = line.match(IDS) ?? []
     const sub = named.find(one => one !== id && familyOf(one) === familyOf(id)) ?? null
     const merged = MERGED.exec(line)
-    if (merged !== null && dayOf(merged[2]) !== null) {
-      claims.push({ hash: merged[1], at: dayOf(merged[2]), sub })
+    if (merged !== null && dayOf(group(merged, 2)) !== null) {
+      claims.push({ hash: group(merged, 1), at: dayOf(group(merged, 2)), sub })
     }
     for (const said of line.matchAll(SAID)) {
-      mentions.push({ hash: said[1].toLowerCase(), named, sub })
+      mentions.push({ hash: group(said, 1).toLowerCase(), named, sub })
     }
   }
 
@@ -151,7 +152,8 @@ export const parseAnswers = (text: string): AnswerLine[] => {
   for (const line of text.split(/\r?\n/)) {
     const found = ANSWER_LINE.exec(line)
     if (found !== null) {
-      const [, head, answer] = found
+      const head = group(found, 1)
+      const answer = group(found, 2)
       const numbers = head.replace(/\([^)]*\)/g, ' ').match(QUESTION) ?? []
       last = {
         numbers,
@@ -173,9 +175,9 @@ export const parseAnswers = (text: string): AnswerLine[] => {
 
 // The proofs and refusals shared by the groups and by the merges of one mission.
 const attributionOf = ({ notes, merges, rows, isComplete, isJudged }: PlaceInput) => {
-  const files = Object.keys(notes)
-    .filter(name => MAIN_NOTES.test(name))
-    .map(name => ({ id: name.slice(0, -3), facts: notes[name] }))
+  const files = Object.entries(notes)
+    .filter(([name]) => MAIN_NOTES.test(name))
+    .map(([name, facts]) => ({ id: name.slice(0, -3), facts }))
   const stems = new Set(files.map(file => file.id))
   // A row named as a notes file is that mission's, even when its hyphen makes
   // the table's parser read it as a range.
@@ -215,7 +217,7 @@ const attributionOf = ({ notes, merges, rows, isComplete, isJudged }: PlaceInput
   // more digit makes another number (E33 is no child of E3). A name of no known
   // family is a label such as a rule number, not an Id.
   const isChild = (name: string, id: string) =>
-    name.length > id.length && name.startsWith(id) && !(/\d$/.test(id) && /\d/.test(name[id.length]))
+    name.length > id.length && name.startsWith(id) && !(/\d$/.test(id) && /\d/.test(name[id.length] ?? ''))
   const isAboutAnother = (named: string[], id: string) =>
     !named.includes(id) &&
     !named.filter(name => families.has(familyOf(name))).every(name => isChild(name, id) && !stems.has(name))
