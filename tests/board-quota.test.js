@@ -16,6 +16,7 @@ if (mode === "crash") throw new Error("boom \\u001b[31mred");
 if (mode === "garbage") { console.log("not json"); process.exit(0); }
 if (mode === "list") { console.log("[1]"); process.exit(0); }
 if (mode === "silent") process.exit(3);
+if (mode === "spaced") { process.stdout.write('{ "v": 1,\\n  "weeks": [], "figure": 1.50 }\\n'); process.exit(0); }
 if (mode === "hang") setInterval(() => {}, 1000);
 else if (mode === "error") { console.log(JSON.stringify({ v: 1, error: "no reading" })); process.exit(1); }
 else {
@@ -59,6 +60,9 @@ test("quoca's answer is printed untouched, asked with --json only", () => {
   const answer = run({ MICROVERSE_QUOCA_ROOT: folder() });
   assert.deepEqual(answer.argv, ["--json"]);
   assert.deepEqual(answer.weeks, []);
+  // Byte for byte: not parsed and written again.
+  const text = boardQuota({ env: { ...process.env, MICROVERSE_QUOCA_ROOT: folder(), FAKE: "spaced" }, project: temp("microverse-project-") });
+  assert.equal(text.trim(), '{ "v": 1,\n  "weeks": [], "figure": 1.50 }');
 });
 
 test("an enabled quoca found by its marker answers", () => {
