@@ -779,7 +779,12 @@ export type BoardUi = {
   Box: UiComponent
   Text: UiComponent
   Button: UiComponent
-  [component: string]: UiComponent
+  Code: UiComponent
+  Input: UiComponent
+  Link: UiComponent
+  Select: UiComponent
+  // Only a surface that draws images has it.
+  Svg?: UiComponent
 }
 
 export type GestureName = 'launch' | 'pause' | 'resume' | 'report'

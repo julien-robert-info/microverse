@@ -1,5 +1,5 @@
 
-import type { BoardUi } from '../../types/board'
+import type { BoardUi, UiComponent } from '../../types/board'
 import {
   BLUE_ON_LIGHT,
   GAUGE_HUE,
@@ -43,7 +43,9 @@ export const withLook = (ui: BoardUi, look: Look): BoardUi => ({ ...ui, look }) 
 
 export const lookOf = (ui: BoardUi): Look => (ui as unknown as { look?: Look }).look ?? DEFAULT_LOOK
 
-export const hasSvg = (ui: BoardUi) => ui.Svg !== undefined
+type SvgUi = BoardUi & { Svg: UiComponent }
+
+export const hasSvg = (ui: BoardUi): ui is SvgUi => ui.Svg !== undefined
 
 // The `theme` line of `$.config.list()`: `dark`/`light` and their variants give
 // a theme, `auto` or anything else gives null.
@@ -185,13 +187,16 @@ export const splitCells = (values: number[], cells: number) => {
     .map((one, index) => ({ index, rest: one - Math.floor(one) }))
     .sort((one, other) => other.rest - one.rest || one.index - other.index)
   for (let left = cells - shares.reduce((sum, one) => sum + one, 0), at = 0; left > 0; left -= 1) {
-    shares[order[at % order.length].index] += 1
+    const next = order[at % order.length]
+    if (next !== undefined) {
+      shares[next.index] = (shares[next.index] ?? 0) + 1
+    }
     at += 1
   }
   for (const [index, value] of values.entries()) {
     if (value > 0 && shares[index] === 0) {
-      const biggest = shares.indexOf(Math.max(...shares))
-      shares[biggest] -= 1
+      const most = Math.max(...shares)
+      shares[shares.indexOf(most)] = most - 1
       shares[index] = 1
     }
   }
@@ -381,7 +386,7 @@ const LINE_PIXELS = 20
 // the next redraw. It gives way in width: a column of the app is not always `CELL_PIXELS` wide, so
 // an image sized in pixels can be wider than its card.
 export const Picture = (
-  ui: BoardUi,
+  ui: SvgUi,
   props: { source: string; alt: string; width: number; height: number },
   key?: string,
 ) => {
@@ -577,10 +582,10 @@ export type Part = { label: string; value: number; hue: string }
 const stackedSvg = (parts: Part[], pixels: number) => {
   const total = parts.reduce((sum, part) => sum + part.value, 0)
   let end = 0
-  const ends = parts.map(part => (end += part.value))
   const rects = parts
-    .map((part, index) => {
-      const width = Math.max(GAUGE_HEIGHT, Math.round((ends[index] / total) * pixels))
+    .map(part => ({ hue: part.hue, end: (end += part.value) }))
+    .map(part => {
+      const width = Math.max(GAUGE_HEIGHT, Math.round((part.end / total) * pixels))
 
       return `<rect width="${width}" height="${GAUGE_HEIGHT}" rx="${GAUGE_HEIGHT / 2}" fill="${part.hue}"/>`
     })
@@ -612,9 +617,11 @@ export const StackedBar = (
 
   return (
     <Box flexDirection="row" width={cells} height={1} flexShrink={0}>
-      {props.parts.map((part, index) =>
-        shares[index] === 0 ? null : Run(ui, shares[index], part.hue, `part:${index}`),
-      )}
+      {props.parts.map((part, index) => {
+        const share = shares[index]
+
+        return share === undefined || share === 0 ? null : Run(ui, share, part.hue, `part:${index}`)
+      })}
     </Box>
   )
 }

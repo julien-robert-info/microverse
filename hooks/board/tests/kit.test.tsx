@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { Action, Bar, Gauge, Picture, StackedBar, StateCard, barRuns, fitted, inkOf, markerOf, splitCells, withLook, lookFor } from '../kit'
+import { must } from './fakes'
+import { Action, Bar, Gauge, Picture, StackedBar, StateCard, barRuns, fitted, inkOf, markerOf, splitCells, withLook, lookFor, hasSvg } from '../kit'
 import { GAUGE_HUE, LIGHT_SURFACES, PALETTE, STATE, TONE, tint } from '../tokens'
 
 // Components as plain strings: an element is then `{ type, props }` to walk.
@@ -108,7 +109,7 @@ const rects = (percent: number, markers: { at: number; hue: string }[] = []) => 
     alt: String(image.props?.alt),
     source,
     all: [...source.matchAll(/<rect ([^>]*)\/>/g)].map(found =>
-      Object.fromEntries([...found[1].matchAll(/([a-z-]+)="([^"]*)"/g)].map(one => [one[1], one[2]])),
+      Object.fromEntries([...must(found[1]).matchAll(/([a-z-]+)="([^"]*)"/g)].map(one => [one[1], one[2]])),
     ),
   }
 }
@@ -198,12 +199,12 @@ const luminance = (hex: string) => {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
   })
 
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return 0.2126 * must(r) + 0.7152 * must(g) + 0.0722 * must(b)
 }
 const contrast = (one: string, other: string) => {
   const [high, low] = [luminance(one), luminance(other)].sort((a, b) => b - a)
 
-  return (high + 0.05) / (low + 0.05)
+  return (must(high) + 0.05) / (must(low) + 0.05)
 }
 
 test('T5 gauges and state words stay readable on both themes', async () => {
@@ -252,7 +253,7 @@ test('an image sits in a box as high as it is, with its own size stated', async 
   )
   const images = [
     Gauge(ui, { percent: 40, cells: 20, state: 'well' }),
-    Picture(ui, { source: '<svg/>', alt: 'figure', width: 300, height: 130 }),
+    Picture(must(hasSvg(ui) ? ui : null), { source: '<svg/>', alt: 'figure', width: 300, height: 130 }),
   ] as unknown as Node[]
 
   for (const box of images) {
