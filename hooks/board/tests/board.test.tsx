@@ -1,7 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { AgentInfo, CommandRunInput, UiPane } from 'claude-code'
 
 import { autoOpenOf } from '../sensors'
+import { must, partial, wait } from './fakes'
 
 type Kit =Parameters<TestBody>
 
@@ -156,7 +158,7 @@ const world = (
     state?: string
     // What `$.session.id()` answers (a function may throw), and the registry.
     sessionId?: () => string
-    roster?: () => unknown[]
+    roster?: () => AgentInfo[]
   } = {},
 ) => {
   const seen: World = { heavy: [], quota: [], opens: 0, commands: 0, every: 0, gitRuns: 0, logs: [] }
@@ -192,7 +194,7 @@ const world = (
     return { value: { isPlaced: true } }
   })
   on('ui.panes', () => ({
-    value: paneOpen ? [{ id: 'microverse-board', title: 'Board' }] : [],
+    value: paneOpen ? [partial<UiPane>({ id: 'microverse-board', title: 'Board' })] : [],
   }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', (_, e) => {
@@ -234,8 +236,8 @@ const world = (
     value: (
       options.roster ??
       (() => [
-        { id: 'a1', type: 'demo:worker', description: 'task', status: 'running' },
-        { id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' },
+        partial<AgentInfo>({ id: 'a1', type: 'demo:worker', description: 'task', status: 'running' }),
+        partial<AgentInfo>({ id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' }),
       ])
     )(),
   }))
@@ -264,7 +266,7 @@ test('the Cockpit and the Quota tab share the pace, the context and the agents, 
   world(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   await $.turn.complete(done())
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -298,18 +300,18 @@ const heavyArgv = async (
 
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   await $.turn.complete(done())
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
-  return seen.heavy[0]
+  return must(seen.heavy[0])
 }
 
 test('E33l-B-T8 readHeavy passes the session id and the running count, meeseeks and finished left out', async ($, on) => {
   const argv = await heavyArgv($, on, {
     sessionId: () => 'sess-9',
     roster: () => [
-      { id: 'a1', type: 'demo:worker', description: 'task', status: 'running' },
-      { id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' },
-      { id: 'a3', type: 'microverse:meeseeks', description: 'look', status: 'running' },
+      partial<AgentInfo>({ id: 'a1', type: 'demo:worker', description: 'task', status: 'running' }),
+      partial<AgentInfo>({ id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' }),
+      partial<AgentInfo>({ id: 'a3', type: 'microverse:meeseeks', description: 'look', status: 'running' }),
     ],
   })
 
@@ -346,7 +348,7 @@ for (const surface of SURFACES) {
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
     await $.turn.complete(done())
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
 
     expect(seen.commands).toBe(1)
     expect(seen.gitRuns).toBe(0)
@@ -360,8 +362,8 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { profile: false, clock: false, surfaces: [surface] })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    const answer = await $.command.run({ command: 'board' })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    const answer = await $.command.run(partial<CommandRunInput>({ command: 'board' }))
+    await wait(20)
 
     expect(JSON.stringify(answer)).toContain('No orchestration profile')
     expect(JSON.stringify(answer)).toContain('/microverse:init')
@@ -375,18 +377,18 @@ for (const surface of SURFACES) {
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
     await $.turn.complete(done())
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
     expect(seen.every).toBe(0)
     expect(seen.commands).toBe(1)
 
     profile.value = true
     await $.turn.complete(done())
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
     expect(seen.commands).toBe(1)
     expect(seen.every).toBeGreaterThanOrEqual(1)
 
     await $.turn.complete(done())
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
     expect(seen.commands).toBe(1)
   })
 
@@ -406,7 +408,7 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { surfaces: [surface], clock: false })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
 
     expect(seen.opens).toBe(1)
     expect(seen.gitRuns).toBe(1)
@@ -416,7 +418,7 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { surfaces: [surface], clock: false })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
 
     expect(seen.opens).toBe(0)
     expect(seen.gitRuns).toBe(0)
@@ -427,7 +429,7 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { profile: false, surfaces: [surface], clock: false })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
 
     expect(seen.opens).toBe(0)
   })
@@ -436,8 +438,8 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { surfaces: [surface], clock: false })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    const answer = await $.command.run({ command: 'board' })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    const answer = await $.command.run(partial<CommandRunInput>({ command: 'board' }))
+    await wait(20)
 
     expect(JSON.stringify(answer)).toContain('Board opened.')
     expect(seen.opens).toBe(1)
@@ -447,7 +449,7 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { surfaces: [surface], clock: false })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await wait(20)
 
     expect(seen.opens).toBe(surface === 'desktop' ? 1 : 0)
   })
@@ -459,7 +461,7 @@ for (const surface of SURFACES) {
       const { seen } = world(on, { surfaces: [surface], clock: false })
 
       await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-      await new Promise(resolve => setTimeout(resolve, 20))
+      await wait(20)
 
       expect(seen.opens).toBe(surface === 'desktop' ? 1 : 0)
     },
@@ -601,13 +603,13 @@ test('a Refresh pressed while a turn waits for the clock starts no second orch-s
   // arrives, and both resume in that order.
   armed.value = true
   await $.turn.complete(done())
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
   // The press returns once its action does, which waits for the clock too.
   const pressed = ui.press({ key: 'refresh' })
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
   release()
   await pressed
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
   await ui.unmount()
 
   expect(seen.heavy).toHaveLength(1)
@@ -616,7 +618,7 @@ test('a Refresh pressed while a turn waits for the clock starts no second orch-s
 test('the light sensors read at start only where the pane opens', async ($, on) => {
   const terminal = world(on, { surfaces: ['terminal'], clock: false })
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
   expect(terminal.seen.gitRuns).toBe(0)
 })
@@ -624,7 +626,7 @@ test('the light sensors read at start only where the pane opens', async ($, on) 
 test('the light sensors read at start on Desktop', async ($, on) => {
   const desktop = world(on, { surfaces: ['desktop'], clock: false })
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
   expect(desktop.seen.gitRuns).toBe(1)
 })
@@ -648,7 +650,7 @@ test('the width is logged when it changes, not at every redraw', async ($, on) =
 test('the pane opens by itself only on Desktop', async ($, on) => {
   const terminal = world(on, { surfaces: ['terminal'], clock: false })
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
   expect(terminal.seen.opens).toBe(0)
   expect(terminal.seen.commands).toBe(1)
@@ -657,7 +659,7 @@ test('the pane opens by itself only on Desktop', async ($, on) => {
 test('the pane opens by itself with desktop in the surfaces', async ($, on) => {
   const desktop = world(on, { surfaces: ['terminal', 'desktop'], clock: false })
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
   expect(desktop.seen.opens).toBe(1)
 })
@@ -682,7 +684,7 @@ for (const value of ['', 'maybe', '${user_config.board_autoopen}', 3] as const) 
         const { seen } = world(on, { surfaces: [surface], clock: false })
 
         await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-        await new Promise(resolve => setTimeout(resolve, 20))
+        await wait(20)
 
         expect(seen.opens).toBe(surface === 'desktop' ? 1 : 0)
       },

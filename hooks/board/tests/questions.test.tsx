@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { PromptSubmitInput } from 'claude-code'
 
 import { lookFor, lookOf, withLook } from '../kit'
 import {
@@ -13,6 +14,7 @@ import {
   renderQuestions,
   sizeOfSvg,
 } from '../questions'
+import { type Mounted, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -187,7 +189,7 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   return { files, box, clock, logs }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const start = async ($: Kit[0], on: Kit[1], initial: Record<string, string>) => {
   const seen = world(on, initial)
@@ -197,8 +199,6 @@ const start = async ($: Kit[0], on: Kit[1], initial: Record<string, string>) => 
 
   return seen
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
@@ -605,7 +605,7 @@ test('B5 sending both tokens marks both as sent and clears the list', async ($, 
 
   await answer(ui, 'Q96', 'a')
   await answer(ui, 'Q97', 'b')
-  await $.prompt.submit({ text: 'Q96 a, Q97 b' })
+  await $.prompt.submit(partial<PromptSubmitInput>({ text: 'Q96 a, Q97 b' }))
   await settle()
   expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await stateShown(ui, 'Q97')).toBe('Waiting for the current turn')
@@ -620,7 +620,7 @@ test('B6 sending one token only leaves the other answerable once the box is empt
 
   await answer(ui, 'Q96', 'a')
   await answer(ui, 'Q97', 'b')
-  await $.prompt.submit({ text: 'Q96 a' })
+  await $.prompt.submit(partial<PromptSubmitInput>({ text: 'Q96 a' }))
   await settle()
   expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await has(ui, 'answer:Q97:b')).toBe(true)
@@ -851,7 +851,7 @@ test('B10 prompt.submit never blocks: odd events pass, meta and commands are ign
   await answer(ui, 'Q96', 'a')
   await $.prompt.submit({ text: 'Q96 a', isMeta: true } as never)
   await $.prompt.submit({ text: 'Q96 a', command: 'board' } as never)
-  await $.prompt.submit({ text: '' })
+  await $.prompt.submit(partial<PromptSubmitInput>({ text: '' }))
   await settle()
   expect(await has(ui, 'state:Q96')).toBe(false)
   expect(await shows(ui, /^1 answer waits/)).toBe(true)
@@ -962,7 +962,7 @@ test('M10a T2 Choose all recommended leaves a pick made and a question already s
   const ui = await $.ui.mount(pane('desktop', WIDE))
 
   await answer(ui, 'Q98', 'b')
-  await $.prompt.submit({ text: 'Q98 b' })
+  await $.prompt.submit(partial<PromptSubmitInput>({ text: 'Q98 b' }))
   await settle()
   await press(ui, 'answer:Q96:c')
   await press(ui, 'choose:recommended')
@@ -1075,7 +1075,7 @@ test('sending a question drops the pick made for it meanwhile', async ($, on) =>
 
   await answer(ui, 'Q96', 'a')
   await press(ui, 'answer:Q96:b')
-  await $.prompt.submit({ text: 'Q96 a' })
+  await $.prompt.submit(partial<PromptSubmitInput>({ text: 'Q96 a' }))
   await settle()
   expect(await stateShown(ui, 'Q96')).toBe('Waiting for the current turn')
   expect(await label(ui)).toBeUndefined()
@@ -1769,7 +1769,7 @@ test('T14 a message of the user that a hook drops leaves nothing on its way', as
 
   await pickAndSend(ui)
   box.submit = () => ({ drop: 'refused' })
-  await $.prompt.submit({ text: 'Q96 a' })
+  await $.prompt.submit(partial<PromptSubmitInput>({ text: 'Q96 a' }))
   await settle()
   expect(await stateShown(ui, 'Q96')).toBeUndefined()
   await ui.unmount()

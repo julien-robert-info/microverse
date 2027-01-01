@@ -1,10 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { CommandRunInput } from 'claude-code'
 
 import type { PastWeeks } from '../../../types/board'
 import { heldAfter, pastAnswerOf, renderPastWeeks } from '../past-weeks'
 import { readPastWeeks } from '../sensors'
 import { all, boardOf, byKey, fake, texts, DAY, MINUTE, NOW, ROOT, SURFACES, type Node } from './scene'
+import { partial } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -386,7 +388,7 @@ test('quoca is asked for the Quota tab only, when its answer is old and on Refre
   await started($)
   const screen = await $.ui.mount(PANE)
 
-  await $.command.run({ command: 'board' })
+  await $.command.run(partial<CommandRunInput>({ command: 'board' }))
   await clock.settle()
   await screen.press({ key: 'refresh' })
   await screen.press({ key: 'tab:missions' })
@@ -427,7 +429,7 @@ test('the pane opening on the Quota tab reads quoca and draws its weeks', async 
   expect(await screen.find({ type: 'Text', text: /55 %/ })).toBeDefined()
 
   await clock.advance(3 * MINUTE)
-  await $.command.run({ command: 'board' })
+  await $.command.run(partial<CommandRunInput>({ command: 'board' }))
   await clock.settle()
   expect(seen.length).toBe(2)
   expect(await screen.find({ type: 'Text', text: /55 %/ })).toBeDefined()

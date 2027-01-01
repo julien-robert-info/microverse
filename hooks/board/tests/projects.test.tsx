@@ -1,8 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { PromptFillInput, UiPane } from 'claude-code'
 
 import type { HubProject } from '../../../types/board'
 import { activityOf, byRank } from '../projects'
+import { type Mounted, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -156,7 +158,7 @@ const world = (
     return { value: { command: 'board' } }
   })
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.panes', () => ({ value: [{ id: 'microverse-board', title: 'Board' }] }))
+  on('ui.panes', () => ({ value: [partial<UiPane>({ id: 'microverse-board', title: 'Board' })] }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('session.usage', () => ({
@@ -220,7 +222,7 @@ const world = (
   return { seen, clock, projects }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const start = async ($: Kit[0], on: Kit[1], options?: Parameters<typeof world>[1]) => {
   const kit = world(on, options)
@@ -230,8 +232,6 @@ const start = async ($: Kit[0], on: Kit[1], options?: Parameters<typeof world>[1
 
   return kit
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
@@ -433,7 +433,7 @@ test('T6 two close writes make one fill, never a submit', async ($, on) => {
 test('T6 a draft in the prompt box is never overwritten', async ($, on) => {
   const { seen, clock } = await start($, on)
   const ui = await $.ui.mount(pane('desktop'))
-  await $.prompt.fill({ text: 'my draft', mode: 'replace' })
+  await $.prompt.fill(partial<PromptFillInput>({ text: 'my draft', mode: 'replace' }))
   seen.fills.length = 0
 
   await press(ui, 'rank:up:kumite')

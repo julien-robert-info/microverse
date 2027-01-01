@@ -1,10 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { AgentInfo, AgentSpawnInput } from 'claude-code'
 
 import { renderAgentDetail } from '../agents'
 import { parseBrief, safeBranch } from '../brief'
 import { lookFor, withLook } from '../kit'
 import { PALETTE, textColor } from '../tokens'
+import { type Mounted, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -168,7 +170,7 @@ const world = (on: Kit[1], scene: Scene) => {
     return { model: 'claude-sonnet-5', agentId: `n${n}` }
   })
   on('agent.list', () => ({
-    value: (scene.agents ?? []).map(agent => ({ ...agent, status: 'running' })),
+    value: (scene.agents ?? []).map(agent => partial<AgentInfo>({ ...agent, status: 'running' })),
   }))
   on('session.messages', (_, e) => {
     const found = scene.messages?.[e.agentId ?? '']
@@ -209,7 +211,7 @@ const world = (on: Kit[1], scene: Scene) => {
   return { store, spawned, argvs }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 40))
+const settle = () => wait(40)
 
 const start = async ($: Kit[0], on: Kit[1], scene: Scene) => {
   const seen = world(on, scene)
@@ -219,8 +221,6 @@ const start = async ($: Kit[0], on: Kit[1], scene: Scene) => {
 
   return seen
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
@@ -255,11 +255,11 @@ for (const surface of SURFACES) {
   test(`T1 a template brief is stored, next gets the same input, the summary shows it (${surface})`, async ($, on) => {
     const seen = await start($, on, { agents: [{ ...MORTY, id: 'n1' }], trees: { n1: 'feat/seven' } })
 
-    const out = await $.agent.spawn({
+    const out = await $.agent.spawn(partial<AgentSpawnInput>({
       prompt: TEMPLATE,
       description: 'E7 build it',
       subagentType: 'microverse:morty',
-    })
+    }))
     await settle()
 
     expect(out.agentId).toBe('n1')
@@ -289,7 +289,7 @@ for (const surface of SURFACES) {
       agents: [{ id: 'n1', type: 'microverse:rick', description: 'E7 design' }],
     })
 
-    await $.agent.spawn({ prompt: RAW, description: 'E7 design', subagentType: 'microverse:rick' })
+    await $.agent.spawn(partial<AgentSpawnInput>({ prompt: RAW, description: 'E7 design', subagentType: 'microverse:rick' }))
     await settle()
     expect((seen.store.get('brief:n1') as { text: string }).text).toBe(RAW)
 
@@ -486,11 +486,11 @@ for (const surface of SURFACES) {
 
   test(`T9 a branch "../x" is refused and nothing runs (${surface})`, async ($, on) => {
     const seen = await start($, on, { agents: [{ ...MORTY, id: 'n1' }] })
-    await $.agent.spawn({
+    await $.agent.spawn(partial<AgentSpawnInput>({
       prompt: '**Branche** : `../x`\n\n**Objectif** : go',
       description: 'E7 build it',
       subagentType: 'microverse:morty',
-    })
+    }))
     await settle()
     const ui = await $.ui.mount(OPEN(surface))
     await ui.press({ key: 'agent:open:n1' })
@@ -534,7 +534,7 @@ test('T3 the 41st brief deletes the oldest, whatever the order the store lists',
   }
   const seen = await start($, on, { store: old })
 
-  await $.agent.spawn({ prompt: 'new', description: 'd', subagentType: 'microverse:morty' })
+  await $.agent.spawn(partial<AgentSpawnInput>({ prompt: 'new', description: 'd', subagentType: 'microverse:morty' }))
   await settle()
 
   const keys = [...seen.store.keys()]
@@ -565,7 +565,7 @@ test('T5 a capture that fails does not stop the launch', async ($, on) => {
 
   // No description: the capture throws (and the store write fails). The
   // engine skips a throwing mock, so this holds with or without the guard.
-  const out = await $.agent.spawn({ prompt: 'go', subagentType: 'microverse:morty' })
+  const out = await $.agent.spawn(partial<AgentSpawnInput>({ prompt: 'go', subagentType: 'microverse:morty' }))
   await settle()
 
   expect(out.agentId).toBe('n1')
