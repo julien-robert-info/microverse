@@ -541,11 +541,12 @@ async function fillDropped($: EngineInterface, run: Run, id: string, reason: str
     return
   }
   const { refusal } = await writeBox($, run, line.answers, () => true)
+  const [head] = line.answers
   await update($, answerAtom, (answer: AnswerState) => ({
     ...answer,
     // A pick made since wins over the one that was sent.
     picks: refusal === null ? (answer.picks ?? []) : withAnswers(line.answers, answer.picks ?? []),
-    refusal: { question: line.answers[0].question, cause: refusal ?? 'dropped', reason },
+    refusal: head === undefined ? null : { question: head.question, cause: refusal ?? 'dropped', reason },
   }))
 }
 
@@ -649,9 +650,10 @@ async function sendPicks($: EngineInterface, run: Run) {
     } else {
       // An answer already in the box is written again: it is checked too.
       const { refusal, erased } = await writeBox($, run, valid, applies)
+      const [head] = valid
       await (refusal === null
         ? settle([...gone, ...valid], erased, null)
-        : settle(gone, [], { question: valid[0].question, cause: refusal }))
+        : settle(gone, [], head === undefined ? null : { question: head.question, cause: refusal }))
     }
   } finally {
     run.isSending = false
@@ -706,9 +708,10 @@ async function putInBox($: EngineInterface, run: Run, id: string) {
     }
     const questions = await rereadQuestions($)
     if (questions === null) {
+      const [head] = line.answers
       await update($, answerAtom, (answer: AnswerState) => ({
         ...answer,
-        refusal: { question: line.answers[0].question, cause: 'unread' as const },
+        refusal: head === undefined ? null : { question: head.question, cause: 'unread' as const },
       }))
 
       return
@@ -729,10 +732,11 @@ async function putInBox($: EngineInterface, run: Run, id: string) {
         lineOf(items, id)?.stage === 'unconfirmed' ? remove(items, id) : items,
       )
     }
+    const [head] = valid
     await update($, answerAtom, (answer: AnswerState) => ({
       ...answer,
       dropped: idsOf([...gone, ...erased]),
-      refusal: refusal === null ? null : { question: valid[0].question, cause: refusal },
+      refusal: refusal === null || head === undefined ? null : { question: head.question, cause: refusal },
     }))
   } finally {
     run.isSending = false
@@ -1324,10 +1328,16 @@ const refreshAgents = async ($: EngineInterface, watch: Watch) => {
     await update($, activityAtom, (current: Record<string, Activity>) => {
       const merged = { ...current, ...next }
       const recent = Object.keys(merged)
-        .sort((one, other) => merged[other].updatedAt - merged[one].updatedAt)
+        .sort((one, other) => (merged[other]?.updatedAt ?? 0) - (merged[one]?.updatedAt ?? 0))
         .slice(0, ACTIVITY_KEPT)
 
-      return Object.fromEntries(recent.map(id => [id, merged[id]]))
+      return Object.fromEntries(
+        recent.flatMap(id => {
+          const activity = merged[id]
+
+          return activity === undefined ? [] : [[id, activity] as const]
+        }),
+      )
     })
   } finally {
     watch.isRunning = false
@@ -1784,7 +1794,8 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const result = await next(e)
     const agentId = (result as { agentId?: string }).agentId
-    if (e.resume === undefined && agentId !== undefined) {
+    // A refused spawn has no agent: testing `deny` is what types the model.
+    if (e.resume === undefined && agentId !== undefined && result.deny === undefined) {
       void guarded($, 'brief', () => captureBrief($, e, agentId, result.model))
     }
 

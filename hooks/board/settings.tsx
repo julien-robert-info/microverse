@@ -255,10 +255,14 @@ export const renderSettings = (context: SettingsContext) => {
           {names
             // The old reserve name has no line of its own.
             .filter(name => name !== 'weekday_reserve' && config_.options[name] !== undefined)
-            .flatMap((name, index) => [
-              index === 0 ? null : SplitLine(ui, `split:${name}`),
-              line(name, config_.options[name], fromQuoca),
-            ])}
+            .flatMap((name, index) => {
+              const option: OrchOption | undefined = config_.options[name]
+
+              return [
+                index === 0 ? null : SplitLine(ui, `split:${name}`),
+                option === undefined ? null : line(name, option, fromQuoca),
+              ]
+            })}
         </Box>
       ),
     })

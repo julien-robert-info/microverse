@@ -807,7 +807,7 @@ const notesCard = (context: BoardContext, all: Standing[]) => {
                 {!isOpen && (
                   <Box flexGrow={1} flexShrink={1} minWidth={0}>
                     <Text {...roleProps(ui, 'secondary')} wrap="truncate">
-                      {firstParagraph(excerpts[0].section?.raw ?? '')}
+                      {firstParagraph(excerpts[0]?.section?.raw ?? '')}
                     </Text>
                   </Box>
                 )}

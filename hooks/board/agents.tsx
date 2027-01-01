@@ -6,6 +6,7 @@ import type {
   LightAgent,
 } from '../../types/board'
 import { parseBrief } from './brief'
+import { group } from './groups'
 import {
   Action,
   Avatar,
@@ -130,7 +131,11 @@ const stepMarks = (activity: Activity | undefined, run: AgentRun | undefined) =>
 
 // `microverse:morty` gives `morty`; a type the board does not know gets no hue
 // of its own.
-const kindOf = (type: string) => /(?:^|:)([^:]+)$/.exec(type)?.[1].toLowerCase() ?? type
+const kindOf = (type: string) => {
+  const found = /(?:^|:)([^:]+)$/.exec(type)
+
+  return found === null ? type : group(found, 1).toLowerCase()
+}
 
 const avatarOf = (ui: BoardContext['ui'], type: string) => {
   const kind = kindOf(type)
