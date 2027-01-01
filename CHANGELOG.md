@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: the Quota tab ends with `Past weeks`, the usage of up to 12 earlier weeks as recorded by the `quoca` plugin, which it needs; the card says why when it has nothing to show. It is read when the tab is shown (at most every 2 minutes) and on `Refresh`, through the new `orch-board-quota --json`.
+
 - Board: `Where the cost goes` and `Who runs when` move from the Quota tab to the Missions tab, as two folds under the total. The first now reads the same figures as the rest of the tab: the 30 days once the costs are loaded, else the agents of the running series, with their period. The Quota tab keeps the week and the quota.
 
 - Board: the Missions tab and a mission's detail tell what its agents cost over the last 30 days, finished missions included, read on demand (`Load costs`, or a finished mission opened). The total is the attributed part plus `Not attributed`; a run without a price is said, never counted as free, and a sub-mission counted in its table mission says which. A description naming two missions no longer links the run to the first. `orch-usage --agents --json` takes `--limit <n>` (200 by default).
