@@ -268,9 +268,19 @@ test('a failure after a good answer keeps the rows and gives their age', () => {
 })
 
 test('an answer with fewer weeks does not take rows away', () => {
-  const two = report([week(dayOf(11, 14), [55]), week(dayOf(11, 7), [60])])
+  const [last, before] = [week(NOW - 15 * DAY, [55]), week(NOW - 22 * DAY, [60])]
+  const held = heldOf(report([last, before]), report([last]))
 
-  expect(lines(drawn(heldOf(two, report([week(dayOf(11, 14), [55])]))))).toEqual(['Dec 14 | 55 %', 'Dec 7 | 60 %'])
+  expect(held?.good?.rows.map(one => one.used)).toEqual([[55], [60]])
+  expect(held?.problem).toEqual({ kind: 'failed', reason: 'fewer weeks than before' })
+})
+
+test('a week quoca let expire does not freeze the card', () => {
+  const recent = week(NOW - 15 * DAY, [55])
+  const held = heldOf(report([recent, week(NOW - 52 * 7 * DAY, [60])]), report([recent]))
+
+  expect(held?.good?.rows.map(one => one.used)).toEqual([[55]])
+  expect(held?.problem).toBeNull()
 })
 
 test('the rows fit 48, 77, 120 and 160 columns', () => {

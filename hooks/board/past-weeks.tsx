@@ -8,6 +8,7 @@ export const PAST_WEEKS_EVERY_MS = 120_000
 // The weeks held, and how many the card shows until asked for all of them.
 const ROWS = 52
 const SHOWN = 12
+const EXPIRY_MS = 51 * 7 * 86_400_000
 const ALL_KEY = 'weeks:more'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -123,7 +124,9 @@ export const heldAfter = (
   if ('problem' in answer) {
     return { root, readAt: at, good: held, problem: answer.problem }
   }
-  if (held !== null && answer.good.rows.length < held.rows.length) {
+  // quoca keeps a year of readings: the oldest rows can expire, so they do not
+  // count as lost.
+  if (held !== null && answer.good.rows.length < held.rows.filter(one => one.start >= at - EXPIRY_MS).length) {
     return { root, readAt: at, good: held, problem: { kind: 'failed', reason: 'fewer weeks than before' } }
   }
 
