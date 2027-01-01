@@ -30,10 +30,20 @@ jobs:
       - name: Read the tested Claude Code version
         shell: bash
         run: echo "CLAUDE_CODE_VERSION=$(node -p "require('./package.json').testedWith.claudeCode")" >> "$GITHUB_ENV"
-      - run: npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin validate .
-      - name: Count the strict warnings
-        run: npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin validate --strict .
-        continue-on-error: true
+      # Without --strict a type error is only a warning.
+      - name: Validate on the tested version, without a type error
+        shell: bash
+        run: |
+          npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin validate . 2>&1 | tee validate.log
+          if grep -q "error TS" validate.log; then exit 1; fi
+          rm validate.log
+      # The tested version warns about the files in bin/, which Claude Code loads;
+      # later versions only mention them, so --strict needs one of those.
+      - name: Strict validation
+        env:
+          STRICT_VERSION: 2.1.358
+        shell: bash
+        run: npx --yes "@anthropic-ai/claude-code@$STRICT_VERSION" plugin validate --strict .
       - run: npx --yes @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }} plugin test .
 
   # A machine with nothing of ours: empty home, a real Claude Code, no model call.
