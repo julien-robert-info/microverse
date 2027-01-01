@@ -8,6 +8,7 @@ const { tmpdir } = require("node:os");
 const { dirname, join } = require("node:path");
 const { bin } = require("./helpers.js");
 const { boardQuota } = require("../scripts/board-quota.js");
+const { quoca } = require("../scripts/quoca-bridge.js");
 
 // Stands in for quoca: does what FAKE says.
 const FAKE = `
@@ -56,9 +57,11 @@ function account(enabled, root) {
   return home;
 }
 
-test("quoca's answer is printed untouched, asked with --json only", () => {
+const ASKED = ["--json", "--weeks", "52"];
+
+test("quoca's answer is printed untouched, asked for 52 weeks", () => {
   const answer = run({ MICROVERSE_QUOCA_ROOT: folder() });
-  assert.deepEqual(answer.argv, ["--json"]);
+  assert.deepEqual(answer.argv, ASKED);
   assert.deepEqual(answer.weeks, []);
   // Byte for byte: not parsed and written again.
   const text = boardQuota({ env: { ...process.env, MICROVERSE_QUOCA_ROOT: folder(), FAKE: "spaced" }, project: temp("microverse-project-") });
@@ -66,7 +69,7 @@ test("quoca's answer is printed untouched, asked with --json only", () => {
 });
 
 test("an enabled quoca found by its marker answers", () => {
-  assert.deepEqual(run({ HOME: account(true, folder()) }).argv, ["--json"]);
+  assert.deepEqual(run({ HOME: account(true, folder()) }).argv, ASKED);
 });
 
 test("the child gets the environment the relay builds", () => {
@@ -103,4 +106,58 @@ test("nothing readable gives the first error line, sanitized", () => {
 test("a quoca that hangs is a timeout", () => {
   const env = { ...process.env, MICROVERSE_QUOCA_ROOT: folder(), FAKE: "hang" };
   assert.deepEqual(JSON.parse(boardQuota({ env, project: temp("microverse-project-"), timeoutMs: 500 })), { v: 1, failed: "timeout" });
+});
+
+// A home with or without quoca's marker, and with what the user's settings say
+// about it (undefined: nothing).
+function home({ marker, enabled, root }) {
+  const dir = temp("microverse-home-");
+  if (marker) put(join(dir, ".claude", "quoca", "quota-plugin.json"), { v: 1, root, at: 7 });
+  if (enabled !== undefined) put(join(dir, ".claude", "settings.json"), { enabledPlugins: { "quoca@market": enabled } });
+  return dir;
+}
+
+const CASES = [
+  { name: "never installed", marker: false, enabled: undefined, missing: "not installed", setting: "absent" },
+  { name: "uninstalled after use", marker: true, enabled: undefined, missing: "not installed", setting: "absent" },
+  { name: "disabled", marker: true, enabled: false, missing: "disabled", setting: "off" },
+  { name: "installed, not loaded yet", marker: false, enabled: true, missing: "not started", setting: "on" },
+  { name: "folder gone", marker: true, enabled: true, gone: true, missing: "broken", setting: "on" },
+];
+
+for (const c of CASES) {
+  test(`past weeks missing, ${c.name}: ${c.missing}`, () => {
+    const root = folder(c.gone ? null : FAKE);
+    const dir = home({ ...c, root });
+    assert.deepEqual(run({ HOME: dir }), { v: 1, missing: c.missing });
+
+    const { state, root: found, at, enabled, setting } = quoca({ home: dir, project: temp("microverse-project-"), env: {} });
+    assert.deepEqual(
+      { state, root: found, at, enabled },
+      {
+        state: c.gone ? "broken" : "off",
+        root: c.marker ? root : null,
+        at: c.marker ? 7 : null,
+        enabled: c.marker ? c.enabled === true : null,
+      },
+    );
+    assert.equal(setting, c.setting);
+  });
+}
+
+test("the project's settings rank over the user's, and an unreadable file reads as disabled", () => {
+  for (const marker of [true, false]) {
+    for (const content of [{ enabledPlugins: { "quoca@other": false } }, "{ not json"]) {
+      const dir = home({ marker, enabled: true, root: folder() });
+      const project = temp("microverse-project-");
+      put(join(project, ".claude", "settings.json"), content);
+      const env = { ...process.env, MICROVERSE_QUOCA_ROOT: "", HOME: dir, USERPROFILE: dir };
+      const r = spawnSync(process.execPath, [bin("orch-board-quota"), "--json"], { cwd: project, encoding: "utf8", env });
+      assert.deepEqual(JSON.parse(r.stdout), { v: 1, missing: "disabled" }, r.stderr);
+    }
+  }
+});
+
+test("the override says nothing of the settings", () => {
+  assert.equal(quoca({ env: { MICROVERSE_QUOCA_ROOT: folder() } }).setting, null);
 });

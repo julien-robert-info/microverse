@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Board: the Quota tab ends with `Past weeks`, the usage of up to 12 earlier weeks as recorded by the `quoca` plugin, which it needs; the card says why when it has nothing to show. It is read when the tab is shown (at most every 2 minutes) and on `Refresh`, through the new `orch-board-quota --json`.
+- Board: the Quota tab ends with `Past weeks`, the usage of up to a year of earlier weeks as recorded by the `quoca` plugin, which it needs: the 12 latest, then all of them on `Show N more`. When `quoca` is not installed, not started, disabled or broken, the card says so and what to do, and keeps the weeks it already shows. It is read when the tab is shown (at most every 2 minutes) and on `Refresh`, through the new `orch-board-quota --json`.
 
 - Board: `Where the cost goes` and `Who runs when` move from the Quota tab to the Missions tab, as two folds under the total. The first now reads the same figures as the rest of the tab: the 30 days once the costs are loaded, else the agents of the running series, with their period. The Quota tab keeps the week and the quota.
 

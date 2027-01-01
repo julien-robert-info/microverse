@@ -1,11 +1,15 @@
 import type { BoardContext, PastMissing, PastProblem, PastWeek, PastWeeks } from '../../types/board'
-import { Card, Gauge, innerOf, roleProps } from './kit'
+import { Action, Card, Gauge, innerOf, roleProps } from './kit'
 import { samePath } from './sensors'
 import type { State } from './tokens'
 
 // How old the held answer gets before opening the tab reads quoca again.
 export const PAST_WEEKS_EVERY_MS = 120_000
-const ROWS = 12
+// The weeks held, and how many the card shows until asked for all of them.
+const ROWS = 52
+const SHOWN = 12
+const EXPIRY_MS = 51 * 7 * 86_400_000
+const ALL_KEY = 'weeks:more'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DATE_CELLS = 7
@@ -13,10 +17,22 @@ const GAUGE_MIN = 8
 const GAUGE_MAX = 30
 const CELL_PIXELS = 8
 
-const MISSING: Record<PastMissing, string> = {
-  'not installed': 'quoca is not installed: past weeks need it.',
-  disabled: 'quoca is disabled: past weeks need it.',
-  broken: 'quoca is enabled but its folder has no bin/quoca.',
+const REPOSITORY = 'julien-robert-info/quoca'
+const INSTALL = [
+  `In the app: Plugins, Add marketplace, ${REPOSITORY}, then Add plugin.`,
+  `In a terminal: /plugin install quoca --marketplace ${REPOSITORY}`,
+]
+
+const MISSING: Record<PastMissing, string[]> = {
+  'not installed': [
+    'Past weeks come from quoca, a free plugin that keeps a year of quota readings.',
+    ...INSTALL,
+  ],
+  'not started': [
+    'quoca is installed but has not started yet: reload the plugins or open a new conversation.',
+  ],
+  disabled: ['quoca is disabled: turn it on in Plugins to see past weeks here.'],
+  broken: ['quoca is enabled but its files are missing: install it again.', ...INSTALL],
 }
 
 const isMissing = (value: unknown): value is PastMissing =>
@@ -108,17 +124,17 @@ export const heldAfter = (
   if ('problem' in answer) {
     return { root, readAt: at, good: held, problem: answer.problem }
   }
-  if (held !== null && answer.good.rows.length < held.rows.length) {
+  // quoca keeps a year of readings: the oldest rows can expire, so they do not
+  // count as lost.
+  if (held !== null && answer.good.rows.length < held.rows.filter(one => one.start >= at - EXPIRY_MS).length) {
     return { root, readAt: at, good: held, problem: { kind: 'failed', reason: 'fewer weeks than before' } }
   }
 
   return { root, readAt: at, good: { ...answer.good, at }, problem: null }
 }
 
-const sentenceOf = (problem: PastProblem) => {
+const sentenceOf = (problem: Exclude<PastProblem, { kind: 'missing' }>) => {
   switch (problem.kind) {
-    case 'missing':
-      return MISSING[problem.why]
     case 'error':
       return 'No weekly reading yet.'
     case 'unsupported':
@@ -161,8 +177,8 @@ const toneOf = (highest: number, target: number | null): State =>
 
 // The last card of the Quota tab.
 export const renderPastWeeks = (context: BoardContext) => {
-  const { ui, board, columns } = context
-  const { Box, Text } = ui
+  const { ui, board, columns, actions } = context
+  const { Box, Link, Text } = ui
   const held = board.pastWeeks ?? null
   const good = held?.good ?? null
   const problem = held?.problem ?? null
@@ -192,19 +208,38 @@ export const renderPastWeeks = (context: BoardContext) => {
       </Box>
     </Box>
   )
+  const missing = (why: PastMissing) => (
+    <Box key="missing" flexDirection="column" minWidth={0}>
+      {MISSING[why].map((text, index) => caption(`missing:${index}`, text))}
+      {why === 'not installed' && <Link href={`https://github.com/${REPOSITORY}`}>quoca on GitHub</Link>}
+    </Box>
+  )
   const body = (() => {
     if (good !== null && good.rows.length > 0) {
+      const beyond = good.rows.length - SHOWN
+      const isAll = beyond > 0 && board.view.toggled.includes(ALL_KEY)
+
       return [
         <Box key="weeks" flexDirection="column" minWidth={0}>
-          {good.rows.map(row)}
+          {(isAll ? good.rows : good.rows.slice(0, SHOWN)).map(row)}
         </Box>,
+        beyond > 0 && (
+          <Box key="more" flexDirection="row">
+            {Action(ui, {
+              keyName: ALL_KEY,
+              label: isAll ? 'Show fewer' : `Show ${beyond} more`,
+              onPress: () => actions.toggle(ALL_KEY),
+            })}
+          </Box>
+        ),
         problem !== null &&
           caption('age', `Not updated: these figures are ${ageOf((board.light?.at ?? Date.now()) - good.at)} old.`),
+        problem?.kind === 'missing' && missing(problem.why),
         ...good.warnings.map((warning, index) => caption(`warning:${index}`, warning)),
       ]
     }
     if (problem !== null) {
-      return [caption('problem', sentenceOf(problem))]
+      return [problem.kind === 'missing' ? missing(problem.why) : caption('problem', sentenceOf(problem))]
     }
     if (good !== null) {
       return [

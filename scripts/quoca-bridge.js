@@ -26,34 +26,42 @@ const SETTING_FLAGS = ["--target", "--reserve", "--reserve-days", "--weekday-res
 const holdsQuoca = (root) => existsSync(join(root, "bin", "quoca"));
 
 // The first settings file that names quoca decides: local, project, user. A
-// file that cannot be read might be the one that disables it: not enabled.
-function enabled(home, project) {
+// file that cannot be read might be the one that disables it: "off". "absent":
+// no file names quoca.
+function settingOf(home, project) {
   for (const { file } of settingsFiles(home, project)) {
     const { json, note } = readJson(file);
-    if (note) return false;
+    if (note) return "off";
     const plugins = json?.enabledPlugins;
     const keys = plugins && typeof plugins === "object" ? Object.keys(plugins).filter((k) => k.startsWith(PREFIX)) : [];
-    if (keys.length) return keys.some((k) => plugins[k] === true);
+    if (keys.length) return keys.some((k) => plugins[k] === true) ? "on" : "off";
   }
-  return false;
+  return "absent";
 }
 
-// { state, root, at, enabled }:
+// { state, root, at, enabled, setting }:
 //   master  quoca computes the quota, from `root`;
 //   broken  it should, but `root` has no bin/quoca: the built-in code does;
 //   off     the built-in code does.
 // `at` is the marker's time, null with the override or without a marker.
+// `setting` is what `enabledPlugins` says, marker or not, null with the override.
 function quoca({ project = process.cwd(), home = homedir(), env = process.env } = {}) {
   const forced = env.MICROVERSE_QUOCA_ROOT;
   if (forced) {
     const root = resolve(forced);
-    return { state: holdsQuoca(root) ? "master" : "broken", root, at: null, enabled: null };
+    return { state: holdsQuoca(root) ? "master" : "broken", root, at: null, enabled: null, setting: null };
   }
   const { json: marker } = readJson(join(home, ".claude", "quoca", "quota-plugin.json"));
-  if (marker?.v !== 1 || typeof marker.root !== "string" || !isAbsolute(marker.root)) return { state: "off", root: null, at: null, enabled: null };
+  const read = () => settingOf(home, lib.mainRoot(project) ?? project);
+  if (marker?.v !== 1 || typeof marker.root !== "string" || !isAbsolute(marker.root)) {
+    // Read on demand: finding the project runs git, which every hook of an
+    // account without quoca would pay for a value it does not use.
+    return { state: "off", root: null, at: null, enabled: null, get setting() { return read(); } };
+  }
   const at = Number.isFinite(marker.at) ? marker.at : null;
-  const on = enabled(home, lib.mainRoot(project) ?? project);
-  return { state: !on ? "off" : holdsQuoca(marker.root) ? "master" : "broken", root: marker.root, at, enabled: on };
+  const setting = read();
+  const on = setting === "on";
+  return { state: !on ? "off" : holdsQuoca(marker.root) ? "master" : "broken", root: marker.root, at, enabled: on, setting };
 }
 
 // The quota settings as quoca reads them from the files: what `quoca@` sets,

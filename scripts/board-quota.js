@@ -10,6 +10,13 @@ const { quoca, relayedEnv } = require("./quoca-bridge.js");
 // Under the Board's own timeout, so the Board gets an answer to tell apart.
 const TIMEOUT_MS = 8000;
 
+// A year of past weeks, as much as quoca keeps.
+const WEEKS = "52";
+
+// Why quoca is off, by what `enabledPlugins` says. Enabled but off: it has not
+// written its marker yet.
+const OFF = { absent: "not installed", off: "disabled", on: "not started" };
+
 const line = (value) => `${JSON.stringify({ v: 1, ...value })}\n`;
 
 function isObject(text) {
@@ -32,9 +39,9 @@ function reasonOf(r) {
 function boardQuota({ env = process.env, project = process.cwd(), timeoutMs = TIMEOUT_MS } = {}) {
   try {
     const found = quoca({ project, env });
-    if (found.state === "off") return line({ missing: found.root === null ? "not installed" : "disabled" });
+    if (found.state === "off") return line({ missing: OFF[found.setting] });
     if (found.state === "broken") return line({ missing: "broken" });
-    const r = spawnSync(process.execPath, [join(found.root, "bin", "quoca"), "--json"], {
+    const r = spawnSync(process.execPath, [join(found.root, "bin", "quoca"), "--json", "--weeks", WEEKS], {
       cwd: project,
       env: relayedEnv(env),
       encoding: "utf8",

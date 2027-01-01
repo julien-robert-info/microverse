@@ -167,7 +167,7 @@ at the start of a session on Desktop, on a terminal only `/board` opens it
 |---|---|
 | Cockpit | the quota card (5-hour window, and week with its points ahead of or behind the pace), the missions and context tiles, the buttons `Launch next`, `Pause` and `Report`, the questions waiting on you, a card per mission in progress, the other running agents and, on no mission, the work of this conversation and of other sessions |
 | Missions | missions in progress and finished ones, latest first; then, from the notes files and the merges of the base, the missions the state table no longer lists (`Still open`, `No result recorded`, `Other merges`), each opening on its notes; what was merged since the last report; on demand (`Load costs`, or a finished mission opened), what each mission's agent runs cost over the last 30 days, with the rest under `Not attributed`; two folds, `Where the cost goes` (share of each model, cost per mission; the agents of the current series alone until the costs are loaded) and `Who runs when` (the last 90 minutes). A search by Id, sub-mission Id or title; a project that records no mission shows its latest merges, or commits |
-| Quota | the week's curve against the expected pace, the 5-hour and weekly windows, how many agents fit; with the `quoca` plugin enabled, up to 12 past weeks (usage at each, counter resets, quota promotions, full 5-hour windows), read when the tab is shown or on `Refresh` |
+| Quota | the week's curve against the expected pace, the 5-hour and weekly windows, how many agents fit; with the `quoca` plugin enabled, up to a year of past weeks, the 12 latest until `Show N more` (usage at each, counter resets, quota promotions, full 5-hour windows), read when the tab is shown or on `Refresh`; without it, how to get `quoca` or turn it on |
 | Settings | the plugin options, each with its value and the file it comes from |
 
 A mission opens on the summary written for you in its notes (`In brief`), its
@@ -264,7 +264,7 @@ agent-cleanup feat/subject            # remove a merged branch and its worktree
 | `orch-quota` | reads the quota counters and advises the launch pace; `--launch role[/model[/effort]]` prices the launch by its cell; with a hub registry, keeps room for active projects of a better rank and stops a paused project (`priority` in `--json`); `--calibrate`, `--mode auto\|off`, `--no-write`, `--json` |
 | `orch-reading` | under Claude Desktop, records counters from `get_usage` as a reading; `--none` records that the plan has no quota windows |
 | `orch-event` | declares a quota promotion by hand: `list`, `add --start <date\|now> --end <date>`, `end`, `refuse`, `restore`; `watch on\|off` has new ones looked for on official pages (off by default), `checked` notes such a check |
-| `orch-board-quota --json` | quoca's report as the Board's Quota tab reads it: one JSON object, or why there is none (`missing`, `failed`); always exit 0 |
+| `orch-board-quota --json` | quoca's report as the Board's Quota tab reads it: up to 52 weeks in one JSON object, or why there is none (`missing`: not installed, not started, disabled, broken; `failed`); always exit 0 |
 | `orch-usage` | tokens and cost per model, per agent run (`--agents`) or per session (`--context`) |
 | `orch-report` | series report in Markdown; `--json` |
 | `orch-status` | plain-text overview behind `/microverse:status`, with an `Event:` line while a quota promotion runs |

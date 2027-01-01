@@ -41,13 +41,38 @@ const drawn = (
   surface: (typeof SURFACES)[number] = 'desktop',
   columns = 100,
   at = NOW,
-) =>
-  renderPastWeeks({
+  toggled: string[] = [],
+  toggle: (key: string) => void = () => {},
+) => {
+  const board = boardOf({ at })
+
+  return renderPastWeeks({
     ui: fake(surface),
-    board: { ...boardOf({ at }), pastWeeks },
+    board: { ...board, view: { ...board.view, toggled }, pastWeeks },
     columns,
-    actions: {} as never,
+    actions: { toggle } as never,
   }) as Node
+}
+
+const INSTALL = [
+  'In the app: Plugins, Add marketplace, julien-robert-info/quoca, then Add plugin.',
+  'In a terminal: /plugin install quoca --marketplace julien-robert-info/quoca',
+]
+const MESSAGES = {
+  'not installed': [
+    'Past weeks come from quoca, a free plugin that keeps a year of quota readings.',
+    ...INSTALL,
+  ],
+  'not started': [
+    'quoca is installed but has not started yet: reload the plugins or open a new conversation.',
+  ],
+  disabled: ['quoca is disabled: turn it on in Plugins to see past weeks here.'],
+  broken: ['quoca is enabled but its files are missing: install it again.', ...INSTALL],
+}
+const linksOf = (tree: Node) =>
+  all(tree)
+    .filter(one => one.type === 'Link')
+    .map(one => [one.props?.href, [one.children, one.props?.children].flat(Infinity).filter(Boolean).join('')])
 
 const said = (tree: Node) => texts(tree).filter(one => one !== 'Past weeks')
 const rowsOf = (tree: Node) => {
@@ -65,9 +90,6 @@ const fillOf = (row: Node) => String(all(row).find(one => one.type === 'Svg')?.p
 
 test('each state of the card without rows has its sentence', () => {
   const states: [unknown, string][] = [
-    [{ v: 1, missing: 'not installed' }, 'quoca is not installed: past weeks need it.'],
-    [{ v: 1, missing: 'disabled' }, 'quoca is disabled: past weeks need it.'],
-    [{ v: 1, missing: 'broken' }, 'quoca is enabled but its folder has no bin/quoca.'],
     [{ v: 1, error: 'no reading' }, 'No weekly reading yet.'],
     [{ v: 2, weeks: [] }, 'This quoca version is not supported by the Board.'],
     [{ weeks: [] }, 'This quoca version is not supported by the Board.'],
@@ -83,7 +105,78 @@ test('each state of the card without rows has its sentence', () => {
   expect(said(drawn(heldOf(report([week(dayOf(11, 14), [50], { current: true })]))))).toEqual(['No past week yet.'])
 })
 
-test('rows are the past weeks, newest first, twelve at most', () => {
+test('each missing answer says what to do, at 48, 77, 120 and 160 columns', () => {
+  for (const [why, sentences] of Object.entries(MESSAGES)) {
+    for (const columns of [48, 77, 120, 160]) {
+      for (const surface of SURFACES) {
+        const tree = drawn(heldOf({ v: 1, missing: why }), surface, columns)
+
+        expect(said(tree)).toEqual(sentences)
+        expect(linksOf(tree)).toEqual(
+          why === 'not installed'
+            ? [['https://github.com/julien-robert-info/quoca', 'quoca on GitHub']]
+            : [],
+        )
+        // Every sentence wraps in the card: none holds a width of its own.
+        for (const one of all(tree).filter(node => node.type === 'Text' && said(node).some(text => sentences.includes(text)))) {
+          expect(one.props?.wrap).toBe('wrap')
+        }
+      }
+    }
+  }
+})
+
+test('rows held stay with the message of a missing answer', () => {
+  const good = report([week(dayOf(11, 14), [55])])
+  for (const [why, sentences] of Object.entries(MESSAGES)) {
+    const tree = drawn(heldOf(good, { v: 1, missing: why }), 'desktop', 100, NOW + 7 * MINUTE)
+
+    expect(said(tree)).toEqual(['Dec 14', '55 %', 'Not updated: these figures are 7 min old.', ...sentences])
+    expect(linksOf(tree).length).toBe(why === 'not installed' ? 1 : 0)
+  }
+})
+
+const manyWeeks = (count: number) =>
+  report(Array.from({ length: count }, (_, index) => week(dayOf(0, 5) + index * 7 * DAY, [index + 1])))
+
+test('twelve rows are shown, then all of them on the button, then twelve again', () => {
+  const held = heldOf(manyWeeks(30))
+  let toggled: string[] = []
+  const toggle = (key: string) => {
+    toggled = toggled.includes(key) ? toggled.filter(one => one !== key) : [...toggled, key]
+  }
+  for (const surface of SURFACES) {
+    const draw = () => drawn(held, surface, 100, NOW, toggled, toggle)
+    const button = (tree: Node) => byKey(tree, 'weeks:more') as Node
+    const press = (tree: Node) => (button(tree) as Node & { onPress: () => void }).onPress()
+
+    const first = draw()
+    expect(rowsOf(first).length).toBe(12)
+    expect(button(first).props?.label).toBe('Show 18 more')
+    press(first)
+    expect(toggled).toEqual(['weeks:more'])
+
+    const opened = draw()
+    expect(rowsOf(opened).length).toBe(30)
+    expect(lines(opened).at(-1)).toBe('Jan 5 | 1 %')
+    expect(button(opened).props?.label).toBe('Show fewer')
+    press(opened)
+
+    expect(rowsOf(draw()).length).toBe(12)
+    expect(button(draw()).props?.label).toBe('Show 18 more')
+  }
+  expect(byKey(drawn(heldOf(manyWeeks(12))), 'weeks:more')).toBeUndefined()
+  expect(byKey(drawn(heldOf(manyWeeks(13))), 'weeks:more')).toBeDefined()
+})
+
+test('rows are the past weeks, newest first, 52 held', () => {
+  const held = heldOf(manyWeeks(53))
+
+  expect(held?.good?.rows.length).toBe(52)
+  expect(held?.good?.rows.at(-1)?.used).toEqual([2])
+})
+
+test('the weeks of an answer are sorted, without the current one', () => {
   const weeks = Array.from({ length: 13 }, (_, index) => week(dayOf(0, 5) + index * 7 * DAY, [index + 1]))
   const current = week(dayOf(0, 5) + 20 * 7 * DAY, [77], { current: true })
   const got = lines(drawn(heldOf(report([current, ...weeks]))))
@@ -165,7 +258,7 @@ test('a malformed week is skipped and the warnings follow the rows', () => {
 
 test('a failure after a good answer keeps the rows and gives their age', () => {
   const good = report([week(dayOf(11, 14), [55])])
-  for (const failure of [{ v: 1, failed: 'timeout' }, { v: 1, missing: 'disabled' }, { v: 1, error: 'x' }, { v: 3 }]) {
+  for (const failure of [{ v: 1, failed: 'timeout' }, { v: 1, error: 'x' }, { v: 3 }]) {
     const tree = drawn(heldOf(good, failure), 'desktop', 100, NOW + 7 * MINUTE)
 
     expect(said(tree)).toEqual(['Dec 14', '55 %', 'Not updated: these figures are 7 min old.'])
@@ -175,9 +268,19 @@ test('a failure after a good answer keeps the rows and gives their age', () => {
 })
 
 test('an answer with fewer weeks does not take rows away', () => {
-  const two = report([week(dayOf(11, 14), [55]), week(dayOf(11, 7), [60])])
+  const [last, before] = [week(NOW - 15 * DAY, [55]), week(NOW - 22 * DAY, [60])]
+  const held = heldOf(report([last, before]), report([last]))
 
-  expect(lines(drawn(heldOf(two, report([week(dayOf(11, 14), [55])]))))).toEqual(['Dec 14 | 55 %', 'Dec 7 | 60 %'])
+  expect(held?.good?.rows.map(one => one.used)).toEqual([[55], [60]])
+  expect(held?.problem).toEqual({ kind: 'failed', reason: 'fewer weeks than before' })
+})
+
+test('a week quoca let expire does not freeze the card', () => {
+  const recent = week(NOW - 15 * DAY, [55])
+  const held = heldOf(report([recent, week(NOW - 52 * 7 * DAY, [60])]), report([recent]))
+
+  expect(held?.good?.rows.map(one => one.used)).toEqual([[55]])
+  expect(held?.problem).toBeNull()
 })
 
 test('the rows fit 48, 77, 120 and 160 columns', () => {
