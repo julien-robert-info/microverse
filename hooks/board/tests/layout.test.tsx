@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
-import { type Mounted, partial, wait } from './fakes'
+import { type Mounted, must, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -182,12 +182,13 @@ const world = (on: Kit[1], scene: Scene) => {
       return run(porcelain(scene.trees ?? []))
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'merge-base') {
-      ancestorCalls.push(e.argv[3])
+      const commit = must(e.argv[3])
+      ancestorCalls.push(commit)
 
-      return run('', (scene.ancestors ?? []).includes(e.argv[3]) ? 0 : 1)
+      return run('', (scene.ancestors ?? []).includes(commit) ? 0 : 1)
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'show') {
-      return run(`${DATES[e.argv[4]] ?? 1}\n`)
+      return run(`${DATES[must(e.argv[4])] ?? 1}\n`)
     }
     if (e.argv[1]?.endsWith('statusline.js') === true) {
       return run('')
@@ -301,7 +302,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
   // Columns, then the width of one tile: the quota card takes two of them and the gap.
   const gap = surface === 'desktop' ? 2 : 1
 
-  for (const [columns, width] of [[60, 29], [77, surface === 'desktop' ? 37 : 38], [160, surface === 'desktop' ? 38 : 39]]) {
+  for (const [columns, width] of [[60, 29], [77, surface === 'desktop' ? 37 : 38], [160, surface === 'desktop' ? 38 : 39]] as const) {
     test(`T6 the tiles at ${columns} columns are ${width} wide, the quota card twice that (${surface})`, async ($, on) => {
       await start($, on, CROWD)
       const ui = await $.ui.mount(pane(surface, columns))

@@ -19,18 +19,20 @@ import {
   turnStarted,
   withBoxed,
 } from '../outbox'
+import { must } from './fakes'
 
 const line = (id: string, stage: OutboxStage, tokens: string[], extra: Partial<OutboxItem> = {}): OutboxItem => ({
   id,
   kind: 'answers',
   text: tokens.join(', '),
-  answers: tokens.map(token => ({ question: token.split(' ')[0], token, option: token.split(' ')[1] })),
+  answers: tokens.map(token => ({ question: must(token.split(' ')[0]), token, option: token.split(' ')[1] })),
   at: 1000,
   stage,
   ...extra,
 })
 
 const stages = (items: OutboxItem[]) => items.map(one => `${one.id}:${one.stage}`)
+const at = (items: OutboxItem[], index = 0) => must(items[index])
 
 test('T5 only a release that has asUser and consent sends directly', () => {
   for (const version of ['2.1.354', '2.2.0', '3.0.0', '2.1.354-dev', '2.10.1']) {
@@ -56,30 +58,30 @@ test('a turn that carries only part of a message is not its turn', () => {
 
 test('a line goes forward only, and only its own turn reads it', () => {
   const started = turnStarted([line('x', 'queued', ['Q97 b'])], 't2', 'Q97 b')
-  expect(turnEnded(started, 't1', 5000)[0].stage).toBe('sent')
+  expect(at(turnEnded(started, 't1', 5000)).stage).toBe('sent')
   const read = turnEnded(started, 't2', 5000)
-  expect([read[0].stage, read[0].readAt]).toEqual(['read', 5000])
-  expect(turnStarted(read, 't3', 'Q97 b')[0].turnId).toBe('t2')
-  expect(delivered(read, 'x')[0].stage).toBe('read')
-  expect(rejected(read, 'x')[0].stage).toBe('read')
-  expect(turnEnded(read, 't2', 9000)[0].readAt).toBe(5000)
+  expect([at(read).stage, at(read).readAt]).toEqual(['read', 5000])
+  expect(at(turnStarted(read, 't3', 'Q97 b')).turnId).toBe('t2')
+  expect(at(delivered(read, 'x')).stage).toBe('read')
+  expect(at(rejected(read, 'x')).stage).toBe('read')
+  expect(at(turnEnded(read, 't2', 9000)).readAt).toBe(5000)
 })
 
 test('T10 an unconfirmed line moves on when its turn starts, a rejection changes a queued one only', () => {
   const lost = rejected([line('x', 'queued', ['Q97 b'])], 'x')
-  expect(lost[0].stage).toBe('unconfirmed')
-  expect(turnStarted(lost, 't7', 'Q97 b')[0]).toMatchObject({ stage: 'sent', turnId: 't7' })
+  expect(at(lost).stage).toBe('unconfirmed')
+  expect(at(turnStarted(lost, 't7', 'Q97 b'))).toMatchObject({ stage: 'sent', turnId: 't7' })
   const started = turnStarted([line('y', 'queued', ['Q98 a'])], 't3', 'Q98 a')
-  expect(rejected(started, 'y')[0]).toMatchObject({ stage: 'sent', turnId: 't3' })
+  expect(at(rejected(started, 'y'))).toMatchObject({ stage: 'sent', turnId: 't3' })
 })
 
 test('a queued line waits from the later of its launch and the last turn', () => {
   const items = [line('x', 'queued', ['Q97 b'], { at: 1000 })]
-  const after = (now: number, idleSince: number) => expired(items, now, idleSince)[0].stage
+  const after = (now: number, idleSince: number) => at(expired(items, now, idleSince)).stage
   expect(after(1000 + QUEUE_PATIENCE_MS - 1, 0)).toBe('queued')
   expect(after(1000 + QUEUE_PATIENCE_MS, 0)).toBe('unconfirmed')
   expect(after(9000 + QUEUE_PATIENCE_MS - 1, 9000)).toBe('queued')
-  expect(expired([line('b', 'boxed', ['Q97 b'])], 10 * QUEUE_PATIENCE_MS, 0)[0].stage).toBe('boxed')
+  expect(at(expired([line('b', 'boxed', ['Q97 b'])], 10 * QUEUE_PATIENCE_MS, 0)).stage).toBe('boxed')
 })
 
 test('a session starting again keeps nothing waiting on a turn of before', () => {
@@ -90,8 +92,8 @@ test('a session starting again keeps nothing waiting on a turn of before', () =>
     line('b', 'boxed', ['Q4 d']),
   ])
   expect(stages(items)).toEqual(['q:unconfirmed', 's:sent', 'r:read', 'b:boxed'])
-  expect(items[1].turnId).toBeUndefined()
-  expect(items[2].turnId).toBe('t0')
+  expect(at(items, 1).turnId).toBeUndefined()
+  expect(at(items, 2).turnId).toBe('t0')
 })
 
 test('T16 a live line with the same answers is not doubled, and read lines are evicted first', () => {

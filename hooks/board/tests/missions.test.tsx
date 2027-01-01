@@ -5,7 +5,7 @@ import type { AgentInfo } from 'claude-code'
 import { stateOfMission } from '../mission-list'
 import { titleOf } from '../missions'
 import { parseRows, readMissions, summaryFor, summaryOf } from '../notes'
-import { type Mounted, partial, wait } from './fakes'
+import { type Mounted, must, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -198,12 +198,13 @@ const world = (on: Kit[1], scene: Scene) => {
       return run(porcelain(scene.trees ?? []))
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'merge-base') {
-      ancestorCalls.push(e.argv[3])
+      const commit = must(e.argv[3])
+      ancestorCalls.push(commit)
 
-      return run('', (scene.ancestors ?? []).includes(e.argv[3]) ? 0 : 1)
+      return run('', (scene.ancestors ?? []).includes(commit) ? 0 : 1)
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'show') {
-      return run(`${DATES[e.argv[4]] ?? 1}\n`)
+      return run(`${DATES[must(e.argv[4])] ?? 1}\n`)
     }
     if (e.argv[1]?.endsWith('statusline.js') === true) {
       return run('')
@@ -783,7 +784,7 @@ for (const surface of SURFACES) {
       }
     })
     expect(rows.length).toBe(1)
-    const labels = (rows[0].children ?? []).map(child => textOf(child as Shown))
+    const labels = (must(rows[0]).children ?? []).map(child => textOf(child as Shown))
     expect(labels.map(one => one.replace(/^━/, '').trim().split(' ')[0])).toEqual([
       'Design',
       'Brief',
@@ -925,8 +926,8 @@ const HELD: Scene = {
 const viewOf = (shape: object) => ({ id: 'E50', kind: 'design', agents: [], ...shape }) as never
 
 test('M1 the state of a mission, in one word and one colour', () => {
-  const question = { id: 'Q1', file: null, title: 'x' }
-  const word = (column: string, questions: (typeof question)[] = []) => {
+  const question = 'Q1'
+  const word = (column: string, questions: string[] = []) => {
     const { word, state } = stateOfMission(viewOf({ column }), questions)
 
     return [word, state]
@@ -1162,7 +1163,7 @@ test('E70a-T4 an English summary title does not make a design mission a brief', 
 })
 
 const STALE_LINE = /^Written on .+, before the last merge$/
-const MERGED_AT = DATES.aaaaaaa * 1000
+const MERGED_AT = must(DATES.aaaaaaa) * 1000
 const CLOSED: Partial<Scene> = {
   state: TABLE('| E50 | `feat/detail-style` | merged `aaaaaaa` |'),
   ancestors: ['aaaaaaa'],

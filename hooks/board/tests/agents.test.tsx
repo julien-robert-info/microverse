@@ -1,12 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { AgentInfo, AgentSpawnInput } from 'claude-code'
+import type { AgentInfo, AgentSpawnInput, SessionMessage, ToolUseSummary } from 'claude-code'
 
 import { renderAgentDetail } from '../agents'
 import { parseBrief, safeBranch } from '../brief'
 import { lookFor, withLook } from '../kit'
 import { PALETTE, textColor } from '../tokens'
-import { type Mounted, partial, wait } from './fakes'
+import { type Mounted, must, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -128,8 +128,8 @@ const PASSING = JSON.stringify({
 // under the mod's hook, `store` the mod's store, `argvs` every process run.
 const world = (on: Kit[1], scene: Scene) => {
   const store = new Map<string, unknown>(Object.entries(scene.store ?? {}))
-  const spawned: { prompt: string; description: string; resume?: string }[] = []
-  const argvs: string[][] = []
+  const spawned: { prompt: string; description: string; resume?: AgentSpawnInput['resume'] }[] = []
+  const argvs: (readonly string[])[] = []
   let n = 0
 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -178,7 +178,11 @@ const world = (on: Kit[1], scene: Scene) => {
       throw new Error('refused')
     }
 
-    return { value: found ?? [] }
+    const rows = (found ?? []).map(({ toolUses, ...message }) =>
+      partial<SessionMessage>({ ...message, toolUses: toolUses.map(use => partial<ToolUseSummary>(use)) }),
+    )
+
+    return { value: rows }
   })
   on('process.run', async (_, e) => {
     argvs.push(e.argv)
@@ -264,8 +268,8 @@ for (const surface of SURFACES) {
 
     expect(out.agentId).toBe('n1')
     expect(seen.spawned).toHaveLength(1)
-    expect(seen.spawned[0].prompt).toBe(TEMPLATE)
-    expect(seen.spawned[0].description).toBe('E7 build it')
+    expect(must(seen.spawned[0]).prompt).toBe(TEMPLATE)
+    expect(must(seen.spawned[0]).description).toBe('E7 build it')
     const stored = seen.store.get('brief:n1') as Record<string, unknown>
     expect(stored.text).toBe(TEMPLATE)
     expect(stored.mission).toBe('E7')
@@ -416,7 +420,7 @@ for (const surface of SURFACES) {
     const checks = () => seen.argvs.filter(argv => argv[1]?.endsWith('agent-check') === true)
 
     expect(checks()).toHaveLength(1)
-    expect(checks()[0].slice(2)).toEqual(['feat/seven', '--json'])
+    expect(must(checks()[0]).slice(2)).toEqual(['feat/seven', '--json'])
     expect(checks()[0]).not.toContain('--merged')
     expect(await shows(ui, /Running agent-check/)).toBe(true)
     expect(await ui.find({ key: 'check:run:feat/seven' })).toBeUndefined()
@@ -551,12 +555,12 @@ test('T4 a resumed agent stores nothing', async ($, on) => {
     prompt: 'again',
     description: 'E7 build it',
     subagentType: 'microverse:morty',
-    resume: 'a9',
+    resume: { agentId: 'a9' },
   } as never)
   await settle()
 
   expect(seen.spawned).toHaveLength(1)
-  expect(seen.spawned[0].resume).toBe('a9')
+  expect(must(seen.spawned[0]).resume).toEqual({ agentId: 'a9' })
   expect([...seen.store.keys()]).toHaveLength(0)
 })
 
@@ -570,7 +574,7 @@ test('T5 a capture that fails does not stop the launch', async ($, on) => {
 
   expect(out.agentId).toBe('n1')
   expect(seen.spawned).toHaveLength(1)
-  expect(seen.spawned[0].prompt).toBe('go')
+  expect(must(seen.spawned[0]).prompt).toBe('go')
   // The failure took effect: nothing was stored.
   expect(seen.store.size).toBe(0)
 })
@@ -823,15 +827,16 @@ for (const surface of SURFACES) {
     const state = states.find(one => one.node.props?.color === 'warning' && one.node.props?.weight === undefined)
 
     expect(state).toBeDefined()
-    const row = collect(tree, node => kids(node).some(child => child === state?.parent))[0].node
-    const [tool, command, last] = kids(row)
+    const row = must(collect(tree, node => kids(node).some(child => child === state?.parent))[0]).node
+    const at = (node: Node, index: number) => must(kids(node)[index])
+    const [tool, command, last] = [at(row, 0), at(row, 1), at(row, 2)]
     expect(kids(row)).toHaveLength(3)
     expect(last).toBe(state?.parent)
     expect(last.props?.flexShrink).toBe(0)
     expect(tool.props?.flexShrink).toBe(0)
     expect(command.props?.flexGrow).toBe(1)
     expect(command.props?.minWidth).toBe(0)
-    const text = kids(command)[0]
+    const text = at(command, 0)
     expect(textOf(text)).toBe(SUMMARY)
     expect(text.props?.wrap).toBe('truncate')
     expect(text.props?.mono).toBe(true)

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { type Mounted, wait } from './fakes'
+import { type Mounted, must, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 type Surface = 'terminal' | 'desktop'
@@ -257,7 +257,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
       await press('costs:load')
       expect(seen.calls).toHaveLength(1)
-      const argv = seen.calls[0]
+      const argv = must(seen.calls[0])
       expect(argv[argv.indexOf('--since') + 1]).toBe(new Date(SINCE + 120_000).toISOString())
       expect(argv[argv.indexOf('--limit') + 1]).toBe('5000')
 
@@ -452,19 +452,20 @@ const wordsIn = (node: Node): string =>
     .map(one => (typeof one === 'string' ? one : typeof one === 'object' && one !== null ? wordsIn(one as Node) : ''))
     .join('')
 
-const rowOf = async (ui: Mounted, key: string) => kids((await ui.find({ key })) as Node)[0]
+const kid = (node: Node, index: number) => must(kids(node)[index])
+const rowOf = async (ui: Mounted, key: string) => kid((await ui.find({ key })) as Node, 0)
 
 test('under 72 columns the facts of a mission under way sit under its heading', async ($, on) => {
   const { ui, press } = await open($, on, { costs: listed(RUNS) }, 'desktop', 48)
   await press('costs:load')
 
-  const cells = kids(await rowOf(ui, 'open:E1'))
-  expect(cells).toHaveLength(2)
-  const [column, pill] = cells
+  const row = await rowOf(ui, 'open:E1')
+  expect(kids(row)).toHaveLength(2)
+  const [column, pill] = [kid(row, 0), kid(row, 1)]
   const facts = kids(column).at(-1) as Node
   expect(wordsIn(facts)).toContain('$1.50')
   expect(facts.props?.wrap).toBe('truncate')
-  expect(wordsIn(kids(column)[1])).toBe('feat/one')
+  expect(wordsIn(kid(column, 1))).toBe('feat/one')
   expect(wordsIn(pill)).not.toContain('$')
   await ui.unmount()
 })
@@ -473,14 +474,14 @@ test('from 72 columns the facts stay at the right and leave the title its place'
   const { ui, press } = await open($, on, { costs: listed(RUNS) }, 'desktop', 120)
   await press('costs:load')
 
-  const cells = kids(await rowOf(ui, 'open:E1'))
-  expect(cells).toHaveLength(3)
-  const [column, facts, pill] = cells
+  const row = await rowOf(ui, 'open:E1')
+  expect(kids(row)).toHaveLength(3)
+  const [column, facts, pill] = [kid(row, 0), kid(row, 1), kid(row, 2)]
   expect(wordsIn(column)).not.toContain('$')
-  expect(column.props?.minWidth).toBe(wordsIn(kids(column)[0]).length)
+  expect(column.props?.minWidth).toBe(wordsIn(kid(column, 0)).length)
   expect(wordsIn(facts)).toContain('$1.50')
   expect(facts.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
-  expect(kids(facts)[0].props?.wrap).toBe('truncate')
+  expect(kid(facts, 0).props?.wrap).toBe('truncate')
   expect(pill.props?.flexShrink).toBe(0)
   await ui.unmount()
 })

@@ -21,6 +21,7 @@ import {
   type Node,
   type Scene,
 } from './scene'
+import { must } from './fakes'
 
 const draw = (
   surface: (typeof SURFACES)[number],
@@ -105,9 +106,9 @@ test('T7 the expected pace follows the periods on the first and the last days', 
   }
   // The last days start from the usage read before them (40 %), not from the planned 68 %.
   const inside = paceOf({ history: readings, periods, now: at(111) })
-  expect(inside!.segments[1][0].value).toBe(40)
+  expect(must(inside?.segments[1]?.[0]).value).toBe(40)
   const before = paceOf({ history: readings, periods, now: at(15) })
-  expect(before!.segments[1][0].value).toBe(68)
+  expect(must(before?.segments[1]?.[0]).value).toBe(68)
 })
 
 test('T7d a counter reset restarts the line of its period', async () => {
@@ -146,7 +147,7 @@ test('T7d no periods or no reading gives no pace', async () => {
 
   expect(paceOf({ history, periods: [], now: NOW })).toBeNull()
   expect(paceOf({ history, periods: undefined as never, now: NOW })).toBeNull()
-  expect(paceOf({ history, periods: [{ ...periods[0], end: Number.NaN }], now: NOW })).toBeNull()
+  expect(paceOf({ history, periods: [{ ...must(periods[0]), end: Number.NaN }], now: NOW })).toBeNull()
   expect(paceOf({ history: [], periods, now: NOW })).toBeNull()
 })
 
@@ -366,6 +367,7 @@ const badges = (tree: Node) =>
     .filter(one => one.type === 'Text')
     .filter(one => /^(Week quota|5 h quota|Quota) x[\d.]+ /.test(texts(one).join('')))
 const badgeOf = (tree: Node) => badges(tree).map(one => ({ label: texts(one)[0], color: one.props?.color }))
+const labelOf = (tree: Node) => must(badgeOf(tree)[0]).label
 
 const sourceOf = (tree: Node) => String(all(tree).find(one => one.type === 'Svg')!.props?.source)
 const zoneOf = (svg: string) => {
@@ -430,8 +432,8 @@ for (const surface of SURFACES) {
     const week = promoScene({ event: { ...PROMO, counters: ['seven-day'] } })
     const five = promoScene({ event: { ...PROMO, counters: ['five-hour'] } })
 
-    expect(badgeOf(screen(surface, week))[0].label).toBe(`Week quota x2 until ${DATE}`)
-    expect(badgeOf(screen(surface, five))[0].label).toBe(`5 h quota x2 until ${DATE}`)
+    expect(labelOf(screen(surface, week))).toBe(`Week quota x2 until ${DATE}`)
+    expect(labelOf(screen(surface, five))).toBe(`5 h quota x2 until ${DATE}`)
     const weekCurve = draw(surface, week)
     const fiveCurve = draw(surface, five)
     expect(texts(weekCurve).join(' ')).toContain(`, quota x2 until ${DATE}`)
@@ -459,10 +461,10 @@ for (const surface of SURFACES) {
   test(`E49d2-T9 a factor of 1.5 is written x1.5 (${surface})`, async () => {
     const scene = promoScene({ event: { ...PROMO, factor: 1.5 } })
 
-    expect(badgeOf(screen(surface, scene))[0].label).toBe(`Quota x1.5 until ${DATE}`)
+    expect(labelOf(screen(surface, scene))).toBe(`Quota x1.5 until ${DATE}`)
     expect(texts(draw(surface, scene)).join(' ')).toContain(`quota x1.5 until ${DATE}`)
     const third = promoScene({ event: { ...PROMO, factor: 4 / 3 } })
-    expect(badgeOf(screen(surface, third))[0].label).toBe(`Quota x1.33 until ${DATE}`)
+    expect(labelOf(screen(surface, third))).toBe(`Quota x1.33 until ${DATE}`)
   })
 }
 
@@ -533,7 +535,7 @@ for (const surface of SURFACES) {
       expect(badges(screen(surface, soonScene(at)))).toEqual([])
     }
     const week = soonScene(PROMO_START - DAY, { ...PROMO, counters: ['seven-day'] })
-    expect(badgeOf(screen(surface, week))[0].label).toBe(`Week quota x2 from ${WHEN}`)
+    expect(labelOf(screen(surface, week))).toBe(`Week quota x2 from ${WHEN}`)
     expect(badges(screen(surface, soonScene(PROMO_START - DAY, { ...PROMO, factor: 1 })))).toEqual([])
   })
 
@@ -575,14 +577,14 @@ for (const surface of SURFACES) {
   })
 
   test(`E49d3b-T6 of two promotions both begun, the larger factor is shown, then the later end (${surface})`, async () => {
-    const event = { ...PROMO, counters: ['seven-day'] }
-    const begun = { ...PROMO, counters: ['five-hour'], start: PROMO_START + DAY }
+    const event: typeof PROMO = { ...PROMO, counters: ['seven-day'] }
+    const begun: typeof PROMO = { ...PROMO, counters: ['five-hour'], start: PROMO_START + DAY }
     const at = PROMO_START + 2 * DAY
 
     const larger = promoScene({ at, event, next: { ...begun, factor: 3 } })
-    expect(badgeOf(screen(surface, larger))[0].label).toBe(`5 h quota x3 until ${DATE}`)
+    expect(labelOf(screen(surface, larger))).toBe(`5 h quota x3 until ${DATE}`)
     const longer = promoScene({ at, event, next: { ...begun, end: PROMO_END + DAY } })
-    expect(badgeOf(screen(surface, longer))[0].label).toMatch(/^5 h quota x2 until /)
+    expect(labelOf(screen(surface, longer))).toMatch(/^5 h quota x2 until /)
   })
 
   test(`E49d3b-T6 a status of an older install, without nextEvent, shows no badge (${surface})`, async () => {

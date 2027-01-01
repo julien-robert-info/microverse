@@ -5,7 +5,7 @@ import type { EngineInterface, PromptFillInput, UiPane } from 'claude-code'
 import type { HubProject } from '../../../types/board'
 import { fillInbox } from '../index'
 import { activityOf, byRank } from '../projects'
-import { type Mounted, partial, wait } from './fakes'
+import { type Mounted, must, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -199,7 +199,7 @@ const world = (
     if (script.endsWith('bin/orch-inbox') && command === 'add') {
       const target = argv[argv.indexOf('--target') + 1]
       const question = argv[argv.indexOf('--question') + 1]
-      projects.find(item => `/work/${item.name}` === target)?.answers.push(question)
+      projects.find(item => `/work/${item.name}` === target)?.answers.push(must(question))
 
       return run('{}')
     }
@@ -254,8 +254,9 @@ test('T1 the hub marker without a profile is the hub: one status, no git, no orc
   expect(seen.runs.filter(one => one.argv[1]?.endsWith('orch-status'))).toHaveLength(0)
   expect(hubArgs(seen)).toEqual([['status', '--json']])
   // No `optionArgs` or `liveArgs`: they belong to orch-status.
-  expect(seen.runs[0].argv).toHaveLength(4)
-  expect(seen.runs[0].cwd).toBe(HUB)
+  const first = must(seen.runs[0])
+  expect(first.argv).toHaveLength(4)
+  expect(first.cwd).toBe(HUB)
 })
 
 test('T1 neither a marker nor a profile starts nothing but /board', async ($, on) => {
@@ -320,8 +321,8 @@ test('T3 the rank button runs exactly orch-hub rank kumite 1 --via board from th
 
   await press(ui, 'rank:up:kumite')
 
-  const write = seen.runs[before]
-  expect(write.argv[1].replace(/\\/g, '/').endsWith('bin/orch-hub')).toBe(true)
+  const write = must(seen.runs[before])
+  expect(must(write.argv[1]).replace(/\\/g, '/').endsWith('bin/orch-hub')).toBe(true)
   expect(write.argv.slice(2)).toEqual(['rank', 'kumite', '1', '--via', 'board'])
   expect(write.cwd).toBe(HUB)
   // The list is read again after the write: kumite is now first-ranked.
@@ -358,8 +359,8 @@ test('T4 an answer runs orch-inbox add, then the question is marked waiting and 
 
   await press(ui, 'answer:kumite:Q3:a')
 
-  const write = seen.runs[before]
-  expect(write.argv[1].replace(/\\/g, '/').endsWith('bin/orch-inbox')).toBe(true)
+  const write = must(seen.runs[before])
+  expect(must(write.argv[1]).replace(/\\/g, '/').endsWith('bin/orch-inbox')).toBe(true)
   expect(write.argv.slice(2)).toEqual([
     'add',
     '--kind',
