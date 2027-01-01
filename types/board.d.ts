@@ -349,7 +349,7 @@ export type QuotaRead = {
 // read in, none when the week was not read.
 export type PastWeek = { start: number; used: number[]; factors: number[]; full: number }
 
-export type PastMissing = 'not installed' | 'disabled' | 'broken'
+export type PastMissing = 'not installed' | 'not started' | 'disabled' | 'broken'
 
 // Why the last read of quoca gave no weeks.
 export type PastProblem =
