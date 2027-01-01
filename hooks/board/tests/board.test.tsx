@@ -131,6 +131,8 @@ type World = {
   commands: number
   every: number
   gitRuns: number
+  // How often the profile was looked for: once by each tick of the light timer.
+  looks: number
   // Text of every `$.ui.log`.
   logs: string[]
 }
@@ -161,7 +163,7 @@ const world = (
     roster?: () => AgentInfo[]
   } = {},
 ) => {
-  const seen: World = { heavy: [], quota: [], opens: 0, commands: 0, every: 0, gitRuns: 0, logs: [] }
+  const seen: World = { heavy: [], quota: [], opens: 0, commands: 0, every: 0, gitRuns: 0, looks: 0, logs: [] }
   const {
     profile = true,
     surfaces = ['desktop'],
@@ -177,10 +179,14 @@ const world = (
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('session.root', () => ({ value: root }))
   on('session.surfaces', () => ({ value: surfaces }))
-  on('fs.exists', (_, e) => ({
-    value:
-      (typeof profile === 'boolean' ? profile : profile.value) || !e.path.endsWith('profile.json'),
-  }))
+  on('fs.exists', (_, e) => {
+    seen.looks += e.path.endsWith('profile.json') ? 1 : 0
+
+    return {
+      value:
+        (typeof profile === 'boolean' ? profile : profile.value) || !e.path.endsWith('profile.json'),
+    }
+  })
   on('fs.read', () => ({ value: state }))
   on('fs.stat', () => ({ value: { mtimeMs: 1, size: state.length } }) as never)
   on('command.register', () => {
@@ -583,6 +589,57 @@ for (const surface of SURFACES) {
     expect(await seen()).toEqual({ data: true, denied: false, unreadable: true })
   })
 }
+
+// A session polling with its pane open, whose profile then goes away and is
+// noticed by `/board`. `perTick` is what one period of one timer looks up.
+const losingTheProfile = async ($: Kit[0], on: Kit[1]) => {
+  const profile = { value: true }
+  const { seen, clock } = world(on, { profile, paneOpen: true })
+  const ticking = must(clock)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await $.turn.complete(done())
+  await wait(20)
+  const looksOfPeriod = async () => {
+    const before = seen.looks
+    await ticking.advance(30_000)
+    await wait(20)
+
+    return seen.looks - before
+  }
+  const perTick = await looksOfPeriod()
+  expect(perTick).toBeGreaterThan(0)
+
+  profile.value = false
+  await $.command.run(partial<CommandRunInput>({ command: 'board' }))
+  await wait(20)
+
+  return { seen, profile, perTick, looksOfPeriod }
+}
+
+const broken = (logs: string[]) => logs.filter(line => line.includes('is not a function'))
+
+test('T1 a profile that goes away stops the timer for good', async ($, on) => {
+  const { seen, looksOfPeriod } = await losingTheProfile($, on)
+
+  expect(await looksOfPeriod()).toBe(0)
+  expect(await looksOfPeriod()).toBe(0)
+  expect(broken(seen.logs)).toEqual([])
+})
+
+test('T1b the profile back, the end of a turn starts the polling again, on one timer', async ($, on) => {
+  const { seen, profile, perTick, looksOfPeriod } = await losingTheProfile($, on)
+  expect(await looksOfPeriod()).toBe(0)
+
+  profile.value = true
+  await $.turn.complete(done())
+  await wait(20)
+  await $.turn.complete(done())
+  await wait(20)
+
+  expect(await looksOfPeriod()).toBe(perTick)
+  expect(await looksOfPeriod()).toBe(perTick)
+  expect(broken(seen.logs)).toEqual([])
+})
 
 test('a Refresh pressed while a turn waits for the clock starts no second orch-status', async ($, on) => {
   let release: () => void = () => {}

@@ -178,6 +178,9 @@ const FILL_DELAY_MS = 1_500
 // What the person is told they agreed to when the Board sends for them.
 const CONSENT = 'Pressed "Send N answers" on the Board'
 
+// What `$.clock.every` answers: an object to cancel, not a function.
+type Timer = ReturnType<EngineInterface['clock']['every']>
+
 // What one load of the module keeps between hooks. It lives in `register`'s
 // closure, not at module level: two sessions never share a timer or a lock.
 // The helpers below sit at the top of the file because the engine follows `$`
@@ -185,7 +188,7 @@ const CONSENT = 'Pressed "Send N answers" on the Board'
 type Run = {
   // `/board` is registered: set only after a `register` that succeeded.
   isCommandRegistered: boolean
-  cancel: (() => void) | undefined
+  timer: Timer | undefined
   isHeavyRunning: boolean
   isLightRunning: boolean
   isHistoryRunning: boolean
@@ -281,8 +284,8 @@ const recordQuota = async ($: EngineInterface) => {
 }
 
 const stop = (run: Run) => {
-  run.cancel?.()
-  run.cancel = undefined
+  run.timer?.cancel()
+  run.timer = undefined
 }
 
 // Where each value the cockpit draws stands. Read at every draw, kept tree or not: the reads are
@@ -1283,7 +1286,7 @@ const refreshHeavy = async (
 // read at the light rhythm, only for an open pane) and the branches an
 // agent-check is running on, one lock per branch.
 type Watch = {
-  cancel: (() => void) | undefined
+  timer: Timer | undefined
   isRunning: boolean
   checking: Set<string>
 }
@@ -1594,8 +1597,8 @@ const gate = async ($: EngineInterface, run: Run) => {
 
     return { root, mode: null }
   }
-  if (run.cancel === undefined) {
-    run.cancel = $.clock.every(LIGHT_MS, () => {
+  if (run.timer === undefined) {
+    run.timer = $.clock.every(LIGHT_MS, () => {
       void guarded($, 'refresh', async () => {
         const current = await gate($, run)
         if (current.mode === 'project') {
@@ -1634,7 +1637,7 @@ const ensureHub = async ($: EngineInterface, run: Run): Promise<string | undefin
 export const register: Register = (on, options) => {
   const run: Run = {
     isCommandRegistered: false,
-    cancel: undefined,
+    timer: undefined,
     isHeavyRunning: false,
     isLightRunning: false,
     isHistoryRunning: false,
@@ -1658,7 +1661,7 @@ export const register: Register = (on, options) => {
     isFillTimer: false,
     filled: undefined,
   }
-  const watch: Watch = { cancel: undefined, isRunning: false, checking: new Set() }
+  const watch: Watch = { timer: undefined, isRunning: false, checking: new Set() }
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -1701,8 +1704,8 @@ export const register: Register = (on, options) => {
       }
       // Its own timer: the light rhythm of the cards, started only for a
       // project with a profile.
-      if (watch.cancel === undefined) {
-        watch.cancel = $.clock.every(LIGHT_MS, () => {
+      if (watch.timer === undefined) {
+        watch.timer = $.clock.every(LIGHT_MS, () => {
           void guarded($, 'agents', async () => {
             if (await isPaneOpen($)) {
               await refreshAgents($, watch)
