@@ -5,6 +5,7 @@ import { WIDE_AT, adviceState, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
 import { GAUGE_HUE, PALETTE, STATE, tint, type State } from '../tokens'
 import type { MissionRow } from '../../../types/board'
+import { wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -208,7 +209,7 @@ const mounted = async (
   world(on, shape, limits)
   await $.session.start({ cwd: ROOT, surface, isInteractive: true })
   await $.turn.complete(done())
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await wait(20)
 
   return $.ui.mount({ ...PANE, surface })
 }

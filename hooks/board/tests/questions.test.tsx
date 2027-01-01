@@ -13,6 +13,7 @@ import {
   renderQuestions,
   sizeOfSvg,
 } from '../questions'
+import { type Mounted, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -187,7 +188,7 @@ const world = (on: Kit[1], initial: Record<string, string>) => {
   return { files, box, clock, logs }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const start = async ($: Kit[0], on: Kit[1], initial: Record<string, string>) => {
   const seen = world(on, initial)
@@ -197,8 +198,6 @@ const start = async ($: Kit[0], on: Kit[1], initial: Record<string, string>) => 
 
   return seen
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined

@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import { type Mounted, wait } from './fakes'
 
 // The mission the conversation itself advances in a worktree.
 
@@ -170,7 +171,7 @@ const world = (on: Kit[1], scene: Scene, session: Session) => {
   return mock.clock(on, { now: START })
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 // A Board open on a session whose turn is running, read once since it started.
 const start = async ($: Kit[0], on: Kit[1], scene: Scene, folder: string | undefined) => {
@@ -190,8 +191,6 @@ const start = async ($: Kit[0], on: Kit[1], scene: Scene, folder: string | undef
 
   return { session, wait }
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined

@@ -3,6 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import type { HubProject } from '../../../types/board'
 import { activityOf, byRank } from '../projects'
+import { type Mounted, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -220,7 +221,7 @@ const world = (
   return { seen, clock, projects }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const start = async ($: Kit[0], on: Kit[1], options?: Parameters<typeof world>[1]) => {
   const kit = world(on, options)
@@ -230,8 +231,6 @@ const start = async ($: Kit[0], on: Kit[1], options?: Parameters<typeof world>[1
 
   return kit
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined

@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import { wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -98,7 +99,7 @@ const world = (
   return { sent, others, state, clock: mock.clock(on, { now: START }) }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 20))
+const settle = () => wait(20)
 
 const payloadOf = (sent: Sent) => JSON.parse(sent.stdin ?? '{}')
 

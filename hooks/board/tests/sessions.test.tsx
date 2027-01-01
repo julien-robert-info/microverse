@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import { type Mounted, wait } from './fakes'
 
 // The missions the other sessions advance, and the sign this one leaves them.
 
@@ -171,7 +172,7 @@ const world = (on: Kit[1], scene: Scene, session: Session, spy: Spy) => {
       return { deny: 'locked' }
     }
     if (spy.setDelay > 0) {
-      await new Promise(resolve => setTimeout(resolve, spy.setDelay))
+      await wait(spy.setDelay)
     }
     spy.store.set(e.key, e.value)
 
@@ -220,7 +221,7 @@ const world = (on: Kit[1], scene: Scene, session: Session, spy: Spy) => {
   return mock.clock(on, { now: START })
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const OTHER = 'D:\\work\\other'
 const KEY = 'talk:sess-2'
@@ -270,8 +271,6 @@ const begin = async ($: Kit[0], on: Kit[1], scene: Scene) => {
 
   return { session, spy, clock, wait, turn, end }
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined
@@ -466,7 +465,7 @@ test('T7c a slow write does not land after the erase', async ($, on) => {
   spy.setDelay = 100
   await turn()
   await end()
-  await new Promise(resolve => setTimeout(resolve, 200))
+  await wait(200)
 
   expect(spy.sets).toEqual([OWN])
   expect(spy.store.has(OWN)).toBe(false)

@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import { type Mounted, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -198,7 +199,7 @@ const world = (on: Kit[1], scene: Scene) => {
   return { reads, ancestorCalls }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const start = async ($: Kit[0], on: Kit[1], scene: Scene) => {
   const seen = world(on, scene)
@@ -208,8 +209,6 @@ const start = async ($: Kit[0], on: Kit[1], scene: Scene) => {
 
   return seen
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const TABLE = (...rows: string[]) => ['| Id | Branche | État |', '|---|---|---|', ...rows].join('\n')
 const STATE = TABLE('| E7 | `feat/seven` | rendu |')

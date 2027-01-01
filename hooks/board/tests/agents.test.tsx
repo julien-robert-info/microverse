@@ -5,6 +5,7 @@ import { renderAgentDetail } from '../agents'
 import { parseBrief, safeBranch } from '../brief'
 import { lookFor, withLook } from '../kit'
 import { PALETTE, textColor } from '../tokens'
+import { type Mounted, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -209,7 +210,7 @@ const world = (on: Kit[1], scene: Scene) => {
   return { store, spawned, argvs }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 40))
+const settle = () => wait(40)
 
 const start = async ($: Kit[0], on: Kit[1], scene: Scene) => {
   const seen = world(on, scene)
@@ -219,8 +220,6 @@ const start = async ($: Kit[0], on: Kit[1], scene: Scene) => {
 
   return seen
 }
-
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const shows = async (ui: Mounted, text: RegExp) =>
   (await ui.find({ type: 'Text', text })) !== undefined

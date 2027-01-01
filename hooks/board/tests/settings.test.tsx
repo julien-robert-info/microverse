@@ -3,9 +3,9 @@ import type { TestBody } from 'claude-code/testing'
 
 import { renderSettings } from '../settings'
 import { lookFor, withLook } from '../kit'
+import { type Mounted, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
-type Mounted = Awaited<ReturnType<Kit[0]['ui']['mount']>>
 
 const ROOT = '/work/demo'
 const SURFACES = ['terminal', 'desktop'] as const
@@ -193,7 +193,7 @@ const world = (on: Kit[1], setup: Partial<World> = {}) => {
   return seen
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const settle = () => wait(30)
 
 const opened = async ($: Kit[0], on: Kit[1], surface: 'terminal' | 'desktop', setup: Partial<World> = {}) => {
   const seen = world(on, setup)
