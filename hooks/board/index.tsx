@@ -20,6 +20,7 @@ import type {
   Light,
   OrchConfig,
   Outbox,
+  PastWeeks,
   OutboxItem,
   SettingsState,
   Talk,
@@ -46,6 +47,7 @@ import { GESTURE_TEXT, instructText } from './gestures'
 import { renderProjects } from './projects'
 import { EDITABLE, answerAfterWrite, isWritable, validateValue } from './settings'
 import { failQuota, isDue, offerQuota, readQuota, sendQuota } from './quota'
+import { PAST_WEEKS_EVERY_MS, heldAfter, pastAnswerOf } from './past-weeks'
 import {
   blockOf,
   fillAnswer,
@@ -88,6 +90,7 @@ import {
   readHub,
   readHubBlock,
   readLight,
+  readPastWeeks,
   readQuotaAlone,
   runHub,
   samePath,
@@ -161,6 +164,10 @@ const hubAtom = atom(
 const historyAtom = atom({ plugin: 'microverse', key: 'history' } as const, null as History | null, {
   shape: 'history-1',
 })
+// quoca's past weeks, for the Quota tab.
+const pastWeeksAtom = atom({ plugin: 'microverse', key: 'pastWeeks' } as const, null as PastWeeks | null, {
+  shape: 'pastweeks-1',
+})
 void [checksAtom, answerAtom, outboxAtom, mainTurnAtom, talkAtom, activityAtom, settingsAtom]
 
 const PANE = 'microverse-board'
@@ -187,6 +194,7 @@ type Run = {
   lastHeavyAt: number | undefined
   isQuotaRunning: boolean
   lastQuotaAt: number | undefined
+  isPastRunning: boolean
   // A press that sends answers is under way (questions).
   isSending: boolean
   // The last write of the prompt box with answers: the next one waits for it.
@@ -295,6 +303,7 @@ const versionsOf = async ($: EngineInterface) => {
     $.state.get({ plugin: 'microverse', key: 'mainTurn' }),
     $.state.get({ plugin: 'microverse', key: 'history' }),
     $.state.get({ plugin: 'microverse', key: 'costs' }),
+    $.state.get({ plugin: 'microverse', key: 'pastWeeks' }),
   ])
   return [...held.map(({ version }) => version), held[0].value?.at]
 }
@@ -1186,6 +1195,32 @@ const refreshQuota = async (
   }
 }
 
+// quoca's past weeks, read for the Quota tab only: when it is shown with an old
+// answer, and on Refresh.
+const refreshPastWeeks = async ($: EngineInterface, run: Run, root: string, force: boolean) => {
+  // Taken before the first await, as in refreshHeavy.
+  if (run.isPastRunning) {
+    return
+  }
+  run.isPastRunning = true
+  try {
+    const held = await read($, pastWeeksAtom)
+    if (
+      !force &&
+      held !== null &&
+      samePath(held.root, root) &&
+      (await $.clock.now()) - held.readAt <= PAST_WEEKS_EVERY_MS
+    ) {
+      return
+    }
+    const answer = pastAnswerOf(await readPastWeeks($, root))
+    const at = await $.clock.now()
+    await update($, pastWeeksAtom, (current: PastWeeks | null) => heldAfter(current, root, answer, at))
+  } finally {
+    run.isPastRunning = false
+  }
+}
+
 // At most once per HEAVY_EVERY_MS unless `force`, and never two at a time.
 const refreshHeavy = async (
   $: EngineInterface,
@@ -1607,6 +1642,7 @@ export const register: Register = (on, options) => {
     lastHeavyAt: undefined,
     isQuotaRunning: false,
     lastQuotaAt: undefined,
+    isPastRunning: false,
     isSending: false,
     boxWrite: Promise.resolve(),
     sign: null,
@@ -1721,6 +1757,9 @@ export const register: Register = (on, options) => {
       if (current.mode === 'hub') {
         await refreshHub($, run, current.root, false)
       } else if (current.mode === 'project') {
+        if ((await read($, viewAtom)).tab === 'usage') {
+          void guarded($, 'past weeks', () => refreshPastWeeks($, run, current.root, false))
+        }
         await Promise.all([
           refreshQuota($, run, options, current.root, false),
           refreshHeavy($, run, options, current.root, false),
@@ -1888,6 +1927,7 @@ export const register: Register = (on, options) => {
     const quota = await read($, quotaAtom)
     const history = await read($, historyAtom)
     const costs = await read($, costsAtom)
+    const past = await read($, pastWeeksAtom)
     // Another folder's figures are never drawn, nor a reading no longer running:
     // one cut before its first answer leaves nothing, so costs are not loaded.
     const isHere = costs !== null && light !== null && samePath(costs.root, light.root)
@@ -1910,6 +1950,7 @@ export const register: Register = (on, options) => {
       engineRows,
       talk: talk !== null && talk.turnId === mainTurn ? talk : null,
       costs: drawnCosts,
+      pastWeeks: past !== null && light !== null && samePath(past.root, light.root) ? past : null,
     }
     const actions: BoardActions = {
       refresh: () =>
@@ -1917,6 +1958,9 @@ export const register: Register = (on, options) => {
           const root = await ensure($, run)
           if (root !== undefined) {
             void guarded($, 'outbox', () => expireQueued($, run))
+            if (view.tab === 'usage') {
+              void guarded($, 'past weeks', () => refreshPastWeeks($, run, root, true))
+            }
             await Promise.all([
               refreshLight($, run, root),
               refreshQuota($, run, options, root, true),
@@ -1947,6 +1991,11 @@ export const register: Register = (on, options) => {
             scrollTo($, 'start')
           } else if (view.detail !== null) {
             scrollTo($, { key: openerKey(view.detail) })
+          }
+          if (tab === 'usage') {
+            void guarded($, 'past weeks', async () => {
+              await refreshPastWeeks($, run, await $.session.root(), false)
+            })
           }
           if (tab === 'settings') {
             await readSettings($, await $.session.root())

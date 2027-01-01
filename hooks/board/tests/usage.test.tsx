@@ -4,7 +4,7 @@ import { renderCockpit } from '../cockpit'
 import { STALE_READING_MS, ageNote, readingOf } from '../quota'
 import { lookFor } from '../kit'
 import { PALETTE, TONE, textColor } from '../tokens'
-import { CURVE_POINTS, curveSvg, decimate, paceOf, renderUsage } from '../usage'
+import { CURVE_POINTS, curveSvg, decimate, paceOf, renderQuotaTab } from '../quota-tab'
 import {
   COLUMNS,
   DAY,
@@ -27,7 +27,7 @@ const draw = (
   scene: Scene = {},
   columns = COLUMNS,
 ) =>
-  renderUsage({ ui: fake(surface), board: boardOf(scene), columns, actions: {} as never }) as Node
+  renderQuotaTab({ ui: fake(surface), board: boardOf(scene), columns, actions: {} as never }) as Node
 
 for (const surface of SURFACES) {
   test(`T3 an empty history keeps the figures of the week and says there is no curve (${surface})`, async () => {

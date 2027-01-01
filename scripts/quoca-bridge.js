@@ -78,10 +78,16 @@ function relayedRequest(command, argv, env) {
     if (command === "advice" && env[OPTION_FLAGS] && SETTING_FLAGS.includes(argv[i])) i++;
     else args.push(argv[i]);
   }
+  return { args, env: relayedEnv(env) };
+}
+
+// The variables quoca starts with: none of the settings taken from
+// microverse's options.
+function relayedEnv(env) {
   const child = { ...env, [RELAYED]: "1" };
   for (const name of QUOTA_GROUP) delete child[`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`];
   delete child[OPTION_FLAGS];
-  return { args, env: child };
+  return child;
 }
 
 // Exit 0, or exit 1 with the error form on stdout. An uncaught exception exits
@@ -141,4 +147,4 @@ function relay(command, argv = process.argv.slice(2), env = process.env) {
   return true;
 }
 
-module.exports = { quoca, masterOptions, relay, OPTION_FLAGS, RELAYED };
+module.exports = { quoca, masterOptions, relay, relayedEnv, OPTION_FLAGS, RELAYED };

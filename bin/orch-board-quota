@@ -1,0 +1,12 @@
+#!/usr/bin/env node
+"use strict";
+
+// The weekly report of the plugin quoca, for the Board's Quota tab.
+//
+//   orch-board-quota --json
+//
+// Prints one JSON object and exits 0: quoca's answer untouched, or
+// {v:1, missing:"not installed"|"disabled"|"broken"}, or {v:1, failed:<why>}
+// ("timeout" after 8 s).
+
+process.stdout.write(require("../scripts/board-quota.js").boardQuota());

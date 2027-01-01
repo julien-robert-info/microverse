@@ -345,6 +345,28 @@ export type QuotaRead = {
   failure: { line: string; startedAt: number } | null
 }
 
+// A week of quoca's history. `used` has one figure per segment the counter was
+// read in, none when the week was not read.
+export type PastWeek = { start: number; used: number[]; factors: number[]; full: number }
+
+export type PastMissing = 'not installed' | 'disabled' | 'broken'
+
+// Why the last read of quoca gave no weeks.
+export type PastProblem =
+  | { kind: 'missing'; why: PastMissing }
+  | { kind: 'error' }
+  | { kind: 'unsupported' }
+  | { kind: 'failed'; reason: string }
+
+export type PastWeeks = {
+  root: string
+  // When quoca was last asked, and answered or not.
+  readAt: number
+  // The last good answer.
+  good: { rows: PastWeek[]; target: number | null; warnings: string[]; at: number } | null
+  problem: PastProblem | null
+}
+
 // The error form of `orch-quota --json`.
 export type QuotaError = { v: 1; error: string }
 
@@ -731,6 +753,8 @@ export type BoardData = {
   heavy: Heavy | null
   // Optional: absent means the quota was not read apart.
   quota?: QuotaRead | null
+  // Absent or null: quoca not asked yet, or being asked for the first time.
+  pastWeeks?: PastWeeks | null
   view: View
   // By branch.
   checks: Record<string, CheckResult>
@@ -898,6 +922,7 @@ declare module 'claude-code' {
       settings: Shaped<SettingsState>
       history: Shaped<History | null>
       costs: Shaped<Costs | null>
+      pastWeeks: Shaped<PastWeeks | null>
     }
   }
 }
