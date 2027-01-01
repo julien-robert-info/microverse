@@ -68,7 +68,7 @@ for (const surface of SURFACES) {
     for (const [stage, said] of [
       ['queued', 'Pause: waiting for the current turn'],
       ['sent', 'Pause: sent'],
-    ]) {
+    ] as const) {
       const nodes = draw(surface, { items: [line('pause', stage)] })
       expect(keyed(nodes, 'gesture:pause')).toBe(undefined)
       expect(nodes.some(one => one.type === 'Text' && words(one) === said)).toBe(true)

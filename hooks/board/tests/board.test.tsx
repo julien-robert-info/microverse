@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { AgentInfo, CommandRunInput, EngineInterface, UiPane } from 'claude-code'
+import type { AgentInfo, CommandRunInput, EngineInterface, RenderSurface, UiPane } from 'claude-code'
 
 import { fillText } from '../index'
 import { autoOpenOf } from '../sensors'
@@ -42,6 +42,9 @@ const run = (stdout: string, exitCode = 0) => ({
     isStderrTruncated: false,
   },
 })
+
+// What the fake of `process.run` may answer.
+type Answer = ReturnType<typeof run> | { deny: string }
 
 const agentRun = (model: string, cost: number) => ({
   agentId: `${model}-${cost}`,
@@ -145,16 +148,16 @@ const world = (
   options: {
     // A `{ value }` object lets a test make the profile appear or vanish.
     profile?: boolean | { value: boolean }
-    surfaces?: readonly string[]
-    heavy?: (argv: readonly string[]) => unknown
+    surfaces?: readonly RenderSurface[]
+    heavy?: (argv: readonly string[]) => Answer | Promise<Answer>
     // Answers the Board's own `orch-quota` run.
-    quota?: (argv: readonly string[]) => unknown
+    quota?: (argv: readonly string[]) => Answer | Promise<Answer>
     clock?: boolean
     // While `armed`, every `clock.now` waits for `gate`, in call order.
     holdNow?: { gate: Promise<void>; armed: { value: boolean } }
     // What `$.session.root()` answers, and what `git worktree list` prints.
     root?: string
-    git?: () => unknown
+    git?: () => ReturnType<typeof run>
     // The pane is listed as open, so the 30 s light timer reads.
     paneOpen?: boolean
     // Content of CLAUDE.local.md.
@@ -543,7 +546,7 @@ for (const surface of SURFACES) {
       () => ({ deny: 'node not found' }),
       () => run('{"v":2}'),
     ]
-    const { clock } = world(on, { surfaces: [surface], heavy: () => answers.shift()?.() })
+    const { clock } = world(on, { surfaces: [surface], heavy: () => must(answers.shift())() })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
     await $.turn.complete(done())
