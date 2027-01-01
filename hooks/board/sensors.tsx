@@ -26,6 +26,8 @@ const SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/
 export const FINISHED = ['completed', 'failed', 'killed']
 const HEAVY_TIMEOUT_MS = 60_000
 const QUOTA_TIMEOUT_MS = 30_000
+// Above the 8 s `orch-board-quota` gives quoca.
+const PAST_WEEKS_TIMEOUT_MS = 10_000
 const COSTS_TIMEOUT_MS = 20_000
 const COSTS_PERIOD_MS = 30 * 24 * 60 * 60 * 1000
 // Far above what a period holds, and within what `$.process.run` keeps of an
@@ -527,6 +529,23 @@ const isQuotaJson = (json: unknown): boolean => {
   return mode === 'off'
     ? typeof reason === 'string'
     : mode === 'metered' && isObject(counters) && isObject(limits)
+}
+
+// quoca's report through `orch-board-quota`, which always prints one object;
+// anything else reads as its own `failed` form.
+export async function readPastWeeks($: Engine, root: string): Promise<unknown> {
+  try {
+    const out = await $.process.run(
+      ['node', `${$.plugin.root}/bin/orch-board-quota`, '--json'],
+      { cwd: root, env: GIT_ENV, timeoutMs: PAST_WEEKS_TIMEOUT_MS },
+    )
+
+    return JSON.parse(out.stdout.trim())
+  } catch (error) {
+    const line = reasonOf(error)
+
+    return { v: 1, failed: error instanceof SyntaxError ? 'unreadable output' : /time.?d? ?out/i.test(line) ? 'timeout' : line }
+  }
 }
 
 // The quota alone, so a slow or failed `orch-status` does not hold it back.

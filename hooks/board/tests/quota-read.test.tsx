@@ -142,6 +142,10 @@ const world = (on: Kit[1], answers: { quota: unknown[]; heavy: unknown[] }) => {
       return run('')
     }
 
+    if (e.argv[1]?.endsWith('orch-board-quota') === true) {
+      return run(JSON.stringify({ v: 1, missing: 'not installed' }))
+    }
+
     return next(e.argv[1]?.endsWith('orch-quota') === true ? 'quota' : 'heavy') as never
   })
   on('session.usage', () => ({

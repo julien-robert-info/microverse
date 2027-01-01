@@ -24,6 +24,7 @@ import {
   roleProps,
   type Part,
 } from './kit'
+import { renderPastWeeks } from './past-weeks'
 import {
   ageNote,
   asOf,
@@ -412,6 +413,7 @@ export const renderQuotaTab = (context: BoardContext) => {
         ),
       ])}
       {tiles}
+      {renderPastWeeks(context)}
     </Box>
   )
 }
