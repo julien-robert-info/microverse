@@ -83,11 +83,11 @@ export const paceOf = (input: {
   const history = input.history
     .filter(one => Number.isFinite(one.at) && Number.isFinite(one.used))
     .sort((one, other) => one.at - other.at)
+  const first = Array.isArray(periods) ? periods[0] : undefined
   if (
     history.length === 0 ||
     !Number.isFinite(now) ||
-    !Array.isArray(periods) ||
-    periods.length === 0 ||
+    first === undefined ||
     !periods.every(
       one =>
         one !== null &&
@@ -97,7 +97,7 @@ export const paceOf = (input: {
   ) {
     return null
   }
-  const windowStart = periods[0].start
+  const windowStart = first.start
   const resetsAt = periods.at(-1)!.end
 
   // The usage when a period began: the last reading before it, else 0 at the
@@ -117,7 +117,8 @@ export const paceOf = (input: {
   }
 
   // A counter reset inside a period restarts its line from there.
-  const segments = periods.map((period, index): Point[] => {
+  const segments = periods.map((period, index): [Point, Point] => {
+    const previous = periods[index - 1]
     const reset = history.filter(one => one.reset === true && one.at > period.start && one.at < period.end).at(-1)
 
     return [
@@ -125,14 +126,18 @@ export const paceOf = (input: {
         ? { at: reset.at, value: reset.used }
         : {
             at: period.start,
-            value: index > 0 && now < period.start ? periods[index - 1].target : startOf(period.start),
+            value: previous !== undefined && now < period.start ? previous.target : startOf(period.start),
           },
       { at: period.end, value: period.target },
     ]
   })
   // The period that holds `now`: the first that has not ended, else the last.
   const found = periods.findIndex(period => period.end > now)
-  const [from, to] = segments[found === -1 ? segments.length - 1 : found]
+  const current = segments[found === -1 ? segments.length - 1 : found]
+  if (current === undefined) {
+    return null
+  }
+  const [from, to] = current
 
   return { windowStart, resetsAt, segments, expected: value(from, to, now) }
 }
@@ -144,7 +149,10 @@ export const decimate = <T,>(points: T[], limit = CURVE_POINTS): T[] => {
   }
   const step = (points.length - 1) / (limit - 1)
 
-  return Array.from({ length: limit }, (_, index) => points[Math.round(index * step)])
+  // `slice` keeps the element typed `T`, where an indexed read adds `undefined`.
+  return Array.from({ length: limit }, (_, index) => Math.round(index * step)).flatMap(at =>
+    points.slice(at, at + 1),
+  )
 }
 
 const WIDTH = 600
@@ -183,7 +191,7 @@ export const curveSvg = (input: {
   const labels = bounds.slice(0, -1).flatMap((from, index) => {
     const to = bounds[index + 1]
 
-    return to - from < DAY / 3
+    return to === undefined || to - from < DAY / 3
       ? []
       : [
           `<text x="${x((from + to) / 2)}" y="${HEIGHT - 6}" text-anchor="middle" font-size="10" fill="${PALETTE.text3}">${DAYS[new Date(from + 1).getDay()]}</text>`,

@@ -23,6 +23,7 @@ import {
   renderMissionButtons,
   standingsOf,
   type Group,
+  type MissionState,
 } from './mission-list'
 import {
   RAW_LINES,
@@ -44,6 +45,7 @@ import {
   shortDate,
   shortType,
   viewsOf,
+  type MissionView,
 } from './missions'
 import { MERGE_CAP, NOTES_CAP } from './history'
 import { parseBlocks } from './questions'
@@ -150,7 +152,8 @@ const staleNote = (date: string, mergedAt: number | null) => {
   if (mergedAt === null || isoDay(mergedAt) <= date) {
     return null
   }
-  const [year, month, dayOfMonth] = date.split('-').map(Number)
+  // A missing part makes the same invalid date as `NaN`.
+  const [year = NaN, month = NaN, dayOfMonth = NaN] = date.split('-').map(Number)
 
   return `Written on ${day(new Date(year, month - 1, dayOfMonth).getTime())}, before the last merge`
 }
@@ -341,6 +344,26 @@ const answersCard = (context: BoardContext, id: string, texts: string[]) => {
   })
 }
 
+// A mission with a row and where it stands, or one the history alone holds.
+type Shown =
+  | { view: MissionView; standing: MissionState; past: null }
+  | { view: undefined; standing: null; past: NonNullable<ReturnType<typeof pastOf>> }
+
+const shownOf = (context: BoardContext, id: string | undefined): Shown | null => {
+  const view = viewsOf(context.board).views.find(one => one.row.id === id)
+  if (view !== undefined) {
+    const standing = standingsOf(context.board).all.find(one => one.view.row.id === id)?.standing ?? {
+      word: label(view.column),
+      waitsFor: [],
+    }
+
+    return { view, standing, past: null }
+  }
+  const past = id === undefined ? null : pastOf(context, id)
+
+  return past === null ? null : { view: undefined, standing: null, past }
+}
+
 // The detail of one mission, plain words first: what it is, where it stands,
 // what waits for the user, what was decided and when each step happened. The
 // notes, the runs and the review are one tab away. `close` is the button that
@@ -350,10 +373,8 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
   const { Box, Link, Text } = ui
   const id = board.view.detail?.id
   const missions = board.light?.missions
-  const { views } = viewsOf(board)
-  const view = views.find(one => one.row.id === id)
-  const past = view === undefined && id !== undefined ? pastOf(context, id) : null
-  if (id === undefined || missions === undefined || (view === undefined && past === null)) {
+  const shown = shownOf(context, id)
+  if (id === undefined || missions === undefined || shown === null) {
     return (
       <Box flexDirection="column" gap={1} alignItems="flex-start">
         {close}
@@ -363,6 +384,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
       </Box>
     )
   }
+  const { view, standing, past } = shown
   const project = board.light?.project ?? ''
   // The files read when this mission was opened, for those the light sensor
   // does not follow.
@@ -375,9 +397,11 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
   const sections = view?.row.sections ?? []
   const runs = view?.runs ?? []
   const mergedAt = view === undefined ? past.entry.at : view.mergedAt
+  const textOf = (name: string) => notes[name]?.raw ?? ''
+  const itemsOf = (name: string) => notes[name]?.items ?? []
   const sectionItems = sections.flatMap(number => missions.sections[number]?.items ?? [])
-  const counts = byType([...mainFiles.flatMap(name => notes[name].items), ...sectionItems])
-  const reviewCounts = byType(reviewFiles.flatMap(name => notes[name].items))
+  const counts = byType([...mainFiles.flatMap(itemsOf), ...sectionItems])
+  const reviewCounts = byType(reviewFiles.flatMap(itemsOf))
   const status = board.heavy?.status?.value
   const first = (kind: string) =>
     runs.filter(run => kindOf(run.type) === kind).sort((one, other) => one.started - other.started)[0]
@@ -387,9 +411,11 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
     state: index < current ? ('done' as const) : index === current ? ('doing' as const) : ('todo' as const),
   }))
   const reviews = runs.filter(run => kindOf(run.type) === 'council').length
+  const design = first('rick')
+  const code = first('morty')
   const history = [
-    ...(first('rick') === undefined ? [] : [`designed ${day(first('rick').started)}`]),
-    ...(first('morty') === undefined ? [] : [`coded ${day(first('morty').started)}`]),
+    ...(design === undefined ? [] : [`designed ${day(design.started)}`]),
+    ...(code === undefined ? [] : [`coded ${day(code.started)}`]),
     ...(reviews === 0 ? [] : [`${reviews} ${reviews === 1 ? 'review' : 'reviews'}`]),
     ...(mergedAt === null || mergedAt === undefined
       ? view?.column === 'merged'
@@ -400,7 +426,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
   // A running agent that already has a run record is listed once, by the record.
   const liveOnly = (view?.running ?? []).filter(agent => !runs.some(one => one.agentId === agent.id))
   const raw = [
-    ...mainFiles.map(name => ({ name, text: notes[name].raw })),
+    ...mainFiles.map(name => ({ name, text: textOf(name) })),
     ...sections.map(number => ({
       name: `NOTES.local.md § ${number}`,
       text: missions.sections[number]?.raw ?? '',
@@ -442,13 +468,6 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
             `${runsWord(spend.runs.length)} since ${shortDate(split.since)}`,
           ]
 
-  const standing =
-    view === undefined
-      ? null
-      : (standingsOf(board).all.find(one => one.view.row.id === id)?.standing ?? {
-          word: label(view.column),
-          waitsFor: [],
-        })
   const brief = summaryFor({ ...missions, notes }, id)
   const labels = brief === null ? TAB_LABELS : BRIEF_LABELS
   const stale = brief === null ? null : staleNote(brief.date, mergedAt)
@@ -564,7 +583,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
           {answersCard(
             context,
             id,
-            files.map(name => notes[name].raw),
+            files.map(textOf),
           )}
           {view !== undefined && Card(ui, {
             children: (
@@ -573,7 +592,7 @@ export const renderMissionDetail = (context: BoardContext, close: unknown = null
                 {view.column !== 'merged' && Steps(ui, { steps })}
                 {(history !== '' || view.column === 'merged') && (
                   <Text wrap="wrap">
-                    {history === '' ? 'Merged.' : `${history[0].toUpperCase()}${history.slice(1)}.`}
+                    {history === '' ? 'Merged.' : `${history.charAt(0).toUpperCase()}${history.slice(1)}.`}
                   </Text>
                 )}
               </Box>
