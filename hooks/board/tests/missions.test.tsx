@@ -1,10 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { AgentInfo } from 'claude-code'
 
 import { stateOfMission } from '../mission-list'
 import { titleOf } from '../missions'
 import { parseRows, readMissions, summaryFor, summaryOf } from '../notes'
-import { type Mounted, wait } from './fakes'
+import { type Mounted, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -190,7 +191,7 @@ const world = (on: Kit[1], scene: Scene) => {
     value: { startedAt: 0, context: { window: 200_000, percent: 1 }, rateLimits: [] },
   }))
   on('agent.list', () => ({
-    value: (scene.agents ?? []).map(agent => ({ ...agent, status: 'running' })),
+    value: (scene.agents ?? []).map(agent => partial<AgentInfo>({ ...agent, status: 'running' })),
   }))
   on('process.run', (_, e) => {
     if (e.argv[0] === 'git' && e.argv[1] === 'worktree') {

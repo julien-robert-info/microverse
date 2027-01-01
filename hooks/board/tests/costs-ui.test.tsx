@@ -117,7 +117,7 @@ const world = (on: Kit[1], scene: Scene) => {
 
     return {
       value: {
-        kind: text === undefined ? 'directory' : 'file',
+        kind: text === undefined ? 'dir' : 'file',
         size: text?.length ?? 0,
         mtimeMs: 7,
         isLink: false,

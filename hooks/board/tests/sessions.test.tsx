@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { type Mounted, wait } from './fakes'
+import type { AgentInfo } from 'claude-code'
+import { type Mounted, partial, wait } from './fakes'
 
 // The missions the other sessions advance, and the sign this one leaves them.
 
@@ -194,7 +195,7 @@ const world = (on: Kit[1], scene: Scene, session: Session, spy: Spy) => {
     value: { startedAt: 0, context: { window: 200_000, percent: 1 }, rateLimits: [] },
   }))
   on('agent.list', () => ({
-    value: spy.agents.map(agent => ({ ...agent, status: 'running' })),
+    value: spy.agents.map(agent => partial<AgentInfo>({ ...agent, status: 'running' })),
   }))
   on('process.run', (_, e) => {
     if (e.argv[0] === 'git' && e.argv[1] === 'worktree') {

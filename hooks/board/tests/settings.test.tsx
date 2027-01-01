@@ -1,9 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { ConfigRow } from 'claude-code'
 
 import { renderSettings } from '../settings'
 import { lookFor, withLook } from '../kit'
-import { type Mounted, wait } from './fakes'
+import { type Mounted, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -111,7 +112,7 @@ const config = (shape: Shape = {}) => {
   }
 }
 
-type Row = { key: string; value: unknown; isLocked?: boolean }
+type Row = { key: string; value: ConfigRow['value']; isLocked?: boolean }
 
 // The plugin's rows of `/config`, as the engine lists them.
 const rowsOf = (extra: Row[] = []): Row[] => [
@@ -177,7 +178,7 @@ const world = (on: Kit[1], setup: Partial<World> = {}) => {
   })
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000, percent: 42 }, rateLimits: [] } }))
   on('agent.list', () => ({ value: [] }))
-  on('config.list', () => ({ value: state.rows }))
+  on('config.list', () => ({ value: state.rows.map(row => partial<ConfigRow>(row)) }))
   on('config.set', (_, e) => {
     seen.sets.push({ key: e.key, value: e.value })
     const answer = state.set({ key: e.key, value: e.value })

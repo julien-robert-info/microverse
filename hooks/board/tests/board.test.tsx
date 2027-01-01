@@ -1,8 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { AgentInfo, CommandRunInput, UiPane } from 'claude-code'
 
 import { autoOpenOf } from '../sensors'
-import { wait } from './fakes'
+import { must, partial, wait } from './fakes'
 
 type Kit =Parameters<TestBody>
 
@@ -157,7 +158,7 @@ const world = (
     state?: string
     // What `$.session.id()` answers (a function may throw), and the registry.
     sessionId?: () => string
-    roster?: () => unknown[]
+    roster?: () => AgentInfo[]
   } = {},
 ) => {
   const seen: World = { heavy: [], quota: [], opens: 0, commands: 0, every: 0, gitRuns: 0, logs: [] }
@@ -193,7 +194,7 @@ const world = (
     return { value: { isPlaced: true } }
   })
   on('ui.panes', () => ({
-    value: paneOpen ? [{ id: 'microverse-board', title: 'Board' }] : [],
+    value: paneOpen ? [partial<UiPane>({ id: 'microverse-board', title: 'Board' })] : [],
   }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', (_, e) => {
@@ -235,8 +236,8 @@ const world = (
     value: (
       options.roster ??
       (() => [
-        { id: 'a1', type: 'demo:worker', description: 'task', status: 'running' },
-        { id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' },
+        partial<AgentInfo>({ id: 'a1', type: 'demo:worker', description: 'task', status: 'running' }),
+        partial<AgentInfo>({ id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' }),
       ])
     )(),
   }))
@@ -301,16 +302,16 @@ const heavyArgv = async (
   await $.turn.complete(done())
   await wait(20)
 
-  return seen.heavy[0]
+  return must(seen.heavy[0])
 }
 
 test('E33l-B-T8 readHeavy passes the session id and the running count, meeseeks and finished left out', async ($, on) => {
   const argv = await heavyArgv($, on, {
     sessionId: () => 'sess-9',
     roster: () => [
-      { id: 'a1', type: 'demo:worker', description: 'task', status: 'running' },
-      { id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' },
-      { id: 'a3', type: 'microverse:meeseeks', description: 'look', status: 'running' },
+      partial<AgentInfo>({ id: 'a1', type: 'demo:worker', description: 'task', status: 'running' }),
+      partial<AgentInfo>({ id: 'a2', type: 'demo:worker', description: 'old', status: 'completed' }),
+      partial<AgentInfo>({ id: 'a3', type: 'microverse:meeseeks', description: 'look', status: 'running' }),
     ],
   })
 
@@ -361,7 +362,7 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { profile: false, clock: false, surfaces: [surface] })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    const answer = await $.command.run({ command: 'board' })
+    const answer = await $.command.run(partial<CommandRunInput>({ command: 'board' }))
     await wait(20)
 
     expect(JSON.stringify(answer)).toContain('No orchestration profile')
@@ -437,7 +438,7 @@ for (const surface of SURFACES) {
     const { seen } = world(on, { surfaces: [surface], clock: false })
 
     await $.session.start({ cwd: ROOT, surface, isInteractive: true })
-    const answer = await $.command.run({ command: 'board' })
+    const answer = await $.command.run(partial<CommandRunInput>({ command: 'board' }))
     await wait(20)
 
     expect(JSON.stringify(answer)).toContain('Board opened.')

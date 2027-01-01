@@ -1,11 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { AgentInfo } from 'claude-code'
 
 import { WIDE_AT, adviceState, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
 import { GAUGE_HUE, PALETTE, STATE, tint, type State } from '../tokens'
 import type { MissionRow } from '../../../types/board'
-import { wait } from './fakes'
+import { partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -193,7 +194,7 @@ const world = (on: Kit[1], shape: Shape = {}, limits = true) => {
     },
   }))
   on('agent.list', () => ({
-    value: [{ id: 'a1', type: 'demo:worker', description: 'task', status: 'running' }],
+    value: [partial<AgentInfo>({ id: 'a1', type: 'demo:worker', description: 'task', status: 'running' })],
   }))
 
   return mock.clock(on, { now: START })
