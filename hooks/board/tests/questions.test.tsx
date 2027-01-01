@@ -14,7 +14,7 @@ import {
   renderQuestions,
   sizeOfSvg,
 } from '../questions'
-import { type Mounted, partial, wait } from './fakes'
+import { type Mounted, must, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -379,7 +379,7 @@ for (const surface of SURFACES) {
     expect(box.fills).toEqual([])
     await press(ui, 'send:answers')
     expect(box.fills).toHaveLength(1)
-    const text = box.fills[0].text
+    const text = must(box.fills[0]).text
     expect(text.startsWith('Q37 oui mais plus tard')).toBe(true)
     expect(text).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u)
     expect(text.length).toBe(500)
@@ -543,10 +543,10 @@ test('the block parser anchors the number and reads both languages', () => {
   )
 
   expect(blocks.map(one => one.id)).toEqual(['Q3', 'Q37'])
-  expect(blocks[1].options).toEqual([{ letter: 'a', title: 'Two', effect: 'second' }])
+  expect(must(blocks[1]).options).toEqual([{ letter: 'a', title: 'Two', effect: 'second' }])
   // A recommended letter that names no option marks nothing.
-  expect(blocks[1].recommended).toBeNull()
-  expect(blocks[1].waits).toBe('nothing')
+  expect(must(blocks[1]).recommended).toBeNull()
+  expect(must(blocks[1]).waits).toBe('nothing')
 })
 
 test('freeText builds one line of at most 500 characters from an Id and clean text', () => {
@@ -719,9 +719,10 @@ const FENCE = '```'
 const withFigure = (...body: string[]) =>
   ['### Q50. Which layout?', '', 'Intro.', '', ...body, '', '- **a.** Left : one', '- **b.** Right : two', '', '**Recommendation: b.** why', '', '**Waits:** the brief'].join('\n')
 const SVG_OK = '<svg viewBox="0 0 600 40" width="600"><title>Two boxes <b>and</b> an arrow</title><rect width="10" height="10"/></svg>'
+const blockOf = (text: string) => must(parseBlocks(text)[0])
 
 test('F1 a fenced text block is kept line for line, the context does not hold it', () => {
-  const [block] = parseBlocks(withFigure(`${FENCE}text`, '  A --> B', '', 'C   D', FENCE, 'After.'))
+  const block = blockOf(withFigure(`${FENCE}text`, '  A --> B', '', 'C   D', FENCE, 'After.'))
 
   expect(block.figures).toEqual([
     { kind: 'text', lang: 'text', source: '  A --> B\n\nC   D', alt: 'Figure of Q50', at: 1 },
@@ -730,12 +731,12 @@ test('F1 a fenced text block is kept line for line, the context does not hold it
 })
 
 test('F2 an option-shaped line in a fenced block is not an option, the real ones are all read', () => {
-  const [block] = parseBlocks(withFigure(`${FENCE}text`, '- **c.** fake : not an option', '**Waits:** fake', FENCE))
+  const block = blockOf(withFigure(`${FENCE}text`, '- **c.** fake : not an option', '**Waits:** fake', FENCE))
 
   expect(block.options.map(one => one.letter)).toEqual(['a', 'b'])
   expect(block.recommended).toBe('b')
   expect(block.waits).toBe('the brief')
-  expect(block.figures[0].source).toContain('- **c.** fake')
+  expect(must(block.figures[0]).source).toContain('- **c.** fake')
 })
 
 test('F3 a heading inside a fenced block neither cuts the question nor starts one', () => {
@@ -744,20 +745,20 @@ test('F3 a heading inside a fenced block neither cuts the question nor starts on
   )
 
   expect(blocks.map(one => one.id)).toEqual(['Q50', 'Q51'])
-  expect(blocks[0].options.map(one => one.letter)).toEqual(['a', 'b'])
-  expect(blocks[0].waits).toBe('the brief')
-  expect(blocks[0].figures[0].source).toBe('# comment\n### Q99. fake')
+  expect(must(blocks[0]).options.map(one => one.letter)).toEqual(['a', 'b'])
+  expect(must(blocks[0]).waits).toBe('the brief')
+  expect(must(must(blocks[0]).figures[0]).source).toBe('# comment\n### Q99. fake')
 })
 
 test('F4 a longer fence holds shorter ones; the close needs as many backticks', () => {
-  const [block] = parseBlocks(withFigure('````markdown', FENCE, 'inner', FENCE, '````', 'After.'))
+  const block = blockOf(withFigure('````markdown', FENCE, 'inner', FENCE, '````', 'After.'))
 
-  expect(block.figures[0]).toMatchObject({ lang: 'markdown', source: `${FENCE}\ninner\n${FENCE}` })
+  expect(must(block.figures[0])).toMatchObject({ lang: 'markdown', source: `${FENCE}\ninner\n${FENCE}` })
   expect(block.context).toBe('Intro.\n\nAfter.')
 })
 
 test('F5 a fence never closed reads as today: glued paragraphs, no figure', () => {
-  const [block] = parseBlocks(['### Q50. Open', '', `${FENCE}text`, 'A --> B', 'C', '', '- **a.** x : y'].join('\n'))
+  const block = blockOf(['### Q50. Open', '', `${FENCE}text`, 'A --> B', 'C', '', '- **a.** x : y'].join('\n'))
 
   expect(block.figures).toEqual([])
   expect(block.context).toBe(`${FENCE}text A --> B C`)
@@ -765,7 +766,7 @@ test('F5 a fence never closed reads as today: glued paragraphs, no figure', () =
 })
 
 test('F6 a Markdown table is a text figure, lines kept, placed between its paragraphs', () => {
-  const [block] = parseBlocks(
+  const block = blockOf(
     ['### Q50. T', '', 'One.', '', 'Two.', '| h1 | h2 |', '|----|----|', '| x  | y  |', '', 'Three.', '', '- **a.** x : y'].join('\n'),
   )
 
@@ -776,7 +777,7 @@ test('F6 a Markdown table is a text figure, lines kept, placed between its parag
 })
 
 test('F7 a block without figure keeps its context, options, recommendation and wait', () => {
-  const [block] = parseBlocks(
+  const block = blockOf(
     ['### Q60. Plain', '', 'Line one', 'line two.', '', 'Para.', '', '- **a.** A : first', '  more', '- **b.** B : second', '', '**Recommendation: a.** r', '', '**Waits:** w'].join('\n'),
   )
 
@@ -796,7 +797,7 @@ test('F7 a block without figure keeps its context, options, recommendation and w
 })
 
 test('F8 the alt comes from the first title of an svg, tags removed', () => {
-  const [block] = parseBlocks(withFigure(`${FENCE}svg`, SVG_OK, FENCE, `${FENCE}svg`, '<svg></svg>', FENCE))
+  const block = blockOf(withFigure(`${FENCE}svg`, SVG_OK, FENCE, `${FENCE}svg`, '<svg></svg>', FENCE))
 
   expect(block.figures.map(one => [one.kind, one.alt])).toEqual([
     ['svg', 'Two boxes and an arrow'],
@@ -816,7 +817,7 @@ for (const surface of SURFACES) {
     const svg = collect(tree, node => node.type === 'Svg')
 
     expect(svg).toHaveLength(1)
-    expect(svg[0].node.props).toMatchObject({ source: SVG_OK, alt: 'A curve' })
+    expect(must(svg[0]).node.props).toMatchObject({ source: SVG_OK, alt: 'A curve' })
     const order = collect(tree, node => node.type === 'Svg' || (node.type === 'Text' && /paragraph\.$/.test(textOf(node)))).map(
       one => (one.node.type === 'Svg' ? 'svg' : textOf(one.node)),
     )
@@ -867,13 +868,13 @@ for (const surface of SURFACES) {
       const code = collect(withCode, node => node.type === 'Code')
 
       expect(code).toHaveLength(1)
-      expect(code[0].node.props?.source).toBe('A --> B\nC')
+      expect(must(code[0]).node.props?.source).toBe('A --> B\nC')
 
       const plain = direct(surface, renderQuestionDetail, 40, undefined, figureBlock(textFigure(lang)))
 
       expect(collect(plain, node => node.type === 'Code')).toHaveLength(0)
       expect(names(plain)).toEqual(expect.arrayContaining(['A --> B', 'C']))
-      expect(collect(plain, node => node.type === 'Text' && textOf(node) === 'C')[0].node.props?.wrap).toBe('truncate')
+      expect(firstOf(plain, node => node.type === 'Text' && textOf(node) === 'C').node.props?.wrap).toBe('truncate')
     }
   })
 
@@ -1257,6 +1258,8 @@ const collect = (tree: Node, test: (node: Node) => boolean) => {
   return found
 }
 
+const firstOf = (tree: Node, test: (node: Node) => boolean) => must(collect(tree, test)[0])
+
 const EFFECT = 'e'.repeat(200)
 
 const direct = (
@@ -1330,12 +1333,12 @@ for (const surface of ['vscode', 'mobile'] as const) {
     expect(buttons.map(one => String(one.node.props?.label)).join('|')).not.toMatch(/Fixed|Free/)
     for (const [letter, title] of [['a', 'Fixed'], ['b', 'Free']]) {
       const button = buttons.find(one => one.node.props?.key === `answer:Q37:${letter}`)!
-      const row = collect(tree, node => node.props?.key === `option:${letter}`)[0].node
-      const text = kids(row)[1]
+      const row = firstOf(tree, node => node.props?.key === `option:${letter}`).node
+      const text = must(kids(row)[1])
 
       expect(row.props?.flexDirection).toBe('row')
       expect(button.parent?.props?.flexShrink).toBe(0)
-      const drawn = collect(text, node => node.type === 'Text' && textOf(node) === title)[0]
+      const drawn = firstOf(text, node => node.type === 'Text' && textOf(node) === title)
 
       expect(drawn.node.props?.wrap).toBe('wrap')
       expect(drawn.parent?.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
@@ -1345,8 +1348,8 @@ for (const surface of ['vscode', 'mobile'] as const) {
 
   test(`E33k-T2 the question row button holds only the id, the title wraps beside it (${surface})`, () => {
     const tree = direct(surface, renderQuestions, 40)
-    const open = collect(tree, node => node.type === 'Button' && node.props?.key === 'focus:Q38')[0].node
-    const title = collect(tree, node => node.type === 'Text' && textOf(node) === 'Other?')[0]
+    const open = firstOf(tree, node => node.type === 'Button' && node.props?.key === 'focus:Q38').node
+    const title = firstOf(tree, node => node.type === 'Text' && textOf(node) === 'Other?')
 
     expect(collect(open, node => node.type === 'Text').map(one => textOf(one.node))).toEqual(['Q38'])
     expect(title.node.props?.wrap).toBe('wrap')
@@ -1369,7 +1372,7 @@ test('S1 the recommended option is a primary action where only the letter is pre
     const tree = direct('mobile', render)
     const suffix = render === renderQuestionDetail ? ':detail' : ''
     const variant = (key: string) =>
-      collect(tree, node => node.type === 'Button' && node.props?.key === key)[0].node.props?.variant
+      firstOf(tree, node => node.type === 'Button' && node.props?.key === key).node.props?.variant
 
     expect(variant(`answer:Q37:a${suffix}`)).toBe('primary')
     expect(variant(`answer:Q37:b${suffix}`)).toBe('secondary')
@@ -1383,7 +1386,7 @@ for (const surface of SURFACES) {
       const suffix = render === renderQuestionDetail ? ':detail' : ''
       const words = (key: string) =>
         collect(
-          collect(tree, node => node.type === 'Button' && node.props?.key === key)[0].node,
+          firstOf(tree, node => node.type === 'Button' && node.props?.key === key).node,
           node => node.type === 'Text',
         ).map(one => textOf(one.node))
 
@@ -1412,7 +1415,7 @@ for (const surface of SURFACES) {
 
   test(`S3 at 40 columns an effect of 200 characters wraps in a box that can shrink (${surface})`, () => {
     const tree = direct(surface, renderQuestionDetail, 40)
-    const effect = collect(tree, node => node.type === 'Text' && textOf(node) === EFFECT)[0]
+    const effect = firstOf(tree, node => node.type === 'Text' && textOf(node) === EFFECT)
 
     expect(effect.node.props?.wrap).toBe('wrap')
     expect(effect.parent?.props?.flexShrink).toBe(1)
@@ -1423,7 +1426,7 @@ for (const surface of SURFACES) {
       node => node.type === 'Text' && textOf(node) === 'Which format?',
     )
 
-    expect(title[0].node.props?.wrap).toBe('wrap')
+    expect(must(title[0]).node.props?.wrap).toBe('wrap')
   })
 
   test(`E33k-T3 the detail pill does not stretch (${surface})`, () => {
@@ -1535,7 +1538,7 @@ test('T4 a double press sends once, as the user', async ($, on) => {
   await Promise.all([ui.press({ key: 'send:answers' }), ui.press({ key: 'send:answers' })])
   await settle()
   expect(box.sends.map(one => one.text)).toEqual(['Q96 a, Q97 b'])
-  expect(box.sends[0].origin).toMatchObject({ kind: 'plugin', asUser: true })
+  expect(must(box.sends[0]).origin).toMatchObject({ kind: 'plugin', asUser: true })
   expect(box.fills).toEqual([])
   await ui.unmount()
 })
@@ -2297,7 +2300,7 @@ for (const surface of ALL) {
 
 test('T8 the text after the recommended letter is kept up to the wait line', () => {
   const reasonOf = (...lines: string[]) =>
-    parseBlocks(['### Q70. T', '', 'Context.', '', '- **a.** x : y', '', ...lines].join('\n'))[0]
+    must(parseBlocks(['### Q70. T', '', 'Context.', '', '- **a.** x : y', '', ...lines].join('\n'))[0])
 
   expect(reasonOf('**Recommendation: a.** It is short.').reason).toBe('It is short.')
 

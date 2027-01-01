@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { type Mounted, wait } from './fakes'
+import { type Mounted, must, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 type Surface = 'terminal' | 'desktop'
@@ -144,7 +144,7 @@ const world = (on: Kit[1], scene: Scene) => {
       return run(((e.argv.includes('--merges') ? scene.log : scene.commits) ?? []).join('\n'))
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'merge-base') {
-      return run('', (scene.ancestors ?? []).includes(e.argv[3]) ? 0 : 1)
+      return run('', (scene.ancestors ?? []).includes(must(e.argv[3])) ? 0 : 1)
     }
     if (e.argv[0] === 'git' && e.argv[1] === 'show') {
       return run(`${Date.UTC(2026, 0, 20) / 1000}\n`)
@@ -214,6 +214,7 @@ const labelOf = async (ui: Mounted, id: string) =>
 
 const TABLE = (...rows: string[]) => ['| Id | Branche | État |', '|---|---|---|', ...rows].join('\n')
 
+const mixedNote = (name: string) => must(MIXED.notes[name]) 
 const MIXED: Scene = {
   state: TABLE('| E1 | `feat/one` | en cours |', '| E6 | `feat/six` | mergé (`6666666`) |', '| E7 | `feat/seven` | en cours |'),
   notes: {
@@ -426,13 +427,13 @@ const screen = async (ui: Mounted) =>
 
 for (const tab of ['cockpit', 'usage'] as const) {
   test(`U11 the ${tab} draws the same with or without notes that have no row`, async ($, on) => {
-    const seen = await start($, on, { ...MIXED, notes: { 'E1.md': MIXED.notes['E1.md'] } })
+    const seen = await start($, on, { ...MIXED, notes: { 'E1.md': mixedNote('E1.md') } })
     const ui = await board($)
     await press(ui, `tab:${tab}`)
     const before = await screen(ui)
 
     for (const name of ['E2.md', 'E3.md', 'E4.md', 'E5.md']) {
-      seen.files[`${ROOT}/notes/${name}`] = MIXED.notes[name]
+      seen.files[`${ROOT}/notes/${name}`] = mixedNote(name)
     }
     await press(ui, 'tab:missions')
     expect(await opens(ui)).toContain('E2')

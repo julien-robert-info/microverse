@@ -4,6 +4,7 @@ import type { BoardData } from '../../../types/board'
 import { laneOf, productivityOf, renderBreakdown, spendRows } from '../breakdown'
 import { lookFor } from '../kit'
 import { breakdownOf } from '../missions'
+import { must } from './fakes'
 import {
   COLUMNS,
   DAY,
@@ -19,11 +20,30 @@ import {
   kids,
   texts,
   type Node,
+  type RunShape,
   type Scene,
 } from './scene'
 
-const openBoard = (scene: Scene = {}): BoardData => {
-  const board = boardOf(scene)
+type Run = Omit<RunShape, 'cost'> & { cost: number | null }
+type Priced = Omit<Scene, 'runs'> & { runs?: Run[] }
+
+// `scene.tsx` types a run's cost as a number, the product has `null` too: the
+// board is built with 0, which its total counts the same, then `null` is put back.
+const sceneBoard = ({ runs, ...scene }: Priced): BoardData => {
+  if (runs === undefined) {
+    return boardOf(scene)
+  }
+  const board = boardOf({ ...scene, runs: runs.map(one => ({ ...one, cost: one.cost ?? 0 })) })
+  const built = must(board.heavy?.status?.value.agents).runs
+  runs.forEach((one, at) => {
+    must(built[at]).cost = one.cost
+  })
+
+  return board
+}
+
+const openBoard = (scene: Priced = {}): BoardData => {
+  const board = sceneBoard(scene)
 
   return { ...board, view: { ...board.view, toggled: ['costs:where', 'costs:lanes'] } }
 }
@@ -42,11 +62,11 @@ const drawBoard = (
     ),
   }) as Node
 
-const draw = (surface: (typeof SURFACES)[number], scene: Scene = {}, columns = COLUMNS) =>
+const draw = (surface: (typeof SURFACES)[number], scene: Priced = {}, columns = COLUMNS) =>
   drawBoard(surface, openBoard(scene), columns)
 
 const rowsOf = (board: BoardData) => spendRows(board, breakdownOf(board)!)
-const productivity = (scene: Scene) => productivityOf(openBoard(scene), breakdownOf(openBoard(scene))!)
+const productivity = (scene: Priced) => productivityOf(openBoard(scene), breakdownOf(openBoard(scene))!)
 
 // The listed runs, and a total that goes beyond them when `total` says so.
 const withTotal = (board: BoardData, total: number): BoardData => {
@@ -59,15 +79,16 @@ const withTotal = (board: BoardData, total: number): BoardData => {
 for (const surface of SURFACES) {
   test(`T1 the table sums cost per model, orders by cost, unattributed last (${surface})`, async () => {
     const rows = rowsOf(openBoard())
+    const rowAt = (at: number) => must(rows[at])
 
     expect(rows.map(one => one.key)).toEqual(['mission:E2', 'mission:E1', 'mission:E3', 'unattributed'])
     expect(rows.map(one => one.total)).toEqual([600, 500, 50, 50])
-    expect(rows[1].spend.models).toEqual({ Opus: 400, Sonnet: 100, Haiku: 0, Other: 0 })
-    expect(rows[3].spend.models).toMatchObject({ Opus: 30, Haiku: 20 })
+    expect(rowAt(1).spend.models).toEqual({ Opus: 400, Sonnet: 100, Haiku: 0, Other: 0 })
+    expect(rowAt(3).spend.models).toMatchObject({ Opus: 30, Haiku: 20 })
     // 800 read of 1,000 input tokens; the output is counted in the tokens only.
-    expect(rows[1].cache).toBe(80)
-    expect(rows[1].tokens).toBe(1200)
-    expect(rows[0].cache).toBe(25)
+    expect(rowAt(1).cache).toBe(80)
+    expect(rowAt(1).tokens).toBe(1200)
+    expect(rowAt(0).cache).toBe(25)
 
     const tree = draw(surface)
     const own = (key: string) => texts(byKey(tree, `costs:row:${key}`)!)
@@ -332,7 +353,7 @@ const withUnreadNote = (id: string) => {
 }
 
 // The scene's board with a grouped row merged in the period, and its history.
-const groupedBoard = (scene: Scene, history: unknown, range: string | null = 'A1-A5'): BoardData => {
+const groupedBoard = (scene: Priced, history: unknown, range: string | null = 'A1-A5'): BoardData => {
   const board = openBoard(scene)
   if (range !== null) {
     const row = { id: range, isRange: true, branch: null, title: 'Grouped', hashes: ['h2'], sections: [] }
@@ -368,7 +389,7 @@ for (const surface of SURFACES) {
 
   test(`an Id in the table and in the history counts once (${surface})`, async () => {
     const board = groupedBoard({}, historyWith({ E1: RECENT, E2: RECENT }), null)
-    board.light!.missions!.rows.push({ ...board.light!.missions!.rows[0] })
+    board.light!.missions!.rows.push({ ...must(board.light!.missions!.rows[0]) })
 
     expect(finishedOn(board).finished).toBe(2)
     expect(tileOf(surface, board, 'finished')).toContain('2')

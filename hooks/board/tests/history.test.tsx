@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { HistoryMerge, HistoryRow } from '../../../types/board'
 import { factsOf, mergesById, parseMerges, placeHistory } from '../history'
+import { must } from './fakes'
 
 const full = (short: string) => short.padEnd(40, '0')
 const merge = (short: string, day: number, subject = `merge: ${short}`): HistoryMerge => ({
@@ -68,7 +69,7 @@ test('H3 every merge of a file is kept and the latest dates the mission', () => 
     [merge('1111111', 11), merge('2222222', 22)],
   )
   expect(proofs(places, 'E1').map(one => one.sub)).toEqual(['E1b', 'E1a'])
-  expect(places.finished[0].at).toBe(Date.UTC(2026, 0, 22))
+  expect(must(places.finished[0]).at).toBe(Date.UTC(2026, 0, 22))
 })
 
 test('H4 a Merged: hash git does not know is kept, marked, and dated by its line', () => {
@@ -77,7 +78,7 @@ test('H4 a Merged: hash git does not know is kept, marked, and dated by its line
     { hash: '9999999', at: Date.UTC(2026, 2, 1), sub: null, isKnown: false },
   ])
   // Git not read: nothing says the hash is unknown, and the proof still shows.
-  expect(proofs(place(texts, null, [], false), 'E1')[0].isKnown).toBe(null)
+  expect(must(proofs(place(texts, null, [], false), 'E1')[0]).isKnown).toBe(null)
 })
 
 test('H5 a merged row claims its merges, an unmerged one claims none', () => {
@@ -321,7 +322,7 @@ test('H26 a row hash git does not know is kept when the row has no other merge',
   const of = byId({}, [merge('1111111', 1)], rows)
   expect(of('E3')).toEqual([{ hash: '9999999', at: null, sub: null, isKnown: false }])
   expect(of('E4')).toEqual([])
-  expect(byId({}, null, rows, false)('E3')[0].isKnown).toBe(null)
+  expect(must(byId({}, null, rows, false)('E3')[0]).isKnown).toBe(null)
 })
 
 test('H27 a range row gives the merges it cites to the id it names', () => {

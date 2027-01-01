@@ -4,7 +4,7 @@ import type { ConfigRow } from 'claude-code'
 
 import { renderSettings } from '../settings'
 import { lookFor, withLook } from '../kit'
-import { type Mounted, partial, wait } from './fakes'
+import { type Mounted, must, partial, wait } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -361,7 +361,7 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'settings:apply' })
     await settle()
     expect(seen.sets).toEqual([{ key: 'microverse.max_agents', value: 4 }])
-    expect(typeof seen.sets[0].value).toBe('number')
+    expect(typeof must(seen.sets[0]).value).toBe('number')
     await ui.unmount()
   })
 

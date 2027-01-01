@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { parseRows } from '../notes'
 import { parseStateQuestions } from '../questions'
+import { must } from './fakes'
 
 // A copy of the skeleton of skills/orchestration/state-file.md: this runtime
 // reads no plugin file, and tests/state-file.test.js fails when the two differ.
@@ -23,9 +24,10 @@ test('T1 the skeleton plus one mission row gives that row', async () => {
   const rows = parseRows(text)
 
   expect(rows.length).toBe(1)
-  expect(rows[0].id).toBe('M1')
-  expect(rows[0].branch).toBe('feat/example')
-  expect(rows[0].hashes).toEqual(['abc1234'])
+  const row = must(rows[0])
+  expect(row.id).toBe('M1')
+  expect(row.branch).toBe('feat/example')
+  expect(row.hashes).toEqual(['abc1234'])
 })
 
 test('T2 the skeleton with a pending and an answered bullet gives one of each', async () => {
@@ -36,13 +38,15 @@ test('T2 the skeleton with a pending and an answered bullet gives one of each', 
   const found = parseStateQuestions(text)
 
   expect(found.pending.length).toBe(1)
-  expect(found.pending[0].id).toBe('Q1')
-  expect(found.pending[0].file).toBe('notes/M1.md')
-  expect(found.pending[0].title).toBe('Example?')
+  const pending = must(found.pending[0])
+  expect(pending.id).toBe('Q1')
+  expect(pending.file).toBe('notes/M1.md')
+  expect(pending.title).toBe('Example?')
   expect(found.answered.length).toBe(1)
-  expect(found.answered[0].id).toBe('Q2')
-  expect(found.answered[0].answer.startsWith('a')).toBe(true)
-  expect(found.answered[0].date).toBe('2026-01-01')
+  const answered = must(found.answered[0])
+  expect(answered.id).toBe('Q2')
+  expect(answered.answer.startsWith('a')).toBe(true)
+  expect(answered.date).toBe('2026-01-01')
 })
 
 test('T3 the unfilled skeleton gives no row and no question', async () => {
