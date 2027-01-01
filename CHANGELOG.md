@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board: two sessions whose stored versions agree can no longer be shown each other's last drawing: the time of the light reading, which tells them apart, is now really read.
+
 - Board: when the app does not answer a fill of the input box, the Board and the hub now say to check the box before sending again, instead of showing the internal code or only saying the text was not taken.
 
 - Board: when a project's profile disappears during a session, the polling now stops instead of failing every 30 seconds, and starts again once the profile is back.

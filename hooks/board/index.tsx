@@ -309,7 +309,7 @@ const versionsOf = async ($: EngineInterface) => {
     $.state.get({ plugin: 'microverse', key: 'costs' }),
     $.state.get({ plugin: 'microverse', key: 'pastWeeks' }),
   ])
-  return [...held.map(({ version }) => version), held[0].value?.at]
+  return [...held.map(({ version }) => version), held[0].value?.value?.at]
 }
 
 const isPaneOpen = async ($: EngineInterface) =>
@@ -1340,7 +1340,7 @@ const agentActions = (
 ): Pick<BoardActions, 'openAgent' | 'runCheck'> => ({
   openAgent: id =>
     guarded($, 'agent', async () => {
-      await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'agent', id } }))
+      await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'agent' as const, id } }))
       scrollTo($, { key: DETAIL_KEY })
       const light = await read($, lightAtom)
       const heavy = await read($, heavyAtom)
@@ -2049,7 +2049,7 @@ export const register: Register = (on, options) => {
       setFilter: text => update($, viewAtom, (current: View) => ({ ...current, filter: text })),
       openQuestion: id =>
         guarded($, 'question', async () => {
-          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'question', id } }))
+          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'question' as const, id } }))
           scrollTo($, { key: DETAIL_KEY })
           await scanNotes($, run)
         }),

@@ -2400,6 +2400,32 @@ test('a draw with nothing new gives the last tree, and any change draws afresh',
   expect((await drawnAfresh('terminal', 77)).isFresh).toBe(true)
 })
 
+test('T3 a light reading of another time draws afresh, even at the same version', async ($, on) => {
+  const reads = { count: 0 }
+  on('state.get', { key: 'answer' }, ($, e, next) => {
+    reads.count += 1
+    return next(e)
+  })
+  // What another session with agreeing versions would hold.
+  let later = 0
+  on('state.get', { key: 'light' }, async (_, e, next) => {
+    const held = await next(e)
+    const light = fieldOf(held.value?.value, 'value')
+    const at = fieldOf(light, 'at')
+    if (typeof light === 'object' && typeof at === 'number') {
+      Object.assign(light ?? {}, { at: at + later })
+    }
+
+    return held
+  })
+  await start($, on, FOUR)
+
+  expect((await drawing($, reads, 'desktop', 160)).isFresh).toBe(true)
+  expect((await drawing($, reads, 'desktop', 160)).isFresh).toBe(false)
+  later = 1
+  expect((await drawing($, reads, 'desktop', 160)).isFresh).toBe(true)
+})
+
 test('a press on a kept tree acts on the current values', async ($, on) => {
   await start($, on, FOUR)
   const first = await $.ui.mount(pane('desktop', 160))
