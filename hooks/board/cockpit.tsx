@@ -38,7 +38,7 @@ import {
 } from './quota'
 import { renderSettings } from './settings'
 import { PALETTE, TONE, type State } from './tokens'
-import { renderUsage } from './usage'
+import { renderQuotaTab } from './quota-tab'
 
 // The open detail, whatever the layout: what a press scrolls to.
 export const DETAIL_KEY = 'detail'
@@ -452,7 +452,7 @@ export const renderCockpit = (context: CockpitContext) => {
     view.tab === 'missions' ? (
       renderMissions(mainContext)
     ) : view.tab === 'usage' ? (
-      renderUsage(mainContext)
+      renderQuotaTab(mainContext)
     ) : view.tab === 'settings' ? (
       renderSettings(mainContext)
     ) : (

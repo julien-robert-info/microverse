@@ -5,7 +5,7 @@ import { renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
 import { failQuota, offerQuota, shownQuota } from '../quota'
 import { readQuotaAlone } from '../sensors'
-import { renderUsage } from '../usage'
+import { renderQuotaTab } from '../quota-tab'
 
 type Kit = Parameters<TestBody>
 
@@ -543,7 +543,7 @@ test('the Usage tab shows the quota read alone, not the one of orch-status', asy
   }
   const reading = { value: quotaOf({ five: 61, week: 33 }), startedAt: START, at: START, isDirect: true }
 
-  const five = tile(drawn({ heavy, quota: { project: ROOT, reading, failure: null } }, renderUsage), 'five')
+  const five = tile(drawn({ heavy, quota: { project: ROOT, reading, failure: null } }, renderQuotaTab), 'five')
 
   expect(five).toContain('61 %')
   expect(five).not.toContain('12 %')

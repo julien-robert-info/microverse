@@ -229,7 +229,7 @@ export const curveSvg = (input: {
 const quotaOf = ({ value }: ShownQuota): QuotaMetered | undefined =>
   value === undefined || isFailed(value) || value.mode === 'off' ? undefined : value
 
-export const renderUsage = (context: BoardContext) => {
+export const renderQuotaTab = (context: BoardContext) => {
   const { ui, board, columns } = context
   const { Box, Text } = ui
   const now = board.light?.at ?? Date.now()
