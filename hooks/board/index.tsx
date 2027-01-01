@@ -63,6 +63,7 @@ import {
   withAnswers,
   contextKey,
   type Refusal,
+  UNANSWERED,
 } from './questions'
 import {
   append,
@@ -178,6 +179,9 @@ const FILL_DELAY_MS = 1_500
 // What the person is told they agreed to when the Board sends for them.
 const CONSENT = 'Pressed "Send N answers" on the Board'
 
+// What `$.clock.every` answers: an object to cancel, not a function.
+type Timer = ReturnType<EngineInterface['clock']['every']>
+
 // What one load of the module keeps between hooks. It lives in `register`'s
 // closure, not at module level: two sessions never share a timer or a lock.
 // The helpers below sit at the top of the file because the engine follows `$`
@@ -185,7 +189,7 @@ const CONSENT = 'Pressed "Send N answers" on the Board'
 type Run = {
   // `/board` is registered: set only after a `register` that succeeded.
   isCommandRegistered: boolean
-  cancel: (() => void) | undefined
+  timer: Timer | undefined
   isHeavyRunning: boolean
   isLightRunning: boolean
   isHistoryRunning: boolean
@@ -281,8 +285,8 @@ const recordQuota = async ($: EngineInterface) => {
 }
 
 const stop = (run: Run) => {
-  run.cancel?.()
-  run.cancel = undefined
+  run.timer?.cancel()
+  run.timer = undefined
 }
 
 // Where each value the cockpit draws stands. Read at every draw, kept tree or not: the reads are
@@ -305,7 +309,7 @@ const versionsOf = async ($: EngineInterface) => {
     $.state.get({ plugin: 'microverse', key: 'costs' }),
     $.state.get({ plugin: 'microverse', key: 'pastWeeks' }),
   ])
-  return [...held.map(({ version }) => version), held[0].value?.at]
+  return [...held.map(({ version }) => version), held[0].value?.value?.at]
 }
 
 const isPaneOpen = async ($: EngineInterface) =>
@@ -547,20 +551,19 @@ async function fillDropped($: EngineInterface, run: Run, id: string, reason: str
 
 // A message of a button that could not be sent: written in the input box when it
 // is empty, for the person to send. A toast says which.
-async function fillText($: EngineInterface, text: string) {
-  let isFilled = false
+export async function fillText($: EngineInterface, text: string) {
+  // Stays undefined when the box holds a draft or the call failed.
+  let filled: Awaited<ReturnType<EngineInterface['prompt']['fill']>> | undefined
   try {
-    isFilled =
-      (await $.prompt.read()).text.trim() === '' &&
-      (await $.prompt.fill({ text, mode: 'replace' })).isFilled
+    if ((await $.prompt.read()).text.trim() === '') {
+      filled = await $.prompt.fill({ text, mode: 'replace' })
+    }
   } catch (error) {
     $.ui.log(`board: input box not filled: ${reasonOf(error)}`, { to: 'debug' })
   }
-  $.ui.toast(
-    isFilled
-      ? 'The message waits in your input box: press Enter there to send it.'
-      : 'Not sent: empty your input box, then press the button again.',
-  )
+  const notFilled =
+    filled?.refusal === 'unanswered' ? UNANSWERED : 'Not sent: empty your input box, then press the button again.'
+  $.ui.toast(filled?.isFilled ? 'The message waits in your input box: press Enter there to send it.' : notFilled)
 }
 
 // Not awaited by the press: the call answers only once the conversation is
@@ -1283,7 +1286,7 @@ const refreshHeavy = async (
 // read at the light rhythm, only for an open pane) and the branches an
 // agent-check is running on, one lock per branch.
 type Watch = {
-  cancel: (() => void) | undefined
+  timer: Timer | undefined
   isRunning: boolean
   checking: Set<string>
 }
@@ -1337,7 +1340,7 @@ const agentActions = (
 ): Pick<BoardActions, 'openAgent' | 'runCheck'> => ({
   openAgent: id =>
     guarded($, 'agent', async () => {
-      await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'agent', id } }))
+      await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'agent' as const, id } }))
       scrollTo($, { key: DETAIL_KEY })
       const light = await read($, lightAtom)
       const heavy = await read($, heavyAtom)
@@ -1434,7 +1437,7 @@ const refuse = (reason: string | null) => (current: HubState) => ({ ...current, 
 
 // The one fill of the prompt box after writes: never sent, never over a draft.
 // A function declaration, so that the engine sees `$.prompt` here.
-async function fillInbox($: EngineInterface, run: Run) {
+export async function fillInbox($: EngineInterface, run: Run) {
   const { count, names } = run.batch
   if (count === 0) {
     return
@@ -1450,7 +1453,12 @@ async function fillInbox($: EngineInterface, run: Run) {
   if (result.isFilled) {
     run.filled = text
   } else {
-    await update($, hubAtom, refuse(`La zone de saisie n'a pas pris le texte (${result.refusal ?? 'inconnu'}).`))
+    // `unanswered` says the text may have landed: sending again could double it.
+    const reason =
+      result.refusal === 'unanswered'
+        ? "L'application n'a pas répondu : vérifiez votre zone de saisie avant de refaire une action."
+        : `La zone de saisie n'a pas pris le texte (${result.refusal ?? 'inconnu'}).`
+    await update($, hubAtom, refuse(reason))
   }
 }
 
@@ -1594,8 +1602,8 @@ const gate = async ($: EngineInterface, run: Run) => {
 
     return { root, mode: null }
   }
-  if (run.cancel === undefined) {
-    run.cancel = $.clock.every(LIGHT_MS, () => {
+  if (run.timer === undefined) {
+    run.timer = $.clock.every(LIGHT_MS, () => {
       void guarded($, 'refresh', async () => {
         const current = await gate($, run)
         if (current.mode === 'project') {
@@ -1634,7 +1642,7 @@ const ensureHub = async ($: EngineInterface, run: Run): Promise<string | undefin
 export const register: Register = (on, options) => {
   const run: Run = {
     isCommandRegistered: false,
-    cancel: undefined,
+    timer: undefined,
     isHeavyRunning: false,
     isLightRunning: false,
     isHistoryRunning: false,
@@ -1658,7 +1666,7 @@ export const register: Register = (on, options) => {
     isFillTimer: false,
     filled: undefined,
   }
-  const watch: Watch = { cancel: undefined, isRunning: false, checking: new Set() }
+  const watch: Watch = { timer: undefined, isRunning: false, checking: new Set() }
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -1701,8 +1709,8 @@ export const register: Register = (on, options) => {
       }
       // Its own timer: the light rhythm of the cards, started only for a
       // project with a profile.
-      if (watch.cancel === undefined) {
-        watch.cancel = $.clock.every(LIGHT_MS, () => {
+      if (watch.timer === undefined) {
+        watch.timer = $.clock.every(LIGHT_MS, () => {
           void guarded($, 'agents', async () => {
             if (await isPaneOpen($)) {
               await refreshAgents($, watch)
@@ -2041,7 +2049,7 @@ export const register: Register = (on, options) => {
       setFilter: text => update($, viewAtom, (current: View) => ({ ...current, filter: text })),
       openQuestion: id =>
         guarded($, 'question', async () => {
-          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'question', id } }))
+          await update($, viewAtom, (current: View) => ({ ...current, detail: { kind: 'question' as const, id } }))
           scrollTo($, { key: DETAIL_KEY })
           await scanNotes($, run)
         }),

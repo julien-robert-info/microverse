@@ -575,8 +575,9 @@ export type AnswerState = {
     question: string
     // `unknown`: the engine refused without a cause. Never read as `no_composer`.
     // `unread`: the files could not be read again, nothing was filled.
+    // `unanswered`: the app did not answer, the text may have landed.
     // `dropped`: the send was dropped, and the box was filled instead.
-    cause: 'dialog' | 'no_composer' | 'draft' | 'unknown' | 'unread' | 'dropped'
+    cause: 'dialog' | 'no_composer' | 'unanswered' | 'draft' | 'unknown' | 'unread' | 'dropped'
     // What the engine or a hook said when it dropped the send.
     reason?: string
   } | null

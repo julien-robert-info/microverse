@@ -582,11 +582,14 @@ export const nextQuestionId = (
 
 // ---- Renders ---------------------------------------------------------------
 
+export const UNANSWERED = 'The app did not answer: check your input box before sending again.'
+
 const REFUSALS: Record<Exclude<Refusal, 'dropped'>, string> = {
   dialog: 'A dialog holds the keyboard: close it, then send again.',
   no_composer: 'This session has no input box here: type the answer yourself.',
   draft: 'Your input box holds a draft: send or clear it, then send again.',
   unknown: 'The input box did not take the text.',
+  unanswered: UNANSWERED,
   unread: 'The questions could not be read again: nothing was sent.',
 }
 
