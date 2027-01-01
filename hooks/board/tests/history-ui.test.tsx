@@ -214,7 +214,7 @@ const labelOf = async (ui: Mounted, id: string) =>
 
 const TABLE = (...rows: string[]) => ['| Id | Branche | État |', '|---|---|---|', ...rows].join('\n')
 
-const mixedNote = (name: string) => must(MIXED.notes[name]) 
+const mixedNote = (name: string) => must(MIXED.notes[name])
 const MIXED: Scene = {
   state: TABLE('| E1 | `feat/one` | en cours |', '| E6 | `feat/six` | mergé (`6666666`) |', '| E7 | `feat/seven` | en cours |'),
   notes: {

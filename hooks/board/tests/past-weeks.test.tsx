@@ -6,7 +6,7 @@ import type { PastWeeks } from '../../../types/board'
 import { heldAfter, pastAnswerOf, renderPastWeeks } from '../past-weeks'
 import { readPastWeeks } from '../sensors'
 import { all, boardOf, byKey, fake, texts, DAY, MINUTE, NOW, ROOT, SURFACES, type Node } from './scene'
-import { partial } from './fakes'
+import { must, partial } from './fakes'
 
 type Kit = Parameters<TestBody>
 
@@ -193,8 +193,8 @@ test('a week never read has no gauge, and a zero is a real 0 %', () => {
   const [unread, zero] = rowsOf(tree)
 
   expect(lines(tree)).toEqual(['Dec 14 | no reading', 'Dec 7 | 0 %'])
-  expect(alts(unread)).toEqual([])
-  expect(alts(zero)).toEqual(['0 %'])
+  expect(alts(must(unread))).toEqual([])
+  expect(alts(must(zero))).toEqual(['0 %'])
 })
 
 test('several segments keep each figure and the gauge shows the highest', () => {
@@ -230,7 +230,7 @@ test('the gauge is an error at the target and a success below it', () => {
   const tones = rowsOf(drawn(heldOf(report(weeks)))).map(fillOf)
   const raised = rowsOf(drawn(heldOf(report(weeks, { limits: { target: 95 } })))).map(fillOf)
   const unknown = rowsOf(drawn(heldOf(report(weeks, { limits: {} })))).map(fillOf)
-  const colour = (source: string) => source.match(/fill="(#[0-9a-fA-F]+)"/g)?.join()
+  const colour = (source: string | undefined) => must(source).match(/fill="(#[0-9a-fA-F]+)"/g)?.join()
 
   expect(colour(tones[0])).not.toBe(colour(tones[1]))
   expect(colour(raised[0])).toBe(colour(tones[1]))
@@ -289,18 +289,18 @@ test('the rows fit 48, 77, 120 and 160 columns', () => {
   const weeks = [week(dayOf(11, 14), [97, 85], { promotions: [{ id: 'a', factor: 2 }], fiveHour: { windows: 9, full: 4 } })]
   for (const columns of [48, 77, 120, 160]) {
     for (const surface of SURFACES) {
-      const [row] = rowsOf(drawn(heldOf(report(weeks)), surface, columns))
+      const row = must(rowsOf(drawn(heldOf(report(weeks)), surface, columns))[0])
       const boxes = ([row.children, row.props?.children].flat(Infinity) as Node[]).filter(Boolean)
       const fixed = boxes.reduce((sum, box) => sum + Number(box.props?.width ?? 0), 0)
 
       // Borders, padding, two gaps and room for a figure that wraps.
       expect(fixed + 2 + 6).toBeLessThanOrEqual(columns - 2 - 12)
       for (const svg of all(row).filter(one => one.type === 'Svg')) {
-        expect(Number(svg.props?.width)).toBeLessThanOrEqual(Number(boxes[1].props?.width) * 8)
+        expect(Number(svg.props?.width)).toBeLessThanOrEqual(Number(must(boxes[1]).props?.width) * 8)
       }
       // The figure takes what is left and wraps there.
-      expect(boxes[2].props?.flexGrow).toBe(1)
-      expect(boxes[2].props?.minWidth).toBe(0)
+      expect(must(boxes[2]).props?.flexGrow).toBe(1)
+      expect(must(boxes[2]).props?.minWidth).toBe(0)
     }
   }
 })
@@ -398,7 +398,7 @@ test('quoca is asked for the Quota tab only, when its answer is old and on Refre
   await screen.press({ key: 'tab:usage' })
   await clock.settle()
   expect(seen.length).toBe(1)
-  expect(seen[0].at(-1)).toBe('--json')
+  expect(must(seen[0]).at(-1)).toBe('--json')
 
   // Neither the light rhythm nor a return to the tab, before two minutes.
   await clock.advance(MINUTE)

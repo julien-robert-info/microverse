@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { AgentInfo } from 'claude-code'
+import type { AgentInfo, RenderSurface } from 'claude-code'
 
 import { WIDE_AT, adviceState, renderCockpit } from '../cockpit'
 import { lookFor, withLook } from '../kit'
@@ -203,7 +203,7 @@ const world = (on: Kit[1], shape: Shape = {}, limits = true) => {
 const mounted = async (
   $: Kit[0],
   on: Kit[1],
-  surface: string,
+  surface: RenderSurface,
   shape: Shape = {},
   limits = true,
 ) => {
@@ -280,7 +280,7 @@ test('T4 no coloured Text sits inside a Text on the desktop Cockpit', async () =
         heavy: { project: ROOT, status: sensed(status({ report: true }) as never), failure: null },
         view: { tab: 'cockpit', detail: null, toggled: [] },
         checks: {},
-        answer: { sent: [] },
+        answer: {},
         activity: {},
       },
     }) as Node
@@ -535,7 +535,7 @@ const direct = (scene: Direct = {}): Node => {
     },
     activity: {},
     checks: {},
-    answer: { sent: [] },
+    answer: {},
     heavy: loading
       ? null
       : gitFailed
@@ -865,7 +865,7 @@ test('a report that failed leaves the Cockpit drawn, its header on the base alon
       heavy: { project: ROOT, status: { value: value as never, at: START }, failure: null },
       view: { tab: 'cockpit', detail: null, toggled: [] },
       checks: {},
-      answer: { sent: [] },
+      answer: {},
       activity: {},
     },
   }) as Node
