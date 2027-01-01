@@ -14,6 +14,7 @@ import type {
   QuestionOption,
   QuestionsLight,
 } from '../../types/board'
+import { group } from './groups'
 import {
   Action,
   Card,
@@ -102,8 +103,8 @@ const answersOf = (bullet: string): AnsweredQuestion[] => {
 
   return bullet.split(/[,;]/).flatMap(piece =>
     [...piece.matchAll(/\b(Q\d+)\b((?:(?!\bQ\d+\b).)*)/g)].map(found => ({
-      id: found[1],
-      answer: found[2].replace(/^[\s=:→–-]+/u, '').replace(/[\s.]+$/, '').slice(0, 80),
+      id: group(found, 1),
+      answer: group(found, 2).replace(/^[\s=:→–-]+/u, '').replace(/[\s.]+$/, '').slice(0, 80),
       date,
     })),
   )
@@ -156,7 +157,7 @@ const splitOption = (text: string): { title: string; effect: string } => {
 
   return found === null
     ? { title: text.trim(), effect: '' }
-    : { title: found[1].trim(), effect: found[2].trim() }
+    : { title: group(found, 1).trim(), effect: group(found, 2).trim() }
 }
 
 // Markdown draws tab and newline only.
@@ -170,14 +171,19 @@ const TITLE = /<title[^>]*>([\s\S]*?)<\/title>/i
 // as many as the opening one (CommonMark). Null when none opens or none closes:
 // an unclosed block is read as plain lines.
 const fenceAt = (lines: string[], from: number): { lang: string; close: number } | null => {
-  const open = FENCE_OPEN.exec(lines[from])
+  const first = lines[from]
+  const open = first === undefined ? null : FENCE_OPEN.exec(first)
   if (open === null) {
     return null
   }
   for (let index = from + 1; index < lines.length; index += 1) {
-    const close = /^(`{3,})\s*$/.exec(lines[index])
-    if (close !== null && close[1].length >= open[1].length) {
-      return { lang: open[2].toLowerCase(), close: index }
+    const line = lines[index]
+    if (line === undefined) {
+      continue
+    }
+    const close = /^(`{3,})\s*$/.exec(line)
+    if (close !== null && group(close, 1).length >= group(open, 1).length) {
+      return { lang: group(open, 2).toLowerCase(), close: index }
     }
   }
 
@@ -217,6 +223,9 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
     })
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
+    if (line === undefined) {
+      continue
+    }
     const fence = fenceAt(lines, index)
     if (fence !== null) {
       // Kept as written: never glued, never read as an option or a heading.
@@ -261,13 +270,13 @@ const blockOfLines = (id: string, title: string, lines: string[]): QuestionBlock
     const recommendation = item.kind === 'para' ? RECOMMENDATION.exec(item.text) : null
     const wait = item.kind === 'para' ? WAITS.exec(item.text) : null
     if (option !== null) {
-      options.push({ letter: option[1], ...splitOption(option[2]) })
+      options.push({ letter: group(option, 1), ...splitOption(group(option, 2)) })
     } else if (recommendation !== null) {
-      recommended = recommendation[1]
-      reasons.push(recommendation[2].trim())
+      recommended = group(recommendation, 1)
+      reasons.push(group(recommendation, 2).trim())
       isReason = true
     } else if (wait !== null) {
-      waits = wait[1].trim()
+      waits = group(wait, 1).trim()
       isReason = false
     } else {
       ;(isReason ? reasons : paragraphs).push(item.text)
@@ -297,7 +306,11 @@ export const parseBlocks = (markdown: string): QuestionBlock[] => {
   // A `#` line inside a fenced figure is not a heading.
   const fenced = fencedLines(lines)
   for (let index = 0; index < lines.length; index += 1) {
-    const head = fenced[index] ? null : /^(#{2,4})\s+(Q\d+)\b\s*[.:)–—-]?\s*(.*)$/u.exec(lines[index])
+    const line = lines[index]
+    if (line === undefined) {
+      continue
+    }
+    const head = fenced[index] ? null : /^(#{2,4})\s+(Q\d+)\b\s*[.:)–—-]?\s*(.*)$/u.exec(line)
     if (head === null) {
       continue
     }
@@ -305,9 +318,9 @@ export const parseBlocks = (markdown: string): QuestionBlock[] => {
     const end = rest.findIndex((line, at) => {
       const heading = fenced[index + 1 + at] ? null : /^(#{1,6})\s/.exec(line)
 
-      return heading !== null && heading[1].length <= head[1].length
+      return heading !== null && group(heading, 1).length <= group(head, 1).length
     })
-    blocks.push(blockOfLines(head[2], head[3].trim(), end < 0 ? rest : rest.slice(0, end)))
+    blocks.push(blockOfLines(group(head, 2), group(head, 3).trim(), end < 0 ? rest : rest.slice(0, end)))
   }
 
   return blocks
@@ -412,7 +425,7 @@ export const blockOf = (questions: QuestionsLight, question: PendingQuestion): Q
     question.file === null ? undefined : questions.files[question.file.slice(`${NOTES_DIR}/`.length)]
   const own = named?.blocks.filter(one => one.id === question.id) ?? []
   if (own.length > 0) {
-    return own.length === 1 ? own[0] : null
+    return own.length === 1 ? (own[0] ?? null) : null
   }
   if (!questions.isScanned) {
     return null
@@ -421,7 +434,7 @@ export const blockOf = (questions: QuestionsLight, question: PendingQuestion): Q
     file.blocks.filter(one => one.id === question.id),
   )
 
-  return all.length === 1 ? all[0] : null
+  return all.length === 1 ? (all[0] ?? null) : null
 }
 
 // ---- Texts that reach the prompt box (rule R4) -----------------------------
@@ -1198,8 +1211,9 @@ export const sizeOfSvg = (source: string) => {
   const head = /<svg\b[^>]*>/.exec(source)?.[0] ?? ''
   const own = (name: string) =>
     Number(new RegExp(`\\s${name}\\s*=\\s*["']\\s*([\\d.]+)(?:px)?\\s*["']`).exec(head)?.[1])
-  const box = /\sviewBox\s*=\s*["']([^"']*)["']/.exec(head)?.[1].trim().split(/[\s,]+/).map(Number) ?? []
-  const [boxWidth, boxHeight] = box[2] > 0 && box[3] > 0 ? [box[2], box[3]] : [300, 150]
+  const box = /\sviewBox\s*=\s*["']([^"']*)["']/.exec(head)?.[1]?.trim().split(/[\s,]+/).map(Number) ?? []
+  const [, , across = 0, down = 0] = box
+  const [boxWidth, boxHeight]: [number, number] = across > 0 && down > 0 ? [across, down] : [300, 150]
   const [width, height] = [own('width'), own('height')]
   if (width > 0) {
     return { width, height: height > 0 ? height : (width * boxHeight) / boxWidth }

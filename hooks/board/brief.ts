@@ -1,6 +1,8 @@
 // The brief an agent was given, read for the Board (rule R2). Pure: the text
 // is data, shown as text, never passed to a process.
 
+import { group } from './groups'
+
 // What a stored brief keeps (rule R1) and how many briefs are kept.
 export const BRIEF_LIMIT = 16_384
 export const BRIEF_KEEP = 40
@@ -75,11 +77,11 @@ const plainLabel = (line: string): { part: Part; rest: string } | undefined => {
   if (numbered === null) {
     return undefined
   }
-  const name = fold(numbered[1])
+  const name = fold(group(numbered, 1))
   for (const { part, pattern } of MATCHERS) {
     const found = pattern.exec(name)
     if (found !== null) {
-      return { part, rest: numbered[1].slice(found[0].length) }
+      return { part, rest: group(numbered, 1).slice(found[0].length) }
     }
   }
 
@@ -94,9 +96,9 @@ const itemsOf = (lines: string[], letter: 'R' | 'T'): string[] => {
   const items: string[] = []
   for (const line of lines) {
     const found = start.exec(line)
-    if (found !== null && !seen.has(found[1])) {
-      seen.add(found[1])
-      items.push(cut(plain(`${found[1]} ${found[2]}`), ITEM_CUT))
+    if (found !== null && !seen.has(group(found, 1))) {
+      seen.add(group(found, 1))
+      items.push(cut(plain(`${group(found, 1)} ${group(found, 2)}`), ITEM_CUT))
     }
   }
 
@@ -111,18 +113,18 @@ const bulletsOf = (lines: string[]): string[] => {
   if (bullets.length === 0) {
     return []
   }
-  const top = Math.min(...bullets.map(found => found[1].length))
+  const top = Math.min(...bullets.map(found => group(found, 1).length))
 
   return bullets
-    .filter(found => found[1].length === top)
-    .map(found => cut(plain(found[2]), ITEM_CUT))
+    .filter(found => group(found, 1).length === top)
+    .map(found => cut(plain(group(found, 2)), ITEM_CUT))
 }
 
 const branchOf = (lines: string[]): string | null => {
   const text = lines.join(' ')
   for (const found of text.matchAll(/`([^`]+)`/g)) {
-    if (/^[\w./-]+$/.test(found[1]) && found[1].includes('/')) {
-      return found[1]
+    if (/^[\w./-]+$/.test(group(found, 1)) && group(found, 1).includes('/')) {
+      return group(found, 1)
     }
   }
 
@@ -141,10 +143,10 @@ export const parseBrief = (text: string): Brief => {
   let current: string[] | undefined
   for (const line of all) {
     const found = LABEL_LINE.exec(line)
-    const bold = found === null ? undefined : partOf(found[1])
+    const bold = found === null ? undefined : partOf(group(found, 1))
     const label =
       found !== null && bold !== undefined
-        ? { part: bold, rest: found[2] }
+        ? { part: bold, rest: group(found, 2) }
         : found === null
           ? plainLabel(line)
           : undefined
