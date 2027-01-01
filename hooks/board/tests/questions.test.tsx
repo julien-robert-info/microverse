@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { PromptSubmitInput } from 'claude-code'
+import type { EngineInterface, PromptSubmitInput } from 'claude-code'
 
 import { lookFor, lookOf, withLook } from '../kit'
 import {
@@ -72,6 +72,10 @@ type Sent = { text: string; asUser?: boolean; consent?: string; origin?: unknown
 // The engine resolves a path against the host (a drive letter and backslashes
 // on Windows): files are keyed by their POSIX spelling.
 const norm = (path: string) => path.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
+
+// A field of a stored value that a hook only knows as `unknown`.
+const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
 
 // The world under the board: the files by POSIX path (mutable, a test changes
 // the state file), the prompt box and what was written to it.
@@ -454,6 +458,29 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`T2 a fill the app did not answer says to check the box (${surface})`, async ($, on) => {
+    // The kit strips the cause a mocked hook writes, so the stored "unknown" is
+    // read back as the cause only the engine itself can give.
+    on('state.get', { key: 'answer' }, async (_, e, next) => {
+      const held = await next(e)
+      const refusal = fieldOf(fieldOf(held.value?.value, 'value'), 'refusal')
+      if (typeof refusal === 'object' && fieldOf(refusal, 'cause') === 'unknown') {
+        Object.assign(refusal ?? {}, { cause: 'unanswered' })
+      }
+
+      return held
+    })
+    const { box } = await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
+    const ui = await $.ui.mount(pane(surface, WIDE))
+
+    box.result = { isFilled: false, refusal: 'unanswered' }
+    await press(ui, 'answer:Q37:a')
+    await press(ui, 'send:answers')
+
+    expect(await shows(ui, /^The app did not answer: check your input box before sending again\.$/)).toBe(true)
+    await ui.unmount()
+  })
+
   test(`A3 a draft in the input box is never overwritten (${surface})`, async ($, on) => {
     const { box } = await start($, on, { 'CLAUDE.local.md': M10, 'notes/E9.md': BLOCK('Q37', RECOMMENDED) })
     const ui = await $.ui.mount(pane(surface, WIDE))
@@ -671,6 +698,19 @@ test('B9 a stored value of the first shape (no list, no filled) works', async ()
 
   expect(out).toEqual({ refusal: null, answers: [{ question: 'Q96', token: 'Q96 a' }], filled: 'Q96 a' })
   expect(seen).toEqual(['Q96 a'])
+})
+
+test('T2 the cause "unanswered" of the engine is kept by the fill', async () => {
+  const $ = partial<EngineInterface>({
+    prompt: partial<EngineInterface['prompt']>({
+      read: async () => ({ text: '', cursor: 0 }),
+      fill: async () => ({ isFilled: false, refusal: 'unanswered', text: '', cursor: 0 }),
+    }),
+  })
+
+  const out = await fillAnswer($, {}, [{ question: 'Q96', token: 'Q96 a' }])
+
+  expect(out).toEqual({ refusal: 'unanswered', answers: [], filled: null })
 })
 
 // ---- Figures in a question block (E54 B2) ----------------------------------
@@ -2329,23 +2369,27 @@ test('what opens is scrolled to, and closing a detail goes back to what opened i
 
 // ---- Drawing again ---------------------------------------------------------
 
+// One read of `answer` for the versions, a second one only when the tree is
+// drawn afresh: `reads` counts them.
+const drawing = async ($: Kit[0], reads: { count: number }, surface: 'desktop' | 'terminal', columns: number) => {
+  reads.count = 0
+  const ui = await $.ui.mount(pane(surface, columns))
+  // Each draw numbers its handlers anew, a kept tree included.
+  const tree = JSON.stringify(await ui.drawn()).replace(/"handle":\d+/g, '')
+  const isFresh = reads.count > 1
+  await ui.unmount()
+
+  return { isFresh, tree }
+}
+
 test('a draw with nothing new gives the last tree, and any change draws afresh', async ($, on) => {
-  let reads = 0
+  const reads = { count: 0 }
   on('state.get', { key: 'answer' }, ($, e, next) => {
-    reads += 1
+    reads.count += 1
     return next(e)
   })
   await start($, on, FOUR)
-  // One read for the version, a second one only when the tree is drawn afresh.
-  const drawnAfresh = async (surface: 'desktop' | 'terminal', columns: number) => {
-    reads = 0
-    const ui = await $.ui.mount(pane(surface, columns))
-    // Each draw numbers its handlers anew, a kept tree included.
-    const tree = JSON.stringify(await ui.drawn()).replace(/"handle":\d+/g, '')
-    const isFresh = reads > 1
-    await ui.unmount()
-    return { isFresh, tree }
-  }
+  const drawnAfresh = (surface: 'desktop' | 'terminal', columns: number) => drawing($, reads, surface, columns)
 
   const first = await drawnAfresh('desktop', 160)
   const again = await drawnAfresh('desktop', 160)

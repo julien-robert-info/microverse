@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { AgentInfo, CommandRunInput, UiPane } from 'claude-code'
+import type { AgentInfo, CommandRunInput, EngineInterface, UiPane } from 'claude-code'
 
+import { fillText } from '../index'
 import { autoOpenOf } from '../sensors'
 import { must, partial, wait } from './fakes'
 
@@ -904,4 +905,24 @@ test('the body is one column below 110 and two above', async ($, on) => {
     expect(await narrow.find({ key: 'layout:wide' })).toBeUndefined()
     await narrow.unmount()
   }
+})
+
+test('T2 a button message the app did not answer says to check the box', async () => {
+  // A fake engine: the kit strips the cause a mocked `prompt.fill` hook writes.
+  const toasts: unknown[] = []
+  const $ = partial<EngineInterface>({
+    prompt: partial<EngineInterface['prompt']>({
+      read: async () => ({ text: '', cursor: 0 }),
+      fill: async () => ({ isFilled: false, refusal: 'unanswered', text: '', cursor: 0 }),
+    }),
+    ui: partial<EngineInterface['ui']>({
+      toast: message => {
+        toasts.push(message)
+      },
+    }),
+  })
+
+  await fillText($, 'a synthetic message')
+
+  expect(toasts).toEqual(['The app did not answer: check your input box before sending again.'])
 })

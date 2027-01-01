@@ -1,8 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { PromptFillInput, UiPane } from 'claude-code'
+import type { EngineInterface, PromptFillInput, UiPane } from 'claude-code'
 
 import type { HubProject } from '../../../types/board'
+import { fillInbox } from '../index'
 import { activityOf, byRank } from '../projects'
 import { type Mounted, partial, wait } from './fakes'
 
@@ -428,6 +429,32 @@ test('T6 two close writes make one fill, never a submit', async ($, on) => {
   expect(seen.fills.at(-1)).toBe('Boîte de réception : 3 événement(s) pour kumite, atelier')
   expect(seen.submits).toBe(0)
   await ui.unmount()
+})
+
+test('T2 a fill the app did not answer is said in French, without the code', async () => {
+  // A fake engine: the kit strips the cause a mocked `prompt.fill` hook writes.
+  const written: unknown[] = []
+  const $ = partial<EngineInterface>({
+    prompt: partial<EngineInterface['prompt']>({
+      read: async () => ({ text: '', cursor: 0 }),
+      fill: async () => ({ isFilled: false, refusal: 'unanswered', text: '', cursor: 0 }),
+    }),
+    state: partial<EngineInterface['state']>({
+      get: async () => ({ value: undefined, version: 0 }),
+      set: async (...args: unknown[]) => {
+        written.push(args)
+
+        return { isSet: true, version: 1 }
+      },
+    }),
+  })
+  type Run = Parameters<typeof fillInbox>[1]
+
+  await fillInbox($, partial<Run>({ batch: partial<Run['batch']>({ count: 1, names: ['kumite'] }), filled: '' }))
+
+  const said = JSON.stringify(written)
+  expect(said).toContain("L'application n'a pas répondu : vérifiez votre zone de saisie")
+  expect(said).not.toContain('unanswered')
 })
 
 test('T6 a draft in the prompt box is never overwritten', async ($, on) => {

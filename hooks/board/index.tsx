@@ -63,6 +63,7 @@ import {
   withAnswers,
   contextKey,
   type Refusal,
+  UNANSWERED,
 } from './questions'
 import {
   append,
@@ -550,20 +551,19 @@ async function fillDropped($: EngineInterface, run: Run, id: string, reason: str
 
 // A message of a button that could not be sent: written in the input box when it
 // is empty, for the person to send. A toast says which.
-async function fillText($: EngineInterface, text: string) {
-  let isFilled = false
+export async function fillText($: EngineInterface, text: string) {
+  // Stays undefined when the box holds a draft or the call failed.
+  let filled: Awaited<ReturnType<EngineInterface['prompt']['fill']>> | undefined
   try {
-    isFilled =
-      (await $.prompt.read()).text.trim() === '' &&
-      (await $.prompt.fill({ text, mode: 'replace' })).isFilled
+    if ((await $.prompt.read()).text.trim() === '') {
+      filled = await $.prompt.fill({ text, mode: 'replace' })
+    }
   } catch (error) {
     $.ui.log(`board: input box not filled: ${reasonOf(error)}`, { to: 'debug' })
   }
-  $.ui.toast(
-    isFilled
-      ? 'The message waits in your input box: press Enter there to send it.'
-      : 'Not sent: empty your input box, then press the button again.',
-  )
+  const notFilled =
+    filled?.refusal === 'unanswered' ? UNANSWERED : 'Not sent: empty your input box, then press the button again.'
+  $.ui.toast(filled?.isFilled ? 'The message waits in your input box: press Enter there to send it.' : notFilled)
 }
 
 // Not awaited by the press: the call answers only once the conversation is
@@ -1437,7 +1437,7 @@ const refuse = (reason: string | null) => (current: HubState) => ({ ...current, 
 
 // The one fill of the prompt box after writes: never sent, never over a draft.
 // A function declaration, so that the engine sees `$.prompt` here.
-async function fillInbox($: EngineInterface, run: Run) {
+export async function fillInbox($: EngineInterface, run: Run) {
   const { count, names } = run.batch
   if (count === 0) {
     return
@@ -1453,7 +1453,12 @@ async function fillInbox($: EngineInterface, run: Run) {
   if (result.isFilled) {
     run.filled = text
   } else {
-    await update($, hubAtom, refuse(`La zone de saisie n'a pas pris le texte (${result.refusal ?? 'inconnu'}).`))
+    // `unanswered` says the text may have landed: sending again could double it.
+    const reason =
+      result.refusal === 'unanswered'
+        ? "L'application n'a pas répondu : vérifiez votre zone de saisie avant de refaire une action."
+        : `La zone de saisie n'a pas pris le texte (${result.refusal ?? 'inconnu'}).`
+    await update($, hubAtom, refuse(reason))
   }
 }
 
